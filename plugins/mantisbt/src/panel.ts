@@ -705,7 +705,6 @@ function agentHandoff() {
     element('footer', 'handoff-footer', cancel, start)))
 
   const handoffLabel = t('Start work')
-  const handoffText = element('span', 'toolbar-handoff-label', handoffLabel)
   const open = button('handoff-trigger toolbar-handoff-trigger', async () => {
     if (dialog.open || starting || !state.detail) return
     ticket = state.detail
@@ -744,7 +743,7 @@ function agentHandoff() {
       status.textContent = ''
       problem.textContent = translateError(cause instanceof Error ? cause.message : 'Could not find Agents.', locale)
     }
-  }, icon('play'), handoffText)
+  }, icon('play'), handoffLabel)
   open.title = handoffLabel
   open.setAttribute('aria-label', handoffLabel)
   open.setAttribute('aria-haspopup', 'dialog')
@@ -780,12 +779,9 @@ function taskDetail() {
   const fields = iconButton('settings', t('Field display'), model.openFields)
   fields.dataset.focus = 'open-fields'
   const handoff = agentHandoff()
-  const handoffSlot = element('span', 'detail-action-slot detail-action-slot--handoff', handoff.open)
   const body = element('div', 'detail-body')
-  main.append(element('div', 'detail-toolbar', back, handoffSlot, toolbarHeading, element('div', 'actions',
-    element('span', 'detail-action-slot detail-action-slot--list', list),
-    element('span', 'detail-action-slot', fields),
-    element('span', 'detail-action-slot', external))), body, handoff.dialog)
+  main.append(element('div', 'detail-toolbar', back, toolbarHeading,
+    element('div', 'actions', handoff.open, list, fields, external)), body, handoff.dialog)
   let renderedIssueKey = ''
   return () => {
     const currentBackLabel = t(state.history.length ? 'Previous issue' : 'Back to issues')

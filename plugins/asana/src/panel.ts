@@ -130,18 +130,16 @@ document.querySelector('#app')!.append(bar, error, main)
 
 function taskRow(issue: Issue, depth = 0) {
   const isSubtask = depth > 0
-  const inset = 16 + Math.min(depth, 3) * 18
   const row = button(`task-row${isSubtask ? ' task-row--subtask' : ''}`, () => {
     if (screen === 'tasks') listTask = issue.id
     return model.openTask(issue.id)
   })
-  if (isSubtask) row.style.paddingInlineStart = `${inset}px`
+  if (isSubtask) row.style.setProperty('--task-depth', String(Math.min(depth, 3)))
   row.dataset.focus = `task-${issue.id}`
   row.disabled = state.busy
   const name = element('span', 'task-name', issue.title)
   const summary = element('span', 'task-summary', name)
   const taskState = element('span', 'task-state', icon('task'))
-  if (isSubtask) taskState.style.insetInlineStart = `${inset - 3}px`
   row.append(taskState, summary)
   if (issue.subtasks) {
     const label = t(issue.subtasks === 1 ? '{count} subtask' : '{count} subtasks', { count: issue.subtasks })
@@ -152,7 +150,7 @@ function taskRow(issue: Issue, depth = 0) {
   }
   const assignee = element('span', 'task-assignee', avatar(issue.assignee, issue.assigneeId), element('span', 'assignee-name', issue.assignee || t('Unassigned')))
   assignee.title = issue.assignee || t('Unassigned')
-  const date = element('span', `task-date tone-${dueTone(issue.due || '')}`, issue.due ? formatDate(issue.due) : '—')
+  const date = element('span', `task-date ${issue.due ? `tone-${dueTone(issue.due)}` : 'task-date--empty'}`, issue.due ? formatDate(issue.due) : '—')
   row.append(assignee, date)
   return row
 }
@@ -600,7 +598,7 @@ function agentHandoff() {
       status.textContent = ''
       problem.textContent = translateError(cause instanceof Error ? cause.message : 'Could not find Agents.', locale)
     }
-  }, icon('play'), element('span', 'toolbar-handoff-label', handoffLabel))
+  }, icon('play'), handoffLabel)
   open.title = handoffLabel
   open.setAttribute('aria-label', handoffLabel)
   open.setAttribute('aria-haspopup', 'dialog')
@@ -618,16 +616,13 @@ function taskDetail() {
   const toolbarTitle = element('h1', 'detail-toolbar-title task-title')
   toolbarTitle.tabIndex = -1
   const close = iconButton('close', t('Back to tasks'), () => model.back(true))
-  const closeSlot = element('span', 'detail-action-slot', close)
   const external = iconButton('external', t('Open in Asana'), () => {
     if (state.detail?.url) void frame.host.call('shell.openExternal', { url: state.detail.url }).catch(console.warn)
   })
   const handoff = agentHandoff()
-  const handoffSlot = element('span', 'detail-action-slot detail-action-slot--handoff', handoff.open)
   const body = element('div', 'detail-body')
-  main.append(element('div', 'detail-toolbar', back, handoffSlot, toolbarTitle, element('div', 'actions',
-    element('span', 'detail-action-slot', external),
-    closeSlot)), body, handoff.dialog)
+  main.append(element('div', 'detail-toolbar', back, toolbarTitle,
+    element('div', 'actions', handoff.open, external, close)), body, handoff.dialog)
   return () => {
     const hasHistory = state.history.length > 0
     const backLabel = t(hasHistory ? 'Back' : 'Back to tasks')
@@ -636,7 +631,6 @@ function taskDetail() {
     const title = state.detail?.title ?? ''
     toolbarTitle.textContent = title
     toolbarTitle.title = title
-    closeSlot.hidden = !hasHistory
     close.hidden = !hasHistory
     external.hidden = !state.detail?.url
     handoff.update(state.detail)
