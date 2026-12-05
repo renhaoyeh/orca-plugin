@@ -10,6 +10,7 @@ const data = atom<UsageRow[] | null>(null)
 const busy = atom(false)
 const error = atom('')
 const quotaDisplay = atom<'remaining' | 'used'>('quota-display.v1', 'used', { persist: 'plugin' })
+const USAGE_REFRESH_INTERVAL_MS = 15 * 60 * 1000
 let panelSignal: AbortSignal | undefined
 
 async function load() {
@@ -31,8 +32,22 @@ async function load() {
 }
 
 export function setup(ctx: PanelContext) {
-  panelSignal = ctx.signal
+  const signal = ctx.signal
+  panelSignal = signal
   void load()
+  const refreshInterval = setInterval(() => {
+    if (!signal.aborted && panelSignal === signal && read(ctx.visible)) void load()
+  }, USAGE_REFRESH_INTERVAL_MS)
+  let disposed = false
+  const cleanup = () => {
+    if (disposed) return
+    disposed = true
+    clearInterval(refreshInterval)
+    signal.removeEventListener('abort', cleanup)
+    if (panelSignal === signal) panelSignal = undefined
+  }
+  signal.addEventListener('abort', cleanup, { once: true })
+  return cleanup
 }
 
 function nameOf(row: UsageRow, index: number, total: number, t: (label: string) => string) {

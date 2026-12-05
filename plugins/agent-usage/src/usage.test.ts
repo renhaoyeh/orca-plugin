@@ -141,3 +141,59 @@ test('rounds used health at the native 80 and 90 percent thresholds in either mo
     await view.unmount()
   }
 })
+
+test('loads initially, refreshes every 15 minutes while visible, and clears the interval on unmount', async () => {
+  const originalSetInterval = globalThis.setInterval
+  const originalClearInterval = globalThis.clearInterval
+  const timers: { callback: () => void; delay: number; cleared: boolean }[] = []
+  globalThis.setInterval = ((callback: (...args: never[]) => void, delay?: number) => {
+    timers.push({ callback: callback as () => void, delay: delay ?? 0, cleared: false })
+    return timers.length as unknown as ReturnType<typeof setInterval>
+  }) as typeof globalThis.setInterval
+  globalThis.clearInterval = ((handle: number | ReturnType<typeof setInterval>) => {
+    const timer = timers[Number(handle) - 1]
+    if (timer) timer.cleared = true
+  }) as typeof globalThis.clearInterval
+
+  let reads = 0
+  const host = mockHost({ requests: { 'usage.read': () => { reads++; return readRoster(snapshot) } } })
+  const settle = () => new Promise<void>(resolve => globalThis.setTimeout(resolve, 0))
+  try {
+    const view = await mount(panel, { locale: 'en-US', host })
+    await settle()
+    assert.equal(reads, 1)
+    assert.equal(timers[0].delay, 15 * 60 * 1000)
+
+    timers[0].callback()
+    await settle()
+    assert.equal(reads, 2)
+
+    await view.press({ type: 'IconButton' })
+    await settle()
+    assert.equal(reads, 3)
+    await view.unmount()
+    assert.equal(timers[0].cleared, true)
+    timers[0].callback()
+    await settle()
+    assert.equal(reads, 3)
+
+    const reopened = await mount(panel, { locale: 'en-US', host })
+    await settle()
+    assert.equal(reads, 4)
+    assert.equal(timers.length, 2)
+    await reopened.unmount()
+    assert.equal(timers[1].cleared, true)
+
+    const hidden = await mount(panel, { locale: 'en-US', visible: false, host })
+    await settle()
+    assert.equal(reads, 5)
+    timers[2].callback()
+    await settle()
+    assert.equal(reads, 5)
+    await hidden.unmount()
+    assert.equal(timers[2].cleared, true)
+  } finally {
+    globalThis.setInterval = originalSetInterval
+    globalThis.clearInterval = originalClearInterval
+  }
+})

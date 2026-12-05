@@ -5,8 +5,8 @@ appear in compact cards grouped by provider.
 
 The meters default to used percentage. The header button switches between
 Used and Left percentages and remembers the selection. Health tone reflects
-used percentage in either mode. The refresh button reads Orca's
-latest snapshot.
+used percentage in either mode. The refresh button reads Orca's latest
+snapshot, and the panel rereads it every 15 minutes while visible.
 
 Requires Orca 1.4.274 or later. The trusted worker runs
 `orca account list --json` on the host that runs the plugin. It reads
