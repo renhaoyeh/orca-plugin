@@ -4,9 +4,9 @@ import { mkdtemp, mkdir, rename, rm, symlink, writeFile, readFile, lstat } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { parseWorkspace, remove, scan } from '../src/derived-data.mjs'
+import { parseWorkspace, remove, scan } from './derived-data.ts'
 
-async function fixture(t) {
+async function fixture(t: import('node:test').TestContext) {
   const home = await mkdtemp(join(tmpdir(), 'xcode-storage-'))
   t.after(() => rm(home, { recursive: true, force: true }))
   const root = join(home, 'Library', 'Developer', 'Xcode', 'DerivedData')
@@ -14,7 +14,7 @@ async function fixture(t) {
   return { home, root }
 }
 
-const plist = path => '<plist><dict><key>WorkspacePath</key><string>' + path + '</string></dict></plist>'
+const plist = (path: string) => '<plist><dict><key>WorkspacePath</key><string>' + path + '</string></dict></plist>'
 
 test('parses absolute workspace metadata and XML entities', () => {
   assert.equal(parseWorkspace(plist('/a&amp;b&#x20;c&#47;d')), '/a&b c/d')
@@ -37,9 +37,9 @@ test('reports size, identifies missing workspaces, and skips symlink entries', a
   const rows = await scan(home)
   assert.equal(rows.length, 2)
   const project = rows.find(row => row.name === 'Project')
-  assert.equal(project.missing, true)
-  assert.ok(project.size > 0)
-  assert.equal(rows.find(row => row.name === 'Working').missing, false)
+  assert.equal(project!.missing, true)
+  assert.ok(project!.size! > 0)
+  assert.equal(rows.find(row => row.name === 'Working')!.missing, false)
 })
 
 test('reads binary Xcode metadata on macOS', { skip: process.platform !== 'darwin' }, async t => {

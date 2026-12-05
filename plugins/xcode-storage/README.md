@@ -23,7 +23,7 @@ From the repository root, run:
 orca plugin validate ./plugins/xcode-storage --json
 orca plugin test ./plugins/xcode-storage --json
 orca plugin check ./plugins/xcode-storage --json
-node --test plugins/xcode-storage/test/derived-data.test.mjs
+node --test plugins/xcode-storage/src/derived-data.test.ts
 ```
 
 Panel checks use mock responses. Filesystem tests create temporary fixtures.

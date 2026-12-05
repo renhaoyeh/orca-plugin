@@ -1,6 +1,6 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { ScanResult, RemovalResult } from './protocol'
-import { localXcodeHome, scan, remove } from './derived-data.mjs'
+import { localXcodeHome, scan, remove } from './derived-data.ts'
 
 export default function activate(orca: OrcaWorkerApi) {
   orca.panels.handle('storage.scan', async (_, { signal }): Promise<ScanResult> => {

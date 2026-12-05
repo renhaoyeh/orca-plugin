@@ -4,25 +4,30 @@ import { open, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
+import type { BigIntStats } from 'node:fs'
+import type { CacheFolder, RemovalResult } from './protocol.ts'
 
 const run = promisify(execFile)
 const rootParts = ['Library', 'Developer', 'Xcode', 'DerivedData']
-const isAbsent = error => error.code === 'ENOENT' || error.code === 'ENOTDIR'
-const isFolderName = name => typeof name === 'string' && name.length > 0 &&
+const isAbsent = (error: unknown) => {
+  const { code } = error as NodeJS.ErrnoException
+  return code === 'ENOENT' || code === 'ENOTDIR'
+}
+const isFolderName = (name: unknown): name is string => typeof name === 'string' && name.length > 0 &&
   !name.startsWith('.') && !/[/\\\0]/.test(name)
-const identityOf = info => [info.dev, info.ino, info.birthtimeNs].join(':')
+const identityOf = (info: BigIntStats) => [info.dev, info.ino, info.birthtimeNs].join(':')
 
 export function localXcodeHome() {
   return process.platform === 'darwin' ? homedir() : null
 }
 
-function directoryInfo(path) {
+function directoryInfo(path: string) {
   const info = lstatSync(path, { bigint: true })
   if (!info.isDirectory()) throw new Error('Expected a directory without symlinks.')
   return info
 }
 
-function derivedDataRoot(home) {
+function derivedDataRoot(home: string) {
   let path = realpathSync(home)
   for (const part of rootParts) {
     path = join(path, part)
@@ -31,12 +36,12 @@ function derivedDataRoot(home) {
   return path
 }
 
-export function parseWorkspace(text) {
+export function parseWorkspace(text: string) {
   const raw = /<key>\s*WorkspacePath\s*<\/key>\s*<string>([^<]*)<\/string>/.exec(text)?.[1]
   if (!raw) return null
   const entities = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }
   const path = raw.replace(/&(lt|gt|quot|apos|amp|#\d+|#x[a-f\d]+);/gi, (match, entity) => {
-    if (Object.hasOwn(entities, entity)) return entities[entity]
+    if (Object.hasOwn(entities, entity)) return entities[entity as keyof typeof entities]
     if (!entity.startsWith('#')) return match
     const code = entity[1].toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : Number(entity.slice(1))
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match
@@ -44,11 +49,11 @@ export function parseWorkspace(text) {
   return absoluteWorkspace(path)
 }
 
-function absoluteWorkspace(path) {
+function absoluteWorkspace(path: string) {
   return isAbsolute(path) && !path.includes('\0') ? path : null
 }
 
-async function readWorkspace(path) {
+async function readWorkspace(path: string) {
   try {
     const file = await open(join(path, 'info.plist'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     try {
@@ -73,7 +78,7 @@ async function readWorkspace(path) {
   }
 }
 
-async function isMissing(workspace) {
+async function isMissing(workspace: string) {
   try {
     await stat(workspace)
     return false
@@ -82,7 +87,7 @@ async function isMissing(workspace) {
   }
 }
 
-async function directorySize(path, signal) {
+async function directorySize(path: string, signal?: AbortSignal) {
   let output
   try {
     ({ stdout: output } = await run('/usr/bin/du', ['-Psk', path], { signal, maxBuffer: 65536 }))
@@ -94,7 +99,7 @@ async function directorySize(path, signal) {
   return kilobytes === undefined ? null : Number(kilobytes) * 1024
 }
 
-export async function scan(home, signal) {
+export async function scan(home: string, signal?: AbortSignal): Promise<CacheFolder[]> {
   let root
   let entries
   try {
@@ -131,14 +136,14 @@ export async function scan(home, signal) {
   return folders.sort((a, b) => (b.size ?? -1) - (a.size ?? -1) || a.id.localeCompare(b.id))
 }
 
-export function remove(home, selected) {
+export function remove(home: string, selected: readonly ({ id?: unknown; identity?: unknown } | null | undefined)[]): RemovalResult {
   const removed = []
   const errors = []
   const seen = new Set()
   for (const item of selected) {
     const id = item?.id
     try {
-      if (!isFolderName(id) || typeof item.identity !== 'string') throw new Error('Invalid folder selection.')
+      if (!isFolderName(id) || typeof item?.identity !== 'string') throw new Error('Invalid folder selection.')
       if (seen.has(id)) continue
       seen.add(id)
       const root = derivedDataRoot(home)
@@ -151,7 +156,7 @@ export function remove(home, selected) {
       rmSync(path, { recursive: true })
       removed.push(id)
     } catch (error) {
-      const message = isAbsent(error) ? 'Folder is no longer available.' : error.message
+      const message = isAbsent(error) ? 'Folder is no longer available.' : (error as Error).message
       errors.push(typeof id === 'string' ? id + ': ' + message : message)
     }
   }
