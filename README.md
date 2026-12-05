@@ -1,7 +1,8 @@
 # Orca plugins
 
 Personal plugins for Orca. Each plugin has its own manifest, source, tests and README
-under `plugins/`.
+under `plugins/`. TypeScript tests live alongside source in `src/`. Asana and MantisBT also
+have Node MCP entry points and a stdio smoke test in `mcp/`.
 
 | Plugin | Description |
 | --- | --- |
@@ -22,10 +23,16 @@ orca plugin test ./plugins/git-identity --json
 orca plugin check ./plugins/git-identity --json
 ```
 
-Review the access report before approving a code plugin. No build step is needed:
-Orca loads TypeScript and components directly. For type checking, generate types with
-`orca plugin types ./plugins/git-identity --json`, then run
-`tsc -p ./plugins/git-identity` with TypeScript installed.
+Review the access report before approving a code plugin. Orca loads TypeScript and
+components directly. For development, use Node.js 22.18 or newer to run tests that
+import TypeScript. For type checking, install Node types at the repository root,
+generate the Orca types, and run TypeScript against the plugin's config.
+
+```powershell
+npm install --no-save --no-package-lock @types/node@22
+orca plugin types ./plugins/git-identity --json
+npx -y -p typescript tsc -p ./plugins/git-identity
+```
 
 Generated `.orca/` types and screenshots, tool caches and local secrets are ignored.
 Only source, manifests, tests and documentation belong in Git. Nothing is published
