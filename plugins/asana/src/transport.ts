@@ -86,7 +86,7 @@ export function asanaRequest<T = Record<string, unknown>>(token: string, resourc
   return client('asana', { token }, request).read<T>(url.pathname.slice(apiPath.length), Object.fromEntries(url.searchParams))
 }
 
-export const getUser = (token: string, user = 'me', options: Query = {}, request: Fetch = fetch) =>
+export const getUser = (token: string, user: ResourceId = 'me', options: Query = {}, request: Fetch = fetch) =>
   asanaRequest<RecordResponse<User>>(token, `/users/${id(user)}`, request, options);
 export const getProject = (token: string, project: ResourceId, options: Query = {}, request: Fetch = fetch) =>
   asanaRequest<RecordResponse<Project>>(token, `/projects/${id(project)}`, request, options);

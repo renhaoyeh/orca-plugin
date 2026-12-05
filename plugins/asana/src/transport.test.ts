@@ -7,16 +7,16 @@ test('validates tokens without persisting or reflecting them', () => {
   assert.equal(connection('asana', saved).url, 'https://app.asana.com')
 })
 test('transport uses only GET, fixed Asana origin and manual redirects', async () => {
-  let called = false
+  let headers: HeadersInit | undefined
   const api = client('asana', saved, async (value, options) => {
-    called = true
+    headers = options.headers
     assert.equal(new URL(value).origin, 'https://app.asana.com')
     assert.equal(options.method, 'GET'); assert.equal(options.redirect, 'manual')
-    assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer ' + saved.token)
     return new Response('{"data":{"gid":"7"}}')
   })
   await api.read('/users/me')
-  assert.equal(called, true)
+  assert.ok(headers && 'Authorization' in headers)
+  assert.equal(headers.Authorization, 'Bearer ' + saved.token)
   await assert.rejects(api.read('/../../../escape'), /Invalid/)
 })
 test('denied, rate-limited, redirects, network and malformed responses never leak server bodies or tokens', async () => {

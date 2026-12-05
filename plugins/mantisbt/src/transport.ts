@@ -105,7 +105,7 @@ const id = (value: unknown) => encodeURIComponent(String(value));
 const query = (options: Query) => Object.entries(options).filter(([, value]) => value != null)
   .map(([key, value]) => `${id(key)}=${id(value)}`).join('&');
 
-export const getUser = (connection: Connection, user = 'me', request: Fetch = fetch) =>
+export const getUser = (connection: Connection, user: ResourceId = 'me', request: Fetch = fetch) =>
   mantisRequest<Named>(connection, `/users/${id(user)}`, request);
 export const listProjects = (connection: Connection, request: Fetch = fetch) =>
   mantisRequest<ProjectsResponse>(connection, '/projects', request);
