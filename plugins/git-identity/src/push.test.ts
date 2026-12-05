@@ -5,14 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { readIdentity, gitEnvironment } from './git.mjs'
-import { credentialConfig, readPushBinding, savePushBinding } from './push.mjs'
+import { readIdentity, gitEnvironment } from './git.ts'
+import { credentialConfig, readPushBinding, savePushBinding } from './push.ts'
 const execute = promisify(execFile)
 const account = { host: 'github.com', login: 'demo-account' }
-async function fixture(run) {
+async function fixture(run: (value: { repo: string; global: string; env: NodeJS.ProcessEnv; git: (args: string[]) => Promise<string> }) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'orca-gh-binding-')), repo = join(root, 'repo'), global = join(root, 'global')
   const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: global }
-  const git = async args => (await execute('git', ['-C', repo, ...args], { env: gitEnvironment(env), windowsHide: true })).stdout.trim()
+  const git = async (args: string[]) => (await execute('git', ['-C', repo, ...args], { env: gitEnvironment(env), windowsHide: true })).stdout.trim()
   try {
     await mkdir(repo); await writeFile(global, '[user]\n name = Demo\n email = demo@example.test\n')
     await git(['init'])
@@ -34,7 +34,7 @@ test('repo binding matches herdr-zed routing, switches locally, and removal rest
   assert.ok(helper.includes('unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN'))
   const bound = await readIdentity(repo, { env })
   await savePushBinding(repo, { ...bound, account: { ...account, login: 'work-account' } }, { env })
-  assert.equal((await readPushBinding(repo, { env })).login, 'work-account')
+  assert.equal((await readPushBinding(repo, { env }))!.login, 'work-account')
   const switched = await readIdentity(repo, { env })
   await savePushBinding(repo, { ...switched, account: null }, { env })
   assert.equal(await readPushBinding(repo, { env }), null)
@@ -48,19 +48,19 @@ test('credential helper routes only matching HTTPS get requests and fails closed
   const shell = process.platform === 'win32' ? join((await execute('git', ['--exec-path'])).stdout.trim(), '../../../bin/sh.exe') : 'sh'
   const body = credentialConfig(account)[0].values[1].slice(1, -3)
   const mock = `gh() { [ "$*" = 'auth token --hostname github.com --user demo-account' ] || return 1; [ -z "$GH_TOKEN$GITHUB_TOKEN$GH_ENTERPRISE_TOKEN$GITHUB_ENTERPRISE_TOKEN" ] || return 1; printf 'test-only-password'; }; `
-  const run = (request, operation = 'get', implementation = mock) => execute(shell, ['-c', implementation + body + `; printf '%s' '${request}' | f ${operation}`], { env: { ...process.env, GH_TOKEN: 'ignored-test-value' }, windowsHide: true })
+  const run = (request: string, operation = 'get', implementation = mock) => execute(shell, ['-c', implementation + body + `; printf '%s' '${request}' | f ${operation}`], { env: { ...process.env, GH_TOKEN: 'ignored-test-value' }, windowsHide: true })
   assert.equal((await run('protocol=https\nhost=github.com\n\n')).stdout, 'username=demo-account\npassword=test-only-password\n')
   assert.equal((await run('protocol=https\nhost=other.example\n\n')).stdout, '')
   assert.equal((await run('protocol=http\nhost=github.com\n\n')).stdout, '')
   assert.equal((await run('protocol=https\nhost=github.com\n\n', 'store')).stdout, '')
-  await assert.rejects(run('protocol=https\nhost=github.com\n\n', 'get', 'gh() { return 1; }; '), error => error.code === 1 && error.stdout === 'quit=true\n')
+  await assert.rejects(run('protocol=https\nhost=github.com\n\n', 'get', 'gh() { return 1; }; '), (error: { code?: number; stdout?: string }) => error.code === 1 && error.stdout === 'quit=true\n')
 })
 
 test('externally edited helpers are detected and never overwritten or removed', () => fixture(async ({ repo, env, git }) => {
   const initial = await readIdentity(repo, { env })
   await savePushBinding(repo, { ...initial, account }, { env })
   await git(['config', '--local', '--replace-all', 'credential.https://github.com.helper', 'external-helper'])
-  assert.equal((await readPushBinding(repo, { env })).managed, false)
+  assert.equal((await readPushBinding(repo, { env }))!.managed, false)
   const changed = await readIdentity(repo, { env }), before = await readFile(changed.configPath, 'utf8')
   await assert.rejects(savePushBinding(repo, { ...changed, account: null }, { env }), /edited outside/)
   assert.equal(await readFile(changed.configPath, 'utf8'), before)

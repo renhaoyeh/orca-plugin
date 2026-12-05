@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { listGitHubAccounts, readGitHubAuthor } from './github.mjs'
+import { listGitHubAccounts, readGitHubAuthor } from './github.ts'
 test('lists all gh accounts as safe metadata only and does not switch accounts or request tokens', async () => {
   let command
   const accounts = await listGitHubAccounts({ execute: async (bin, args) => {
@@ -20,7 +20,7 @@ test('loads the selected public profile even if it is not the active gh account;
 })
 test('invalid account input never executes a command; CLI failures do not leak output', async () => {
   let ran = false
-  await assert.rejects(readGitHubAuthor({ host: 'github.com', login: '../bad' }, { execute: async () => { ran = true } }), /Invalid/)
+  await assert.rejects(readGitHubAuthor({ host: 'github.com', login: '../bad' }, { execute: async () => { ran = true; throw Error('Unexpected command') } }), /Invalid/)
   assert.equal(ran, false)
-  await assert.rejects(listGitHubAccounts({ execute: async () => { throw Error('token=SECRET') } }), error => !error.message.includes('SECRET'))
+  await assert.rejects(listGitHubAccounts({ execute: async () => { throw Error('token=SECRET') } }), (error: Error) => !error.message.includes('SECRET'))
 })

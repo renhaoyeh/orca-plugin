@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { readIdentity, saveIdentity, validateAuthor, gitEnvironment } from './git.mjs'
+import { readIdentity, saveIdentity, validateAuthor, gitEnvironment } from './git.ts'
 const execute = promisify(execFile)
-async function fixture(run) {
+async function fixture(run: (value: { repo: string; global: string; env: NodeJS.ProcessEnv; git: (args: string[]) => Promise<string> }) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'orca-git-identity-')), repo = join(root, 'repo'), global = join(root, 'global.gitconfig')
   const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: global }
-  const git = async args => (await execute('git', args, { env: gitEnvironment(env), windowsHide: true })).stdout
+  const git = async (args: string[]) => (await execute('git', args, { env: gitEnvironment(env), windowsHide: true })).stdout
   try {
     await mkdir(repo); await git(['init', repo])
     await writeFile(global, '[user]\n name = Global Demo\n email = global@example.test\n')
@@ -53,7 +53,7 @@ test('workspace changes or a failed second config edit leave both original field
   await assert.rejects(saveIdentity(repo, { ...first, name: 'Other', email: 'other@example.test' }, { env, beforeCommit: async () => { throw Error('Workspace changed') } }), /Workspace changed/)
   assert.equal(await readFile(first.configPath, 'utf8'), original)
   await assert.rejects(access(first.configPath + '.lock'))
-  const failEmail = async (command, args, options) => {
+  const failEmail: NonNullable<import('./git.ts').CommandOptions['execute']> = async (command, args, options) => {
     if (args.includes('--file') && args.includes('user.email')) throw Error('simulated failure')
     return execute(command, args, options)
   }

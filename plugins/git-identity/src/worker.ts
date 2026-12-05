@@ -1,9 +1,9 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { IdentityState } from './protocol'
-import { readIdentity, saveIdentity } from './git.mjs'
-import { openPanel } from './open-panel.mjs'
-import { listGitHubAccounts, readGitHubAuthor } from './github.mjs'
-import { readPushBinding, savePushBinding } from './push.mjs'
+import { readIdentity, saveIdentity } from './git.ts'
+import { openPanel } from './open-panel.ts'
+import { listGitHubAccounts, readGitHubAuthor } from './github.ts'
+import { readPushBinding, savePushBinding } from './push.ts'
 
 export function createWorker(deps = { readIdentity, saveIdentity, openPanel }, github = { listGitHubAccounts, readGitHubAuthor }, push = { readPushBinding, savePushBinding }) {
   return async function activate(orca: OrcaWorkerApi) {
