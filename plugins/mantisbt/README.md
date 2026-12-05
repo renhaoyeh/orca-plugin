@@ -66,11 +66,12 @@ No remote writes, agents, dispatch or terminal operations.
 
 ## Source and access
 
-`src/mantis-source.mjs` and `src/mantis-api.mjs` are based on herdr-zed's `source-api.js` and
-`api.js`. They own source projections, field definitions,
-server-resolved threshold, filters, paging and relationships. `mantis-rest.mjs` adapts
-those calls to the bounded GET-only transport in `api.mjs`; `mantis-client.mjs` projects
-records for Orca. Do not replace these files with Asana's domain logic.
+The MantisBT implementation builds on herdr-zed's MantisBT source and API modules.
+In Orca, `src/transport.ts` owns bounded GET requests and typed REST endpoints.
+`src/source.ts` owns field definitions, the server-resolved threshold, filters, paging
+and relationships. `src/client.ts` maps those records to the panel and MCP models.
+
+The `mcp/*.mjs` bridge, server and smoke entry point use plain Node outside Orca's TypeScript loader.
 
 The trusted Node worker requires:
 

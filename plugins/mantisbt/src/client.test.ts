@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mantisClient } from './mantis-client.mjs'
+import { mantisClient } from './client.ts'
 let serial = 0
 const config = () => ({ url: `https://mantis-${++serial}.example.test`, token: 'test-only-token' })
-const json = body => new Response(JSON.stringify(body))
+const json = (body: unknown) => new Response(JSON.stringify(body))
 const row = (id = 42, status = 45, project = 12) => ({ id, summary: `Issue ${id}`, project: { id: project, name: 'Project' }, status: { id: status, name: 'assigned', label: 'Assigned', color: '#c2dfff' }, priority: { id: 50, name: 'high' }, severity: { name: 'major' }, category: { name: 'Login' }, handler: { name: 'demo', real_name: 'Demo User' }, reporter: { name: 'reporter' }, resolution: { name: 'open' }, reproducibility: { name: 'always' }, view_state: { name: 'private' }, tags: [{ name: 'regression' }], custom_fields: [{ field: { id: 7, name: 'Release date' }, value: '1704067200' }] })
-const auxiliary = url => url.pathname.endsWith('/config') ? { configs: [{ option: 'bug_resolved_status_threshold', value: 50 }] } : { projects: [{ id: 12, name: 'Project', custom_fields: [{ field: { id: 7, name: 'Release date' }, type: { name: 'date' } }] }] }
+const auxiliary = (url: URL) => url.pathname.endsWith('/config') ? { configs: [{ option: 'bug_resolved_status_threshold', value: 50 }] } : { projects: [{ id: 12, name: 'Project', custom_fields: [{ field: { id: 7, name: 'Release date' }, type: { name: 'date' } }] }] }
 test('original Mantis validation accepts flat users/me and project search flattens/deduplicates nested subprojects', async () => {
   let projectReads = 0
   const api = mantisClient('mantisbt', config(), async value => {
@@ -55,7 +55,7 @@ test('internal details retain notes, steps, custom fields, sorted comments and p
     return json({ issues: [{ ...row(id, id === 45 ? 60 : 45), description: id === 44 ? 'D'.repeat(16001) : 'Description', steps_to_reproduce: 'Open login', additional_information: 'Windows', notes: [{ id: 2, text: 'Later', created_at: '2020-01-02', reporter: { name: 'Reporter' } }, { id: 1, text: 'Earlier', created_at: '2020-01-01' }], relationships: id === 42 ? [{ type: { name: 'child-of' }, issue: { id: 41, summary: 'Parent' } }, { type: { name: 'parent-of' }, issue: { id: 44 } }, { type: { name: 'parent-of' }, issue: { id: 45 } }] : [] }] })
   })
   const detail = await api.detail('42')
-  assert.equal(detail.parent.id, '41'); assert.equal(detail.subtasks, 2)
+  assert.equal(detail.parent!.id, '41'); assert.equal(detail.subtasks, 2)
   assert.match(detail.description, /Steps to reproduce:\nOpen login/)
   assert.match(detail.description, /Additional information:\nWindows/)
   assert.equal(detail.comments[0].text, 'Earlier'); assert.equal(detail.comments[0].at, '2020-01-01')

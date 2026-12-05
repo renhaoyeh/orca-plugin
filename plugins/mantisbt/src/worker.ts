@@ -1,12 +1,12 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { ConnectionState, FieldOption, Issue, IssueDetail, Page, Project } from './protocol'
-import { storageKey } from './storage-key.mjs'
+import { storageKey } from './storage-key.ts'
 import { normalizeLayout } from './fields'
-import { installedAgents, launchAgent, runOrcaCli } from './agent-launch.mjs'
+import { installedAgents, launchAgent, runOrcaCli } from './agent-launch.ts'
 import { requestCache } from './request-cache'
-import { mantisClient } from './mantis-client.mjs'
-import { connection, normalizeServer } from './api.mjs'
-type McpCaller = { cwd: string; workspaceId?: string }
+import { mantisClient } from './client.ts'
+import { connection, normalizeServer } from './transport.ts'
+export type McpCaller = { cwd: string; workspaceId?: string }
 function normalizedPath(value: string) {
   const path = value.replace(/\\/g, '/').replace(/\/+$/, '') || '/'
   return process.platform === 'win32' ? path.toLowerCase() : path
@@ -29,7 +29,9 @@ async function workspaceScope(orca: OrcaWorkerApi, caller?: McpCaller) {
   if (row.projectId && !project) throw Error('Workspace project is unavailable. Reopen MantisBT.')
   return JSON.stringify([project?.hostId || row.hostId || 'local', (project?.path || row.path).replace(/\\/g, '/').replace(/\/+$/, '')])
 }
-type MantisClient = {
+export type MantisClient = {
+  image(issueId: string, fileId: string): Promise<string>
+  issuesPage: ReturnType<typeof mantisClient>['issuesPage']
   projects(cursor: null, query: string): Promise<Page<Project>>
   projectInfo(id: string): Promise<Project>
   projectFields(id: string): Promise<FieldOption[]>
@@ -41,7 +43,7 @@ type MantisClient = {
 export function createWorker(
   makeClient: (kind: 'mantisbt', config: ReturnType<typeof connection>) => MantisClient = mantisClient,
   readScope = workspaceScope,
-  runCli: (args: string[]) => Promise<any> = runOrcaCli,
+  runCli: (args: string[]) => Promise<unknown> = runOrcaCli,
   startBridge?: (api: () => Promise<MantisClient>, currentIssue: (caller: McpCaller) => Promise<IssueDetail | null>) => Promise<() => Promise<void>>,
 ) {
   return async function activate(orca: OrcaWorkerApi) {

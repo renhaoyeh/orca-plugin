@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { mantisClient } from '../src/mantis-client.mjs'
+import { mantisClient } from '../src/client.ts'
 import { startMcpBridge } from './bridge.mjs'
 
 test('Orca launch command reads live sidebar state through the authenticated MCP bridge', { timeout: 15_000 }, async t => {
