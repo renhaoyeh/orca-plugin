@@ -1,8 +1,7 @@
-import type { McpCaller } from '../src/worker'
-import type { IssueDetail } from '../src/protocol'
+import type { McpRead } from '../src/worker'
 
 export function bridgeDirectory(): string
 export function startMcpBridge(
-  currentTask: (caller: McpCaller) => Promise<IssueDetail | null>,
+  read: McpRead,
   directory?: string,
 ): Promise<() => Promise<void>>

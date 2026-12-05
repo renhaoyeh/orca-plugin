@@ -28,15 +28,24 @@ async function workspaceScope(orca: OrcaWorkerApi) {
   if (!context?.workspaceId) return 'source:asana'
   return (await workspaceSnapshot(orca, context.workspaceId)).scope
 }
-type AsanaClient = {
+type AsanaClient = Pick<ReturnType<typeof asanaClient>, 'browseProjects' | 'browseTasks'> & {
   projects(cursor: null, query: string): Promise<Page<Project>>
   projectInfo(id: string): Promise<Project>
   issues(project: string, cursor: string | null, scope: 'mine' | 'all'): Promise<Page<Issue>>
-  detail(id: string, project?: string, options?: { includeAllComments?: boolean; includeImages?: boolean; includeAuthorPhotos?: boolean }): Promise<IssueDetail>
+  detail(id: string, project?: string | null, options?: { includeAllComments?: boolean; includeImages?: boolean; includeAuthorPhotos?: boolean; includeCompleted?: boolean }): Promise<IssueDetail>
   subtasks(id: string): Promise<Issue[]>
   image(id: string): Promise<string>
 }
 export type McpCaller = { cwd: string; workspaceId?: string }
+type McpRequest =
+  | { method: 'current' }
+  | { method: 'projects'; input: { query: string; workspace_gid?: string; cursor?: string } }
+  | { method: 'tasks'; input: { project_gid?: string; workspace_gid?: string; cursor?: string; assigned_to_me: boolean; include_completed: boolean } }
+  | { method: 'detail'; input: { task_gid: string } }
+export type McpRead = (caller: McpCaller, request: McpRequest) => Promise<
+  IssueDetail | null | Awaited<ReturnType<AsanaClient['browseProjects'] | AsanaClient['browseTasks']>>>
+
+const mcpDetailOptions = { includeAllComments: true, includeImages: false, includeAuthorPhotos: false }
 async function mcpSelectionKey(workspaceId: string, scope: string, project: string) {
   const bytes = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([workspaceId, scope, project])))
   const binary = String.fromCharCode(...new Uint8Array(bytes))
@@ -50,7 +59,7 @@ export function createWorker(
   makeClient: (kind: 'asana', config: ReturnType<typeof connection>) => AsanaClient = asanaClient,
   readScope = workspaceScope,
   runCli: (args: string[]) => Promise<any> = runOrcaCli,
-  startBridge?: (currentTask: (caller: McpCaller) => Promise<IssueDetail | null>) => Promise<() => Promise<void>>,
+  startBridge?: (read: McpRead) => Promise<() => Promise<void>>,
 ) {
   return async function activate(orca: OrcaWorkerApi) {
     async function agentWorkspace(expectedWorkspaceId?: string) {
@@ -185,13 +194,27 @@ export function createWorker(
     if (startBridge) {
       orca.hooks.on('agent.launch.before', (event, next) => event.workspaceId
         ? next({ ...event, env: { ...event.env, ASANA_ORCA_WORKSPACE_ID: event.workspaceId } }) : next(event))
-      return startBridge(async caller => {
+      return startBridge(async (caller, request) => {
         const { workspaces, truncated } = await orca.host.call('workspace.list', {})
-        if (truncated) throw Error('Workspace list is incomplete. Cannot safely read the selected Asana task.')
+        if (truncated) throw Error('Workspace list is incomplete. Cannot safely read Asana from this Agent.')
         const matches = workspaces.filter(row => (!row.hostId || row.hostId === 'local') && cwdPath(row.path) === cwdPath(caller.cwd))
         if (caller.workspaceId !== undefined && !workspaces.some(row => row.id === caller.workspaceId && (!row.hostId || row.hostId === 'local') && cwdPath(row.path) === cwdPath(caller.cwd))) throw Error('The specified Orca workspace does not match this Agent directory.')
         const workspace = caller.workspaceId !== undefined ? workspaces.find(row => row.id === caller.workspaceId) : matches.length === 1 ? matches[0] : undefined
-        if (!workspace) throw Error('Open this Agent in an unambiguous Orca workspace on the same host to read the selected Asana task.')
+        if (!workspace) throw Error('Open this Agent in an unambiguous Orca workspace on the same host to read Asana.')
+        if (request.method !== 'current') {
+          const config = await saved()
+          if (!config) throw Error('Connect an Asana API token first.')
+          const client = makeClient('asana', config)
+          let result
+          switch (request.method) {
+            case 'projects': result = await client.browseProjects(request.input); break
+            case 'tasks': result = await client.browseTasks(request.input); break
+            case 'detail': result = await client.detail(request.input.task_gid, null, { ...mcpDetailOptions, includeCompleted: true }); break
+          }
+          const latest = await saved()
+          if (!latest || latest.token !== config.token) throw Error('Asana connection changed while reading. Retry the request.')
+          return result
+        }
         const list = await orca.host.call('project.list', {})
         if (list.truncated) throw Error('Project list is incomplete. Cannot safely read the selected Asana task.')
         const project = list.projects.find(item => item.id === workspace.projectId)
@@ -208,7 +231,7 @@ export function createWorker(
         if (!validId(selected) || !validId(bound.id)) throw Error('The saved Asana task or project ID is invalid.')
         const config = await saved()
         if (!config) throw Error('Connect an Asana API token first.')
-        const detail = await makeClient('asana', config).detail(selected, bound.id, { includeAllComments: true, includeImages: false, includeAuthorPhotos: false })
+        const detail = await makeClient('asana', config).detail(selected, bound.id, mcpDetailOptions)
         await selectionWrites.get(queueKey)?.catch(() => {})
         const [latest, latestBindings, currentConfig] = await Promise.all([
           orca.host.call('storage.get', { key }), orca.host.call('storage.get', { key: 'bindings.v1' }), saved(),
@@ -222,8 +245,8 @@ export function createWorker(
 }
 let closeBridge: (() => Promise<void>) | undefined
 export default async function activate(orca: OrcaWorkerApi) {
-  closeBridge = await createWorker(undefined, undefined, undefined, async currentTask => {
-    try { const { startMcpBridge } = await import('../mcp/bridge.mjs'); return await startMcpBridge(currentTask) }
+  closeBridge = await createWorker(undefined, undefined, undefined, async read => {
+    try { const { startMcpBridge } = await import('../mcp/bridge.mjs'); return await startMcpBridge(read) }
     catch (cause) { const reason = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : 'bridge startup failed'; orca.log(`Asana MCP could not start (${reason}). Check MCP dependencies and reload the plugin.`); return async () => {} }
   })(orca)
 }

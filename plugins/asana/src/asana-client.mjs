@@ -96,6 +96,8 @@ export function asanaClient(_kind, config, request = fetch) {
       return { id: String(item.gid), name: item.name || String(item.gid), workspaceId: String(item.workspace?.gid || '') }
     },
     async projects(_cursor = null, query = '') { return { items: (await source.searchProjects(token, query, request)).map(item => ({ ...project(item), workspaceName: item.workspace })), next: null } },
+    browseProjects(options) { return source.projectBrowsePage(token, options, request) },
+    browseTasks(options) { return source.taskBrowsePage(token, options, request) },
     /** @param {string | null} cursor */
     async issues(gid, cursor = null, scope = 'mine') {
       gid = id(gid)
@@ -111,7 +113,7 @@ export function asanaClient(_kind, config, request = fetch) {
     /** @param {string | null} projectId */
     async detail(gid, projectId = null, options = {}) {
       const item = await source.taskDetails(token, id(gid), projectId ? id(projectId) : null, request)
-      if (!item || item.completed) throw Error('This task was completed or deleted in Asana.')
+      if (!item || (item.completed && options.includeCompleted !== true)) throw Error('This task was completed or deleted in Asana.')
       let comments = [], activities = [], commentsError = '', activitiesError = ''
       const imagesRequest = options.includeImages === false ? Promise.resolve([]) : taskImages(token, gid, request).catch(() => [])
       try { ({ comments, activities } = await source.taskActivity(token, gid, request, options.includeAuthorPhotos === true)) }

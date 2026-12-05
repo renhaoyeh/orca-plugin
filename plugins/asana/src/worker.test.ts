@@ -1,8 +1,10 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
-import { createWorker } from './worker'
+import { createWorker, type McpRead } from './worker'
 import { detail as exampleDetail } from './fixtures'
 import { asanaClient } from './asana-client.mjs'
-const fake = { image: async () => '', subtasks: async () => [], validate: async () => { throw Error('Original Asana token save does not validate over the network') }, projects: async () => ({ items: [], next: null }), issues: async () => ({ items: [], next: null }), detail: async () => exampleDetail, projectInfo: async (id: string) => ({ id, name: 'Asana project', workspaceId: '1' }) }
+const fake = { image: async () => '', subtasks: async () => [], validate: async () => { throw Error('Original Asana token save does not validate over the network') }, projects: async () => ({ items: [], next: null }), issues: async () => ({ items: [], next: null }), detail: async () => exampleDetail, projectInfo: async (id: string) => ({ id, name: 'Asana project', workspaceId: '1' }),
+  browseProjects: async () => ({ projects: [], next_cursor: null }), browseTasks: async () => ({ tasks: [], next_cursor: null }),
+}
 const input = { url: '', token: 'test-only-token' }
 const capabilities = ['secrets:own', 'storage:own', 'workspace:read']
 test('shares reads across views and invalidates them on refresh or token changes', async () => {
@@ -88,7 +90,7 @@ test('Show subtasks defaults on and persists its own saved preference', async ()
   await worker.deactivate()
 })
 
-function mcpHarness(path: string, makeClient: typeof asanaClient | ((kind: 'asana', config: any) => any) = () => ({ ...fake, detail: async (id: string) => ({ ...exampleDetail, id }) })) {
+async function mcpHarness(path: string, makeClient: typeof asanaClient | ((kind: 'asana', config: any) => any) = () => ({ ...fake, detail: async (id: string) => ({ ...exampleDetail, id }) })) {
   const scope = JSON.stringify(['local', path])
   const storage: Record<string, any> = { 'bindings.v1': { [scope]: { id: '12', name: 'Fixture project' } } }
   const handlers: Record<string, (input?: any) => Promise<any> | any> = {}
@@ -97,6 +99,7 @@ function mcpHarness(path: string, makeClient: typeof asanaClient | ((kind: 'asan
     { id: 'ws-b', path, hostId: 'local', projectId: 'repo', kind: 'worktree', name: 'B', branch: 'main' },
   ]
   let focused = 'ws-a'
+  let token = input.token
   let queuedContextRead: (() => Promise<void>) | undefined
   const orca: any = {
     grantedCapabilities: capabilities,
@@ -112,18 +115,24 @@ function mcpHarness(path: string, makeClient: typeof asanaClient | ((kind: 'asan
       }
       if (method === 'workspace.list') return { workspaces, truncated: false }
       if (method === 'project.list') return { projects: [{ id: 'repo', name: 'Repo', path, hostId: 'local', kind: 'git' }], truncated: false }
-      if (method === 'secrets.get') return { value: JSON.stringify({ token: input.token }) }
+      if (method === 'secrets.get') return { value: JSON.stringify({ token }) }
       if (method === 'storage.get') return { value: storage[args.key] }
       if (method === 'storage.set') { storage[args.key] = args.value; return { ok: true } }
       throw Error(`Unexpected host call: ${method}`)
     } },
   }
-  return createWorker(makeClient as any, async () => scope, undefined, async readTask => { handlers.readTask = readTask; return async () => {} })(orca).then(() => ({ handlers, storage, focus(id: string) { focused = id }, delayNextContext() {
+  let readMcp!: McpRead
+  await createWorker(makeClient as any, async () => scope, undefined, async read => {
+    readMcp = read
+    handlers.readTask = caller => read(caller, { method: 'current' })
+    return async () => {}
+  })(orca)
+  return { handlers, storage, readMcp, setToken(value: string) { token = value }, focus(id: string) { focused = id }, delayNextContext() {
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
     queuedContextRead = () => gate
     return release
-  } }))
+  } }
 }
 
 test('MCP selection isolates same-repository workspaces and serves a background caller', async () => {
@@ -149,6 +158,34 @@ test('MCP rejects a selection change while Asana detail is loading', async () =>
   await harness.handlers['tasks.selection.save']({ workspaceId: 'ws-a', scope, project: '12', id: '43' })
   release(exampleDetail)
   await assert.rejects(result, /selection.*changed/)
+})
+
+test('MCP browse tools authorize the caller and discard results after a token change', async () => {
+  let calls = 0
+  let release!: () => void
+  const started = new Promise<void>(resolve => { release = resolve })
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  const harness = await mcpHarness('C:/repo', () => ({
+    ...fake, async browseProjects() {
+      calls++
+      release()
+      await pending
+      return { projects: [], next_cursor: null }
+    },
+  }))
+  const request = { method: 'projects', input: { query: '' } } as const
+  await assert.rejects(harness.readMcp({ cwd: 'C:/elsewhere', workspaceId: 'ws-a' }, request), /does not match/)
+  await assert.rejects(harness.readMcp({ cwd: 'C:/repo' }, request), /unambiguous/)
+  assert.equal(calls, 0)
+  harness.focus('ws-b')
+  harness.storage['bindings.v1'] = {}
+  const result = harness.readMcp({ cwd: 'C:/repo', workspaceId: 'ws-a' }, request)
+  await started
+  harness.setToken('changed-token')
+  finish()
+  await assert.rejects(result, /connection changed/)
+  assert.equal(calls, 1)
 })
 
 test('selection writes serialize by arrival so an earlier slow select cannot overwrite a later clear', async () => {

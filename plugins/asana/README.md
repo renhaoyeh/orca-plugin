@@ -81,18 +81,31 @@ headers or tokens. No terminal/agent permissions and no herdr-zed credential mig
 Preview text is bounded to 16,000 notes characters, 30 comments and 30 recent Activity
 events of 1,500 characters each; shortening is marked. Images and attachments are not downloaded.
 
-## MCP tool
+## Read-only MCP tools
 
-The plugin contributes one read-only MCP tool, `get_current_task`. It reads the task
-selected in the Asana sidebar for the caller's exact Orca workspace each time it is
-called. Back, list, project changes, and workspace switches update or clear that
-selection. The response includes a bounded title, notes, Asana URL, up to five recent
-comments and ten recent Activity events. It uses the existing encrypted `connection.v1`
-and Asana client.
-No separate login or MCP token is used. Agents must run on the same host as Orca;
-when multiple workspaces share a folder, launch-provided workspace identity is used
-to disambiguate. Requires Orca 1.4.276+ and Node.js 22+; install MCP dependencies
-with `npm ci --prefix plugins/asana/mcp` before loading the plugin.
+- `get_current_task` reads the Asana sidebar selection in the caller's Orca workspace.
+- `list_projects` lists projects, with optional `workspace_gid` and a case-insensitive
+  project name filter (`query`).
+- `list_tasks` lists incomplete tasks in a project (`project_gid`). Set
+  `assigned_to_me` to limit the list to your tasks or `include_completed` to include
+  completed tasks. Set `assigned_to_me` without a project to list your tasks across
+  workspaces, including tasks without a project. Use `workspace_gid` to limit that
+  view to one workspace. Summaries include creation time (`created_at` as an ISO timestamp or
+  `null`), assignee, due date, project and completion state.
+- `get_task` reads a task by `task_gid`, including completed tasks. Its reply includes
+  the description, assignee, due date, and recent task history.
+
+Pass Asana GIDs as strings. The list tools read one page at a time. Pass a non-null
+`next_cursor` back as `cursor` with the same filters, even if the last page was empty.
+Both detail tools default to 5 comments and 10 activity events. Use `comment_limit`
+and `activity_limit` to request 0–30 of each. Truncation flags mark shortened history.
+
+The tools use the encrypted Asana connection already saved by the plugin. The new
+list and GID-based reads can access projects and tasks visible to that connection.
+Agents must be in a recognized Orca workspace on the same host. When multiple
+workspaces share a folder, the launch-provided workspace identity disambiguates them.
+Requires Orca 1.4.276+ and Node.js 22+. Install MCP dependencies with
+`npm ci --prefix plugins/asana/mcp` before loading the plugin.
 
 ## Development
 

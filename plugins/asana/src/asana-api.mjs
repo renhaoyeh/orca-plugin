@@ -18,6 +18,8 @@ export const searchWorkspaceProjects = (token, workspace, text, options = {}, re
   get(token, `/workspaces/${id(workspace)}/typeahead`, { resource_type: 'project', ...options, query: text }, request);
 export const listProjectTasks = (token, project, options = {}, request = fetch) =>
   get(token, `/projects/${id(project)}/tasks`, options, request);
+export const listProjects = (token, options = {}, request = fetch) =>
+  get(token, '/projects', options, request);
 export const listTasks = (token, options = {}, request = fetch) =>
   get(token, '/tasks', options, request);
 export const listSubtasks = (token, parent, options = {}, request = fetch) =>

@@ -30,6 +30,67 @@ const normalize = (task, project) => ({
   customFields: (task.custom_fields || []).map(customField),
 });
 
+async function workspaceBrowsePage(token, workspace, cursor, request, readPage) {
+  if (workspace) {
+    const page = await readPage(workspace, cursor);
+    return { items: page.data || [], next: page.next_page?.offset || null };
+  }
+  const { data } = await asanaApi.getUser(token, 'me', { opt_fields: 'workspaces.gid' }, request);
+  const workspaces = [...new Set((data?.workspaces || []).map(item => item.gid))].sort();
+  const separator = cursor?.indexOf(':') ?? -1;
+  const index = cursor ? workspaces.indexOf(cursor.slice(0, separator)) : 0;
+  if (cursor && (separator < 1 || index < 0)) throw Error('Invalid Asana cursor. Restart from the first page.');
+  if (!workspaces.length) return { items: [], next: null };
+  const gid = workspaces[index];
+  const page = await readPage(gid, cursor?.slice(separator + 1) || undefined);
+  const offset = page.next_page?.offset;
+  const nextWorkspace = workspaces[index + 1];
+  return { items: page.data || [], next: offset ? `${gid}:${offset}` : nextWorkspace ? `${nextWorkspace}:` : null };
+}
+
+// MCP keeps the Asana cursor even on a page with no matches.
+export async function projectBrowsePage(token, { query, workspace_gid, cursor }, request = fetch) {
+  const { items, next } = await workspaceBrowsePage(token, workspace_gid, cursor, request, (workspace, offset) =>
+    asanaApi.listProjects(token, { workspace, offset, limit: 30, opt_fields: 'name,permalink_url,workspace.gid,workspace.name,archived' }, request));
+  const nameQuery = query.trim().toLowerCase();
+  return {
+    projects: items.filter(item => (item.name || '').toLowerCase().includes(nameQuery)).map(item => ({
+      id: item.gid, name: (item.name || '').slice(0, 500), url: item.permalink_url || '',
+      workspace_id: item.workspace?.gid || null, workspace: item.workspace?.name || null, archived: item.archived === true,
+    })),
+    next_cursor: next,
+  };
+}
+
+export async function taskBrowsePage(token, { project_gid: project, workspace_gid, cursor, assigned_to_me, include_completed }, request = fetch) {
+  const options = { limit: 30, completed_since: include_completed ? null : 'now',
+    opt_fields: 'name,permalink_url,completed,created_at,due_on,assignee.name,num_subtasks,memberships.project.gid,memberships.project.name,memberships.section.name' };
+  let items, next;
+  if (assigned_to_me) {
+    const workspace = project ? await projectWorkspace(token, project, request) : workspace_gid;
+    if (project && !workspace) throw Error('Asana project has no workspace.');
+    const page = await workspaceBrowsePage(token, workspace, cursor, request, (workspace, offset) =>
+      asanaApi.listTasks(token, { ...options, offset, workspace, assignee: 'me' }, request));
+    items = project ? page.items.filter(row => row.memberships?.some(item => item.project?.gid === project)) : page.items;
+    next = page.next;
+  } else {
+    const page = await asanaApi.listProjectTasks(token, project, { ...options, offset: cursor }, request);
+    items = page.data || [];
+    next = page.next_page?.offset || null;
+  }
+  return {
+    tasks: items.map(row => {
+      const item = normalize(row, project);
+      const projects = (row.memberships || []).filter(item => item.project?.gid).map(({ project, section }) =>
+        ({ id: project.gid, name: project.name || '', section: section?.name || null }));
+      const createdAt = typeof row.created_at === 'string' && Number.isFinite(Date.parse(row.created_at)) ? new Date(row.created_at).toISOString() : null;
+      return { id: item.gid, title: item.name.slice(0, 500), url: item.url, completed: row.completed === true,
+        created_at: createdAt, assignee: item.assignee, due: item.due, section: item.section, subtasks: item.subtasks, projects };
+    }),
+    next_cursor: next,
+  };
+}
+
 // Asana stays the source of truth: this extension only reads it and never writes back.
 export async function searchProjects(token, query, request = fetch) {
   const me = (await asanaApi.getUser(token, 'me', { opt_fields: 'workspaces.name' }, request)).data || {};
