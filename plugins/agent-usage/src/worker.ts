@@ -3,6 +3,7 @@ import { readAccountSnapshot, selectCodexAccount } from './orca-cli.mjs'
 import { AUTO_SWITCH_INTERVAL_MS, evaluateBalance, hostSelection, listBalanceAccounts, normalizeSettings } from './balance'
 import { readRoster } from './usage'
 import type { BalanceEvaluation, BalanceSettings, BalanceStatusCode, BalanceView, UsageReadResult } from './protocol'
+import { createInstructionStore } from './instructions.mjs'
 
 const STORAGE_KEY = 'codex-balance-mode.v1'
 const codes: BalanceStatusCode[] = [
@@ -59,7 +60,7 @@ function stored(value: unknown, now: number): StoredSettings {
   }
 }
 
-export function createWorker(deps: WorkerDeps = defaultDeps) {
+export function createWorker(deps: WorkerDeps = defaultDeps, instructions = createInstructionStore()) {
   let timer: ReturnType<typeof setInterval> | undefined
   let nextCheckAt = 0
   let active = false
@@ -231,6 +232,10 @@ export function createWorker(deps: WorkerDeps = defaultDeps) {
       const [value, settings] = await Promise.all([snapshot(), readStored()])
       return { rows: readRoster(value), balance: viewFor(value, settings) }
     })
+    orca.panels.handle('instructions.read', instructions.read)
+    orca.panels.handle('instructions.save-common', ({ content, revision }) => instructions.save(content, revision))
+    orca.panels.handle('instructions.preview', ({ targetId }) => instructions.preview(targetId))
+    orca.panels.handle('instructions.apply', ({ targetId, revision }) => instructions.apply(targetId, revision))
     orca.panels.handle('usage.balance.write', (input: BalanceSettings) => {
       if (typeof input?.enabled !== 'boolean' || !Array.isArray(input.accountIds)) throw Error('Invalid automatic switching settings.')
       // Cancel any pending decision as soon as a new intent arrives, even before storage writes settle.

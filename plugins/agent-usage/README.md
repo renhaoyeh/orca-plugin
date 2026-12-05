@@ -33,6 +33,32 @@ panel. Orca manages provider refreshes.
 Provider icons come from [Lobe Icons](https://github.com/lobehub/lobe-icons)
 (`@lobehub/icons-static-png` 2.10.0, MIT).
 
+## Global instructions
+
+The **Global instructions** tab edits one shared Markdown file at
+`~/.agents/AGENTS.md` in the local user's home directory on the machine running
+Orca. Save writes this common file. The panel then offers exactly two system
+entries: Codex at `~/.codex/AGENTS.md` and Claude Code at
+`~/.claude/rules/orca-global-instructions.md`. Preview shows the reference
+that Apply adds to the selected system entry. Orca syncs system entries and
+rules to managed profiles at launch. Orca can leave an existing managed
+Claude profile's own nonempty `rules` directory in place. Start a new Codex or
+Claude Code session to load updated instructions.
+
+The shared instructions draft also offers **Insert Orca workflow**. This is
+optional: it appends reusable guidance about version-matched Orca orchestration,
+user-selected model and account preferences, scoped implementation, review, and
+verification. Review the draft and choose **Save instructions** to write it;
+the insertion itself does not save or apply anything. To upgrade, refresh the
+plugin and use the action to add the latest preset to an existing shared file;
+an existing Orca workflow section prevents insertion of another copy. Existing
+Codex references created by earlier plugin versions remain recognized.
+
+For a newly installed user, the opt-in flow is to open **Global instructions**,
+choose **Insert Orca workflow**, review the shared draft, and choose **Save
+instructions**. Connect a Codex or Claude Code entry separately with Preview
+and Apply.
+
 ```powershell
 orca plugin check ./plugins/agent-usage --json
 orca plugin test ./plugins/agent-usage --json
