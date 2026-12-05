@@ -26,8 +26,40 @@ export type UsageRow = {
   windows: UsageWindow[]
 }
 
+export type BalanceStatusCode =
+  | 'disabled' | 'waiting' | 'pool-too-small' | 'current-outside-pool'
+  | 'current-unavailable' | 'no-alternative' | 'not-better' | 'cooldown'
+  | 'switching' | 'switched' | 'switch-unconfirmed' | 'error'
+export type BalanceSettings = { enabled: boolean; accountIds: string[] }
+export type BalanceAccount = { id: string; label: string; active: boolean; needsSignIn: boolean }
+export type BalanceEvaluation = {
+  code: BalanceStatusCode
+  checkedAt: number
+  currentAccountId?: string
+  currentScore?: number
+  targetAccountId?: string
+  targetScore?: number
+  lastAttemptAt: number
+  lastSwitchAt: number
+}
+export type BalanceView = {
+  settings: BalanceSettings
+  accounts: BalanceAccount[]
+  currentAccountId: string
+  next: BalanceEvaluation
+  nextCheckAt?: number
+  lastSwitchFromId?: string
+  lastSwitchToId?: string
+  evaluation: BalanceEvaluation
+}
+export type UsageReadResult = { rows: UsageRow[]; balance: BalanceView }
+
 declare module 'orca' {
   interface PluginRequests {
-    'usage.read': { output: UsageRow[] }
+    'usage.read': { output: UsageReadResult }
+    'usage.balance.write': { input: BalanceSettings; output: BalanceView }
+  }
+  interface PluginPanelEvents {
+    'usage.balance.changed': UsageReadResult
   }
 }

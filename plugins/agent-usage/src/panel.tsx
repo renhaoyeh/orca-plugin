@@ -1,14 +1,17 @@
 import {
   atom, read, set, env, plugin, type PanelContext, Stack, Row, Heading, Text,
-  Button, IconButton, Box, Badge, Image, Progress, RelativeTime, Skeleton, Callout, EmptyState,
+  Button, IconButton, Box, Badge, Image, Progress, RelativeTime, Skeleton, Callout, EmptyState, Switch, Checkbox, Collapsible,
 } from 'orca'
-import { providers, type Provider, type UsageRow, type UsageWindow } from './protocol'
+import { providers, type BalanceView, type Provider, type UsageReadResult, type UsageRow, type UsageWindow } from './protocol'
 import { displayPercent } from './usage'
 import { translate } from './i18n'
 
-const data = atom<UsageRow[] | null>(null)
+const data = atom<UsageReadResult | null>(null)
 const busy = atom(false)
 const error = atom('')
+const balanceSaving = atom(false)
+const balanceError = atom('')
+const balanceUpdate = atom<BalanceView | null>(null)
 const quotaDisplay = atom<'remaining' | 'used'>('quota-display.v1', 'used', { persist: 'plugin' })
 const USAGE_REFRESH_INTERVAL_MS = 15 * 60 * 1000
 let panelSignal: AbortSignal | undefined
@@ -19,8 +22,11 @@ async function load() {
   set(error, '')
   const signal = panelSignal
   try {
-    const rows = await plugin.request('usage.read', undefined, { signal })
-    if (!signal?.aborted) set(data, rows)
+    const result = await plugin.request('usage.read', undefined, { signal })
+    if (!signal?.aborted) {
+      set(data, result)
+      set(balanceUpdate, result.balance)
+    }
   } catch (cause) {
     if (!signal?.aborted) {
       set(error, cause instanceof Error && cause.message === 'Orca did not return usage data.'
@@ -35,6 +41,12 @@ export function setup(ctx: PanelContext) {
   const signal = ctx.signal
   panelSignal = signal
   void load()
+  const changed = plugin.on('usage.balance.changed', update => {
+    if (!signal.aborted && panelSignal === signal) {
+      set(data, update)
+      set(balanceUpdate, update.balance)
+    }
+  })
   const refreshInterval = setInterval(() => {
     if (!signal.aborted && panelSignal === signal && read(ctx.visible)) void load()
   }, USAGE_REFRESH_INTERVAL_MS)
@@ -43,6 +55,7 @@ export function setup(ctx: PanelContext) {
     if (disposed) return
     disposed = true
     clearInterval(refreshInterval)
+    changed.dispose()
     signal.removeEventListener('abort', cleanup)
     if (panelSignal === signal) panelSignal = undefined
   }
@@ -79,6 +92,34 @@ function planLabel(value: string) {
   return value.replace(/[_-]+/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase())
 }
 
+const balanceMessages = {
+  disabled: 'Automatic switching is off.', waiting: 'Waiting for the next usage check.',
+  'pool-too-small': 'Select at least two host-managed accounts.',
+  'current-outside-pool': 'The current account is outside the selected pool.',
+  'current-unavailable': 'The current account has no fresh, attributable usage.',
+  'no-alternative': 'No other selected account has fresh usage.',
+  'not-better': 'The best account is less than 10 percentage points ahead.',
+  cooldown: 'Cooling down after the last account switch attempt.', switching: 'Checking the best account.',
+  switched: 'The account switch was confirmed.',
+  'switch-unconfirmed': 'Selection could not be confirmed; no retry until the cooldown ends.',
+  error: 'The latest account snapshot is unavailable.',
+} as const
+
+async function saveBalance(next: { enabled: boolean; accountIds: string[] }) {
+  if (read(balanceSaving) || panelSignal?.aborted) return
+  set(balanceSaving, true)
+  set(balanceError, '')
+  const signal = panelSignal
+  try {
+    const result = await plugin.request('usage.balance.write', next, { signal })
+    if (!signal?.aborted) set(balanceUpdate, result)
+  } catch {
+    if (!signal?.aborted) set(balanceError, 'Could not save automatic switching settings.')
+  } finally {
+    if (!signal?.aborted) set(balanceSaving, false)
+  }
+}
+
 const statusText = {
   unavailable: 'No usage reported yet.',
   loading: 'Orca is checking usage…',
@@ -96,7 +137,9 @@ export default function Panel() {
   const locale = env.locale
   const t = (key: string) => translate(key, locale)
   const percentage = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 })
-  const rows = (read(data) || []).filter(row => row.windows.length > 0)
+  const result = read(data)
+  const rows = (result?.rows || []).filter(row => row.windows.length > 0)
+  const balance = read(balanceUpdate) || result?.balance
   const pending = read(busy)
   const mode = read(quotaDisplay)
   const modeLabel = t(mode === 'used' ? 'Used' : 'Left')
@@ -105,6 +148,31 @@ export default function Panel() {
     const group = groups.get(row.provider) || []
     group.push(row)
     groups.set(row.provider, group)
+  }
+  const scoreFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
+  const accountName = (id?: string) => id === 'system' ? t('System default') : balance?.accounts.find(account => account.id === id)?.label
+  const nextId = balance?.next.code === 'switching' ? balance.next.targetAccountId : undefined
+  const currentScore = balance?.next.currentScore
+  const nextScore = nextId ? balance?.next.targetScore : undefined
+  const quotaLeft = (score: number) => t('{value}% remaining').replace('{value}', scoreFormat.format(score))
+  const nextCheck = balance?.nextCheckAt ? new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(balance.nextCheckAt) : ''
+  const nextAction = nextId ? t('Switch to {account} if the lead holds').replace('{account}', accountName(nextId) || t('Account unavailable'))
+    : balance?.settings.enabled ? t('Keep current account') : t('Automatic switching is off.')
+  const nextReason = nextScore !== undefined && currentScore !== undefined
+    ? `${quotaLeft(nextScore)} · ${t('{value} percentage points more than current').replace('{value}', scoreFormat.format(nextScore - currentScore))}`
+    : balance?.settings.enabled ? t(balanceMessages[balance.next.code]) : ''
+  const lastSwitchAt = balance?.evaluation.lastSwitchAt ?? 0
+  const lastFrom = accountName(balance?.lastSwitchFromId)
+  const lastTo = accountName(balance?.lastSwitchToId)
+  const lastSwitchTime = lastSwitchAt > 0 && lastSwitchAt <= 8.64e15
+    ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(lastSwitchAt) : ''
+  const lastSwitch = [lastFrom && lastTo ? `${lastFrom} → ${lastTo}` : lastTo, lastSwitchTime].filter(Boolean).join(' · ')
+  const savePool = (id: string, selected: boolean) => {
+    if (!balance) return
+    const accountIds = selected
+      ? [...balance.settings.accountIds, id]
+      : balance.settings.accountIds.filter(accountId => accountId !== id)
+    void saveBalance({ enabled: balance.settings.enabled && accountIds.length >= 2, accountIds })
   }
   return <Stack gap="md">
     <Row align="center" justify="between" gap="sm" wrap>
@@ -119,6 +187,35 @@ export default function Panel() {
     </Row>
     {read(error) && <Callout tone="danger">{t(read(error))}</Callout>}
     {pending && !read(data) && <Skeleton label={t('Loading account usage')} lines={5} />}
+    {balance && <Box direction="column" padding="md" gap="sm" background="muted" border radius="lg">
+      <Switch label={t('Automatic Codex switching')} checked={balance.settings.enabled}
+        disabled={read(balanceSaving) || (!balance.settings.enabled && (balance.accounts.length < 2 || balance.settings.accountIds.length < 2))}
+        onChange={enabled => void saveBalance({ ...balance.settings, enabled })} />
+      <Stack gap="none">
+        <Text size="xs" muted>{t('Currently using')}</Text>
+        <Text weight="semibold">{accountName(balance.currentAccountId) || t('Account unavailable')}</Text>
+        {currentScore !== undefined && <Text size="xs" muted>{quotaLeft(currentScore)}</Text>}
+      </Stack>
+      <Stack gap="none">
+        <Text size="xs" muted>{nextCheck ? t('Next check at {time}').replace('{time}', nextCheck) : t('Next step')}</Text>
+        <Text weight="semibold" tone={nextId ? 'accent' : 'neutral'}>{nextAction}</Text>
+        {nextReason && <Text size="xs" muted>{nextReason}</Text>}
+      </Stack>
+      {read(balanceError) && <Callout tone="danger">{t(read(balanceError))}</Callout>}
+      {!balance.settings.enabled && balance.settings.accountIds.length < 2 &&
+        <Text size="xs" muted>{t('Choose at least two accounts below to enable automatic switching.')}</Text>}
+      <Collapsible title={t('Accounts and switching rules')} defaultOpen={false}>
+        <Stack gap="xs">
+          {balance.accounts.map(account => <Checkbox key={account.id} label={account.label}
+            description={account.needsSignIn ? t('Sign-in required') : undefined}
+            checked={balance.settings.accountIds.includes(account.id)} disabled={read(balanceSaving)}
+            onChange={checked => savePool(account.id, checked)} />)}
+          {balance.evaluation.code === 'switch-unconfirmed' && <Text size="xs" muted>{t(balanceMessages['switch-unconfirmed'])}</Text>}
+          <Text size="xs" muted>{`${t('Last account switch')}: ${lastSwitch || t('No account switch yet.')}`}</Text>
+          <Text size="xs" muted>{t('Score = lowest remaining percentage across quota windows. A candidate must lead by at least 10 percentage points.')}</Text>
+        </Stack>
+      </Collapsible>
+    </Box>}
     {!pending && !read(error) && !rows.length && <EmptyState icon="gauge" title={t('No account usage available')} />}
     {[...groups].map(([provider, accounts]) => (
       <Stack key={provider} gap="sm">

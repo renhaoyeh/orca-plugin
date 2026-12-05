@@ -22,6 +22,49 @@ const snapshot = {
     inactiveCodexAccounts: [{ accountId: 'personal', rateLimits: { weekly: weekly(20), planType: 'prolite' } }],
   },
 }
+const panelResult = (value: unknown) => {
+  const evaluation = { code: 'disabled' as const, checkedAt: 0, lastAttemptAt: 0, lastSwitchAt: 0 }
+  return {
+    rows: readRoster(value),
+    balance: { settings: { enabled: false, accountIds: [] as string[] }, accounts: [], currentAccountId: '', next: evaluation, evaluation },
+  }
+}
+
+test('labels the actual account, next candidate and previous switch independently', async () => {
+  const result = panelResult(snapshot)
+  const settings = { enabled: true, accountIds: ['work', 'personal'] }
+  const accounts = [
+    { id: 'work', label: 'Work', active: true, needsSignIn: false },
+    { id: 'personal', label: 'Personal', active: false, needsSignIn: false },
+  ]
+  const at = 1_796_470_000_000
+  const comparing = { code: 'switching' as const, checkedAt: at, lastAttemptAt: 0, lastSwitchAt: 0,
+    currentAccountId: 'work', currentScore: 50, targetAccountId: 'personal', targetScore: 80 }
+  const view = await mount(panel, {
+    locale: 'en-US',
+    host: mockHost({ requests: { 'usage.read': () => ({ ...result, balance: {
+      ...result.balance, settings, accounts, currentAccountId: 'work', next: comparing, nextCheckAt: at + 900_000,
+    } }) } }),
+  })
+  try {
+    assert.ok(view.find({ text: 'Currently using' }))
+    assert.ok(view.find({ text: '50% remaining' }))
+    assert.ok(view.find({ text: /^Next check at / }))
+    assert.ok(view.find({ text: 'Switch to Personal if the lead holds' }))
+    assert.ok(view.find({ text: '80% remaining · 30 percentage points more than current' }))
+
+    const switched = { ...comparing, code: 'switched' as const, lastAttemptAt: at, lastSwitchAt: at }
+    const next = { ...switched, code: 'not-better' as const, currentAccountId: 'personal', currentScore: 80, targetAccountId: 'work', targetScore: 50 }
+    await view.post('usage.balance.changed', {
+      ...result, balance: { settings, accounts, currentAccountId: 'personal', next, evaluation: switched,
+        lastSwitchFromId: 'work', lastSwitchToId: 'personal' },
+    })
+    assert.ok(view.find({ text: '80% remaining' }))
+    assert.ok(view.find({ text: 'Keep current account' }))
+    assert.ok(view.find({ text: /Last account switch: Work → Personal · .+\d/ }))
+    assert.equal(view.find({ text: 'Switch to Personal if the lead holds' }), null)
+  } finally { await view.unmount() }
+})
 
 test('keeps active, inactive, and unmeasured accounts in a single roster', () => {
   const roster = readRoster(snapshot)
@@ -76,7 +119,7 @@ test('keeps clamped raw readings in the roster and rounds once for used and left
 test('shows one card per account with usage and a single plan label', async () => {
   const view = await mount(panel, {
     locale: 'zh-Hant-TW', persisted: { plugin: { 'hidden-accounts.v1': ['codex:personal'] } },
-    host: mockHost({ requests: { 'usage.read': () => readRoster(snapshot) } }),
+    host: mockHost({ requests: { 'usage.read': () => panelResult(snapshot) } }),
   })
   assert.ok(view.find({ text: 'Work' }))
   assert.ok(view.find({ text: 'Personal' }))
@@ -95,7 +138,7 @@ test('shows one card per account with usage and a single plan label', async () =
 })
 
 test('defaults to used, switches to left, and persists the selected mode', async () => {
-  const host = mockHost({ requests: { 'usage.read': () => readRoster(snapshot) } })
+  const host = mockHost({ requests: { 'usage.read': () => panelResult(snapshot) } })
   const view = await mount(panel, { locale: 'en-US', host })
   assert.equal(view.find({ type: 'Button', text: 'Used ⇅' })?.props.tooltip, 'Show remaining usage')
   assert.equal(view.find({ type: 'Progress', label: 'Weekly · 75% used' })?.props.value, 75)
@@ -115,7 +158,7 @@ test('defaults to used, switches to left, and persists the selected mode', async
 })
 
 test('uses native localized toggle, tooltip, and accessible labels', async () => {
-  const host = mockHost({ requests: { 'usage.read': () => readRoster(snapshot) } })
+  const host = mockHost({ requests: { 'usage.read': () => panelResult(snapshot) } })
   const hant = await mount(panel, { locale: 'zh-Hant-TW', persisted: { plugin: { 'quota-display.v1': 'remaining' } }, host })
   assert.equal(hant.find({ type: 'Button', text: '剩餘 ⇅' })?.props.tooltip, '顯示已用用量')
   assert.equal(hant.find({ type: 'Progress', label: '每週 · 剩餘 25%' })?.props.value, 25)
@@ -133,7 +176,7 @@ test('rounds used health at the native 80 and 90 percent thresholds in either mo
     rateLimits: { codex: { status: 'ok', weekly: weekly(usedPercent), usageMetadata: { readingAccount: { accountId: 'work' } } } },
   })
   for (const [usedPercent, expectedTone] of [[79.49, 'neutral'], [79.5, 'warning'], [89.49, 'warning'], [89.5, 'danger']] as const) {
-    const view = await mount(panel, { locale: 'en-US', host: mockHost({ requests: { 'usage.read': () => makeRows(usedPercent) } }) })
+    const view = await mount(panel, { locale: 'en-US', host: mockHost({ requests: { 'usage.read': () => panelResult({ codex: { activeAccountId: 'work', accounts: [{ id: 'work' }] }, rateLimits: { codex: { status: 'ok', weekly: weekly(usedPercent), usageMetadata: { readingAccount: { accountId: 'work' } } } } }) } }) })
     const roundedUsed = displayPercent(usedPercent, 'used')
     assert.equal(view.find({ text: `${roundedUsed}%` })?.props.tone, expectedTone)
     await view.press({ text: 'Used ⇅' })
@@ -156,7 +199,7 @@ test('loads initially, refreshes every 15 minutes while visible, and clears the 
   }) as typeof globalThis.clearInterval
 
   let reads = 0
-  const host = mockHost({ requests: { 'usage.read': () => { reads++; return readRoster(snapshot) } } })
+  const host = mockHost({ requests: { 'usage.read': () => { reads++; return panelResult(snapshot) } } })
   const settle = () => new Promise<void>(resolve => globalThis.setTimeout(resolve, 0))
   try {
     const view = await mount(panel, { locale: 'en-US', host })

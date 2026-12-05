@@ -6,6 +6,15 @@ import { promisify } from 'node:util'
 
 const execute = promisify(execFile)
 
+function cliEnvironment() {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    !/^ORCA_(ENVIRONMENT|PAIRING_CODE|REMOTE_PAIRING_CODE)$/i.test(key)))
+  if (process.platform === 'win32' && !env.ORCA_USER_DATA_PATH) {
+    env.ORCA_USER_DATA_PATH = join(env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'orca')
+  }
+  return env
+}
+
 function cliPath() {
   if (process.env.ORCA_CLI_COMMAND) return process.env.ORCA_CLI_COMMAND
   if (process.platform === 'win32') {
@@ -17,14 +26,9 @@ function cliPath() {
 }
 
 export async function readAccountSnapshot() {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !/^ORCA_(ENVIRONMENT|PAIRING_CODE|REMOTE_PAIRING_CODE)$/i.test(key)))
-  if (process.platform === 'win32' && !env.ORCA_USER_DATA_PATH) {
-    env.ORCA_USER_DATA_PATH = join(env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'orca')
-  }
   try {
     const { stdout } = await execute(cliPath(), ['account', 'list', '--json'], {
-      env, windowsHide: true, timeout: 10_000, maxBuffer: 2 * 1024 * 1024,
+      env: cliEnvironment(), windowsHide: true, timeout: 10_000, maxBuffer: 2 * 1024 * 1024,
     })
     const response = JSON.parse(stdout)
     if (response?.ok === true && response.result) return /** @type {unknown} */ (response.result)
@@ -37,4 +41,22 @@ export async function readAccountSnapshot() {
     console.warn('Orca account list did not complete:', /^[\w-]+$/.test(code) ? code : 'unknown')
   }
   throw Error('Could not read usage from the Orca CLI.')
+}
+
+export async function selectCodexAccount(accountId) {
+  if (typeof accountId !== 'string' || !accountId.trim() || accountId.length > 240 || /[\u0000-\u001f\u007f]/.test(accountId)) {
+    throw Error('Codex account selection was invalid.')
+  }
+  try {
+    const { stdout } = await execute(cliPath(), ['account', 'select', '--agent', 'codex', '--account', accountId, '--json'], {
+      env: cliEnvironment(), windowsHide: true, timeout: 10_000, maxBuffer: 1024 * 1024,
+    })
+    const response = JSON.parse(stdout)
+    if (response?.ok === true) return response.result ?? null
+    throw Error('Orca did not confirm the Codex account selection.')
+  } catch {
+    // The command can have taken effect before an error was reported. Callers must verify state
+    // and must not retry this write as if it were known to have failed.
+    throw Error('Codex account selection could not be confirmed.')
+  }
 }
