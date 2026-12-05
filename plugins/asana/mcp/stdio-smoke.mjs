@@ -6,7 +6,7 @@ import test from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { startMcpBridge } from './bridge.mjs'
-import { asanaClient } from '../src/asana-client.mjs'
+import { asanaClient } from '../src/client.ts'
 
 test('stdio MCP supports four read-only tools and bounded task history', { timeout: 15000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), 'asana-bridge-test-'))

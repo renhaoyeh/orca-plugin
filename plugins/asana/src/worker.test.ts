@@ -1,7 +1,7 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createWorker, type McpRead } from './worker'
 import { detail as exampleDetail } from './fixtures'
-import { asanaClient } from './asana-client.mjs'
+import { asanaClient } from './client.ts'
 const fake = { image: async () => '', subtasks: async () => [], validate: async () => { throw Error('Original Asana token save does not validate over the network') }, projects: async () => ({ items: [], next: null }), issues: async () => ({ items: [], next: null }), detail: async () => exampleDetail, projectInfo: async (id: string) => ({ id, name: 'Asana project', workspaceId: '1' }),
   browseProjects: async () => ({ projects: [], next_cursor: null }), browseTasks: async () => ({ tasks: [], next_cursor: null }),
 }

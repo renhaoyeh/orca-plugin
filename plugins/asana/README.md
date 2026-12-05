@@ -48,13 +48,14 @@ in the same panel. Use **Open in Asana** in the task toolbar to open its web pag
   read-only API requests and keeps a short-lived in-memory cache in the worker.
   Disconnect clears this plugin's local token.
 
-## Reused source vs Orca adapters
+## Source layout
 
-`src/asana-source.mjs` and `src/asana-api.mjs` are copied from herdr-zed's Asana
-`source-api.js` and `api.js`, with only relative imports changed. They own API projection,
-project typeahead, open-task policy, Mine membership, pagination and comment filtering.
-`asana-rest.mjs` adapts them to the bounded Orca Node transport in `api.mjs`.
-`asana-client.mjs` maps their original domain records to the native panel model.
+The Asana implementation builds on herdr-zed's Asana source and API modules.
+In Orca, `src/transport.ts` owns bounded GET requests and typed REST endpoints.
+`src/source.ts` owns project typeahead, open-task policy, Mine membership, pagination
+and comment filtering. `src/client.ts` maps those records to the panel and MCP models.
+
+The `mcp/*.mjs` bridge, server and smoke entry point use plain Node outside Orca's TypeScript loader.
 
 The first-version MantisBT plugin remains separate. Their panel/domain logic is no
 longer a shared implementation; do not overwrite Asana with the Mantis source copies.

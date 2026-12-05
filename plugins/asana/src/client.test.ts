@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { asanaClient } from './asana-client.mjs'
-const json = body => new Response(JSON.stringify(body))
-const task = (gid, project = '12') => ({ gid, name: 'Task ' + gid, memberships: [{ project: { gid: project }, section: { name: 'Doing' } }], due_on: '2027-01-01', assignee: { name: 'Demo' }, num_subtasks: 2, custom_fields: [{ gid: 'priority', name: 'Priority', resource_subtype: 'enum', display_value: 'High', enum_value: { name: 'High', color: 'red' } }] })
+import { asanaClient } from './client.ts'
+const json = (body: unknown) => new Response(JSON.stringify(body))
+const task = (gid: string, project = '12') => ({ gid, name: 'Task ' + gid, memberships: [{ project: { gid: project }, section: { name: 'Doing' } }], due_on: '2027-01-01', assignee: { name: 'Demo' }, num_subtasks: 2, custom_fields: [{ gid: 'priority', name: 'Priority', resource_subtype: 'enum', display_value: 'High', enum_value: { name: 'High', color: 'red' } }] })
 test('project search uses original Asana workspace typeahead, not a filter of an initial project page', async () => {
   const seen = []
   const api = asanaClient('asana', { token: 'test-only-token' }, async value => {
@@ -62,8 +62,8 @@ test('one paginated task story traversal separates comments and system activity'
     if (url.pathname.endsWith('/stories')) {
       storyCalls++
       assert.equal(url.searchParams.has('resource_subtype'), false)
-      assert.match(url.searchParams.get('opt_fields'), /resource_subtype/)
-      assert.match(url.searchParams.get('opt_fields'), /created_by\.name/)
+      assert.match(url.searchParams.get('opt_fields')!, /resource_subtype/)
+      assert.match(url.searchParams.get('opt_fields')!, /created_by\.name/)
       const start = url.searchParams.get('offset') === 'next' ? 30 : 0
       const end = start ? 35 : 30
       const comments = Array.from({ length: end - start }, (_, index) => {
@@ -89,15 +89,15 @@ test('one paginated task story traversal separates comments and system activity'
   assert.equal(detail.description, 'Original task notes'); assert.equal(detail.comments.length, 30)
   assert.deepEqual(detail.comments.slice(0, 2).map(comment => comment.id), ['1', '2'])
   assert.equal(detail.section, 'Doing')
-  assert.equal(detail.parent.id, '41')
+  assert.equal(detail.parent!.id, '41')
   assert.equal(detail.customFields[0].name, 'Priority')
   assert.equal(detail.comments.length, 30)
   assert.equal(detail.activities.length, 30)
   assert.deepEqual(detail.activities.slice(-3).map(activity => activity.id), ['assignment-1', 'due-1', 'section-1'])
-  assert.equal(detail.activities.at(-1).subtype, 'section_changed')
-  assert.equal(detail.activities.at(-1).author, 'Section actor')
-  assert.equal(detail.activities.at(-1).text, '')
-  assert.equal(detail.activities.at(-1).fallback, 'Section Changed')
+  assert.equal(detail.activities.at(-1)!.subtype, 'section_changed')
+  assert.equal(detail.activities.at(-1)!.author, 'Section actor')
+  assert.equal(detail.activities.at(-1)!.text, '')
+  assert.equal(detail.activities.at(-1)!.fallback, 'Section Changed')
   assert.equal(detail.activitiesTruncated, true)
   assert.equal(detail.truncated, true)
   assert.equal(storyCalls, 2)
@@ -157,12 +157,12 @@ test('system activity truncation is separate from shortened notes and comments',
 })
 
 test('sidebar details fetch bounded Asana profile photos while MCP details stay image-free', async () => {
-  const photoRequests = []
+  const photoRequests: { url: string; options: RequestInit }[] = []
   let includePhotos = false
   const api = asanaClient('asana', { token: 'private-token' }, async (value, options = {}) => {
     const url = new URL(value)
     if (url.pathname.endsWith('/stories')) {
-      assert.equal(url.searchParams.has('opt_fields') && url.searchParams.get('opt_fields').includes('created_by.photo.image_36x36'), includePhotos)
+      assert.equal(url.searchParams.has('opt_fields') && url.searchParams.get('opt_fields')!.includes('created_by.photo.image_36x36'), includePhotos)
       return json({ data: [
         { gid: 'c1', resource_subtype: 'comment_added', text: 'A comment', created_by: { gid: '7', name: 'Alex Lee', photo: { image_36x36: 'https://cdn.asanausercontent.com/alex.png?signature=signed' } } },
         { gid: 'e1', resource_subtype: 'assigned', text: 'Alex Lee assigned this task', created_by: { gid: '7', name: 'Alex Lee', photo: { image_36x36: 'https://cdn.asanausercontent.com/alex.png?signature=signed' } } },
@@ -207,7 +207,7 @@ test('a rejected Asana photo story field retries the same feed without photos', 
     const url = new URL(value)
     if (url.pathname.endsWith('/stories')) {
       storyRequests++
-      if (url.searchParams.get('opt_fields').includes('created_by.photo')) return new Response('{}', { status: 400 })
+      if (url.searchParams.get('opt_fields')!.includes('created_by.photo')) return new Response('{}', { status: 400 })
       return json({ data: [{ gid: 'comment-1', resource_subtype: 'comment_added', text: 'Still visible', created_by: { name: 'Alex', gid: '7' } }] })
     }
     if (url.pathname.endsWith('/attachments')) return json({ data: [], next_page: null })

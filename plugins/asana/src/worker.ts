@@ -1,9 +1,9 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { ConnectionState, Issue, IssueDetail, Page, Project } from './protocol'
 import { requestCache } from './request-cache'
-import { asanaClient } from './asana-client.mjs'
-import { connection } from './api.mjs'
-import { installedAgents, launchAgent, runOrcaCli } from './agent-launch.mjs'
+import { asanaClient } from './client.ts'
+import { connection } from './transport.ts'
+import { installedAgents, launchAgent, runOrcaCli } from './agent-launch.ts'
 function scopePath(value: string) {
   return value.replace(/\\/g, '/').replace(/\/+$/, '') || '/'
 }
