@@ -1,9 +1,9 @@
 import type { OrcaWorkerApi } from 'orca/worker'
-import { readAccountSnapshot, selectCodexAccount } from './orca-cli.mjs'
+import { readAccountSnapshot, selectCodexAccount } from './orca-cli.ts'
 import { AUTO_SWITCH_INTERVAL_MS, evaluateBalance, hostSelection, listBalanceAccounts, normalizeSettings } from './balance'
 import { readRoster } from './usage'
 import type { BalanceEvaluation, BalanceSettings, BalanceStatusCode, BalanceView, UsageReadResult } from './protocol'
-import { createInstructionStore } from './instructions.mjs'
+import { createInstructionStore } from './instructions.ts'
 
 const STORAGE_KEY = 'codex-balance-mode.v1'
 const codes: BalanceStatusCode[] = [

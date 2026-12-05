@@ -192,7 +192,7 @@ test('loads initially, refreshes every 15 minutes while visible, and clears the 
   globalThis.setInterval = ((callback: (...args: never[]) => void, delay?: number) => {
     timers.push({ callback: callback as () => void, delay: delay ?? 0, cleared: false })
     return timers.length as unknown as ReturnType<typeof setInterval>
-  }) as typeof globalThis.setInterval
+  }) as unknown as typeof globalThis.setInterval
   globalThis.clearInterval = ((handle: number | ReturnType<typeof setInterval>) => {
     const timer = timers[Number(handle) - 1]
     if (timer) timer.cleared = true

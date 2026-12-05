@@ -25,13 +25,13 @@ function cliPath() {
   return process.platform === 'linux' ? 'orca-ide' : 'orca'
 }
 
-export async function readAccountSnapshot() {
+export async function readAccountSnapshot(): Promise<unknown> {
   try {
     const { stdout } = await execute(cliPath(), ['account', 'list', '--json'], {
       env: cliEnvironment(), windowsHide: true, timeout: 10_000, maxBuffer: 2 * 1024 * 1024,
     })
     const response = JSON.parse(stdout)
-    if (response?.ok === true && response.result) return /** @type {unknown} */ (response.result)
+    if (response?.ok === true && response.result) return response.result
   } catch (cause) {
     // Surface the failure class without publishing stdout, stderr, or account data.
     let code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : 'invalid-response'
@@ -43,7 +43,7 @@ export async function readAccountSnapshot() {
   throw Error('Could not read usage from the Orca CLI.')
 }
 
-export async function selectCodexAccount(accountId) {
+export async function selectCodexAccount(accountId: string): Promise<unknown> {
   if (typeof accountId !== 'string' || !accountId.trim() || accountId.length > 240 || /[\u0000-\u001f\u007f]/.test(accountId)) {
     throw Error('Codex account selection was invalid.')
   }

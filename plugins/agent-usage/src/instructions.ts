@@ -4,13 +4,19 @@ import { createHash, randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import path from 'node:path'
 
-/** @typedef {import('./protocol').InstructionTarget} InstructionTarget */
-/** @typedef {import('./protocol').InstructionsView} InstructionsView */
+
+import type { InstructionsView, InstructionTarget } from './protocol.ts'
+
+type Provider = {
+  id: InstructionTarget['id']; entry: string[]; override?: string[]; alternate?: string[]
+  addition(common: string): string
+  matches(text: string, common: string): boolean
+}
 
 const maxBytes = 256 * 1024
 const claudeRuleName = 'orca-global-instructions.md'
-const codexReference = common => 'Read and follow the instructions in `' + common + '` before starting work.'
-const providers = [
+const codexReference = (common: string) => 'Read and follow the instructions in `' + common + '` before starting work.'
+const providers: Provider[] = [
   {
     id: 'codex', entry: ['.codex', 'AGENTS.md'], override: ['.codex', 'AGENTS.override.md'],
     addition: () => '# Shared instructions\n\nRead and follow the instructions in `~/.agents/AGENTS.md` before starting work.',
@@ -22,29 +28,29 @@ const providers = [
   },
 ]
 
-function revision(bytes) {
+function revision(bytes: Buffer | null) {
   return createHash('sha256').update(bytes === null ? 'absent\0' : 'present\0').update(bytes || '').digest('hex')
 }
 
-function unchanged(expected, actual) {
+function unchanged(expected: string, actual: string) {
   if (expected !== actual) throw Error('Instructions changed on disk. Refresh and try again.')
 }
 
-async function stat(file) {
+async function stat(file: string) {
   try { return await lstat(file) } catch (cause) {
-    if (cause.code !== 'ENOENT') throw cause
+    if ((cause as NodeJS.ErrnoException).code !== 'ENOENT') throw cause
     return null
   }
 }
 
 // The user home is resolved once per operation. Paths below it cannot traverse links.
-async function directory(root, parts, create = false) {
+async function directory(root: string, parts: string[], create = false) {
   let current = root
   for (const part of parts) {
     current = path.join(current, part)
     let info = await stat(current)
     if (!info && create) {
-      await mkdir(current).catch(cause => { if (cause.code !== 'EEXIST') throw cause })
+      await mkdir(current).catch(cause => { if ((cause as NodeJS.ErrnoException).code !== 'EEXIST') throw cause })
       info = await stat(current)
     }
     if (!info) return false
@@ -55,7 +61,7 @@ async function directory(root, parts, create = false) {
 
 const missing = { bytes: null, text: '', bom: false, eol: '\n', mode: 0o600, revision: revision(null) }
 
-async function readFile(root, parts) {
+async function readFile(root: string, parts: string[]) {
   if (!await directory(root, parts.slice(0, -1))) return missing
   const file = path.join(root, ...parts)
   const info = await stat(file)
@@ -89,14 +95,16 @@ async function readFile(root, parts) {
   return { bytes, text, bom, eol: text.includes('\r\n') ? '\r\n' : '\n', mode: info.mode & 0o777, revision: revision(bytes) }
 }
 
-function markdown(text, bom = false) {
+function markdown(text: string, bom = false) {
   if (typeof text !== 'string' || text.includes('\0')) throw Error('Instruction files must be UTF-8 Markdown.')
   const bytes = Buffer.from((bom ? '\ufeff' : '') + text, 'utf8')
   if (bytes.length > maxBytes) throw Error('Instruction file is unavailable or too large.')
   return bytes
 }
 
-async function publish(root, parts, current, bytes, check) {
+type InstructionFile = Awaited<ReturnType<typeof readFile>>
+
+async function publish(root: string, parts: string[], current: InstructionFile, bytes: Buffer, check: () => Promise<void>) {
   const parent = parts.slice(0, -1)
   const file = path.join(root, ...parts)
   await directory(root, parent, true)
@@ -108,7 +116,7 @@ async function publish(root, parts, current, bytes, check) {
     if (current.bytes === null) {
       // Publish a new entry without replacing a file another process just created.
       await link(temporary, file).catch(cause => {
-        if (cause.code === 'EEXIST') throw Error('Instructions changed on disk. Refresh and try again.')
+        if ((cause as NodeJS.ErrnoException).code === 'EEXIST') throw Error('Instructions changed on disk. Refresh and try again.')
         throw cause
       })
     } else {
@@ -120,18 +128,18 @@ async function publish(root, parts, current, bytes, check) {
   }
 }
 
-function samePath(left, right) {
+function samePath(left: string, right: string) {
   return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right
 }
 
-function hasClaudeImport(text, common) {
+function hasClaudeImport(text: string, common: string) {
   return text.split(/\r?\n/).some(line => {
     const imported = line.trim().replace(/^-\s+/, '').replace(/\\ /g, ' ')
     return imported === '@~/.agents/AGENTS.md' || samePath(imported.replaceAll('\\', '/'), `@${common}`)
   })
 }
 
-function appendBlock(current, addition) {
+function appendBlock(current: InstructionFile, addition: string) {
   const separator = !current.text ? '' : current.text.endsWith('\n\n') || current.text.endsWith('\r\n\r\n') ? '' :
     current.text.endsWith('\n') ? current.eol : current.eol.repeat(2)
   return markdown(current.text + separator + addition.replaceAll('\n', current.eol) + current.eol, current.bom)
@@ -141,8 +149,7 @@ export function createInstructionStore({ userHome = homedir() } = {}) {
   let writes = Promise.resolve()
   const commonParts = ['.agents', 'AGENTS.md']
 
-  /** @template Result @param {() => Promise<Result>} action @returns {Promise<Result>} */
-  function exclusive(action) {
+  function exclusive<Result>(action: () => Promise<Result>) {
     const result = writes.then(action)
     writes = result.then(() => {}, () => {})
     return result
@@ -153,8 +160,8 @@ export function createInstructionStore({ userHome = homedir() } = {}) {
     return { home, common: path.join(home, ...commonParts).split(path.sep).join('/') }
   }
 
-  async function inspect({ home, common }, provider) {
-    const row = { id: provider.id, path: path.join(home, ...provider.entry), exists: null, state: 'unavailable' }
+  async function inspect({ home, common }: Awaited<ReturnType<typeof context>>, provider: Provider): Promise<InstructionTarget & { current?: InstructionFile }> {
+    const row: InstructionTarget = { id: provider.id, path: path.join(home, ...provider.entry), exists: null, state: 'unavailable' }
     try {
       if (provider.override) {
         const override = await readFile(home, provider.override)
@@ -175,20 +182,19 @@ export function createInstructionStore({ userHome = homedir() } = {}) {
     } catch { return row }
   }
 
-  /** @returns {Promise<InstructionsView>} */
-  async function read() {
+  async function read(): Promise<InstructionsView> {
     const paths = await context()
     const common = await readFile(paths.home, commonParts)
     return {
       common: common.text, commonRevision: common.revision, commonExists: common.bytes !== null,
       targets: await Promise.all(providers.map(async provider => {
         const { id, path, exists, state } = await inspect(paths, provider)
-        return /** @type {InstructionTarget} */ ({ id, path, exists, state })
+        return { id, path, exists, state }
       })),
     }
   }
 
-  async function operation(id) {
+  async function operation(id: string) {
     const paths = await context()
     const common = await readFile(paths.home, commonParts)
     if (!common.text.trim()) throw Error('Save shared instructions before connecting an account.')
@@ -198,12 +204,12 @@ export function createInstructionStore({ userHome = homedir() } = {}) {
     if (entry.state !== 'unconnected' || !entry.current) throw Error('This instruction file cannot be connected. Refresh and try again.')
     const addition = target.addition(paths.common)
     const key = revision(Buffer.from(JSON.stringify([entry.path, common.revision, entry.current.revision, addition])))
-    return { home: paths.home, target, entry, addition, key }
+    return { home: paths.home, target, entry: { ...entry, current: entry.current }, addition, key }
   }
 
   return {
     read,
-    save: (content, expected) => exclusive(async () => {
+    save: (content: string, expected: string) => exclusive(async () => {
       const { home } = await context()
       const current = await readFile(home, commonParts)
       unchanged(expected, current.revision)
@@ -216,12 +222,11 @@ export function createInstructionStore({ userHome = homedir() } = {}) {
       }
       return read()
     }),
-    /** @param {InstructionTarget['id']} id */
-    async preview(id) {
-      const { entry, addition, key } = await operation(id)
-      return { targetId: id, path: entry.path, addition, revision: key }
+    async preview(id: string) {
+      const { target, entry, addition, key } = await operation(id)
+      return { targetId: target.id, path: entry.path, addition, revision: key }
     },
-    apply: (id, expected) => exclusive(async () => {
+    apply: (id: InstructionTarget['id'], expected: string) => exclusive(async () => {
       const { home, target, entry, addition, key } = await operation(id)
       unchanged(expected, key)
       await publish(home, target.entry, entry.current, appendBlock(entry.current, addition), async () => {

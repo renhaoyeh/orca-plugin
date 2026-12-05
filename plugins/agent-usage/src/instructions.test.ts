@@ -3,14 +3,14 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } f
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { createInstructionStore } from './instructions.mjs'
+import { createInstructionStore } from './instructions.ts'
 
-async function fixture(t) {
+async function fixture(t: import('node:test').TestContext) {
   const root = await mkdtemp(path.join(tmpdir(), 'orca-instructions-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const home = await realpath(root)
   const store = createInstructionStore({ userHome: home })
-  const write = async (relative, text) => {
+  const write = async (relative: string, text: string) => {
     const file = path.join(home, relative)
     await mkdir(path.dirname(file), { recursive: true })
     await writeFile(file, text)
