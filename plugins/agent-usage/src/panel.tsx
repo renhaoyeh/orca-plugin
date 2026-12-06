@@ -1,11 +1,10 @@
 import {
   atom, read, set, env, plugin, type PanelContext, Stack, Row, Heading, Text,
-  Button, IconButton, Box, Badge, Image, Progress, RelativeTime, Skeleton, Callout, EmptyState, Switch, Checkbox, Collapsible, Tabs, Tab,
+  Button, IconButton, Box, Badge, Image, Progress, RelativeTime, Skeleton, Callout, EmptyState, Switch, Checkbox, Collapsible,
 } from 'orca'
 import { providers, type BalanceView, type Provider, type UsageReadResult, type UsageRow, type UsageWindow } from './protocol'
 import { displayPercent } from './usage'
 import { translate } from './i18n'
-import { InstructionsPanel, openInstructions, resetInstructions } from './instructions-panel'
 import { ProviderIcon } from './provider-icon'
 
 const data = atom<UsageReadResult | null>(null)
@@ -14,7 +13,6 @@ const error = atom('')
 const balanceSaving = atom(false)
 const balanceError = atom('')
 const balanceUpdate = atom<BalanceView | null>(null)
-const activeTab = atom<'usage' | 'instructions'>('usage')
 const quotaDisplay = atom<'remaining' | 'used'>('quota-display.v1', 'used', { persist: 'plugin' })
 const USAGE_REFRESH_INTERVAL_MS = 15 * 60 * 1000
 let panelSignal: AbortSignal | undefined
@@ -43,8 +41,6 @@ async function load() {
 export function setup(ctx: PanelContext) {
   const signal = ctx.signal
   panelSignal = signal
-  resetInstructions()
-  set(activeTab, 'usage')
   void load()
   const changed = plugin.on('usage.balance.changed', update => {
     if (!signal.aborted && panelSignal === signal) {
@@ -133,20 +129,6 @@ const statusText = {
 } as const
 
 export default function Panel() {
-  const t = (key: string) => translate(key, env.locale)
-  const tab = read(activeTab)
-  return <Tabs label={t('Agent Usage')} value={tab} onChange={value => {
-    if (value === 'usage' || value === 'instructions') set(activeTab, value)
-    if (value === 'instructions') openInstructions(panelSignal)
-  }}>
-    <Tab value="usage" label={t('Usage')} icon="gauge"><UsagePanel /></Tab>
-    <Tab value="instructions" label={t('Global instructions')} icon="book">
-      <InstructionsPanel t={t} signal={panelSignal} />
-    </Tab>
-  </Tabs>
-}
-
-function UsagePanel() {
   const locale = env.locale
   const t = (key: string) => translate(key, locale)
   const percentage = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 })

@@ -20,9 +20,7 @@ const view = (content = common, revision = 'rev-1'): InstructionsView => ({
 test('Global instructions saves one read-only preview and connects only the selected system entry', async () => {
   const calls: string[] = []
   let current = view()
-  const evaluation = { code: 'disabled' as const, checkedAt: 0, lastAttemptAt: 0, lastSwitchAt: 0 }
   const mounted = await mount(panel, { locale: 'en-US', host: mockHost({ requests: {
-    'usage.read': () => ({ rows: [], balance: { settings: { enabled: false, accountIds: [] }, accounts: [], currentAccountId: '', next: evaluation, evaluation } }),
     'instructions.read': () => current,
     'instructions.save-common': input => {
       calls.push('save')
@@ -43,10 +41,6 @@ test('Global instructions saves one read-only preview and connects only the sele
     },
   } }) })
   try {
-    assert.ok(mounted.find({ text: 'Usage' }))
-    assert.ok(mounted.find({ text: 'Global instructions' }))
-    assert.deepEqual(mounted.findAll({ type: 'Tab' }).map(tab => tab.props.icon), ['gauge', 'book'])
-    await mounted.select({ label: 'Agent Usage' }, 'instructions')
     assert.deepEqual(mounted.findAll({ type: 'Image' }).map(icon => icon.props.src), ['assets/codex.png', 'assets/claude.png'])
     assert.ok(mounted.find({ type: 'Text', text: 'Codex' }))
     assert.ok(mounted.find({ type: 'Text', text: 'Claude Code' }))
@@ -97,9 +91,7 @@ test('Global instructions saves one read-only preview and connects only the sele
 test('Connect asks for confirmation if a legacy Claude file would be removed', async () => {
   const legacyPath = 'C:/Users/test/.claude/rules/orca-global-instructions.md'
   const applied: string[] = []
-  const evaluation = { code: 'disabled' as const, checkedAt: 0, lastAttemptAt: 0, lastSwitchAt: 0 }
   const mounted = await mount(panel, { locale: 'en-US', host: mockHost({ requests: {
-    'usage.read': () => ({ rows: [], balance: { settings: { enabled: false, accountIds: [] }, accounts: [], currentAccountId: '', next: evaluation, evaluation } }),
     'instructions.read': () => view(),
     'instructions.preview': input => {
       assert.equal(input.targetId, 'claude')
@@ -112,7 +104,6 @@ test('Connect asks for confirmation if a legacy Claude file would be removed', a
     },
   } }) })
   try {
-    await mounted.select({ label: 'Agent Usage' }, 'instructions')
     await mounted.press(mounted.findAll({ type: 'Button', text: 'Connect' })[1])
     assert.deepEqual(applied, [])
     assert.ok(mounted.find({ type: 'Code', text: legacyPath }))
@@ -130,9 +121,7 @@ test('workflow preview shows the changed lines and saves the complete template',
   const edited = original.replace(oldLine, 'Run every test.')
   const calls: string[] = []
   let current = view(edited)
-  const evaluation = { code: 'disabled' as const, checkedAt: 0, lastAttemptAt: 0, lastSwitchAt: 0 }
   const mounted = await mount(panel, { locale: 'en-US', host: mockHost({ requests: {
-    'usage.read': () => ({ rows: [], balance: { settings: { enabled: false, accountIds: [] }, accounts: [], currentAccountId: '', next: evaluation, evaluation } }),
     'instructions.read': () => current,
     'instructions.save-common': input => {
       calls.push('save')
@@ -142,7 +131,6 @@ test('workflow preview shows the changed lines and saves the complete template',
     },
   } }) })
   try {
-    await mounted.select({ label: 'Agent Usage' }, 'instructions')
     assert.equal(mounted.find({ type: 'Button', text: 'Insert Orca workflow' }), null)
     const insert = () => mounted.find({ type: 'Button', text: 'Update from template' })!
     assert.equal(insert().props.variant, 'solid')
@@ -172,13 +160,10 @@ test('workflow preset replaces the complete CRLF workflow while preserving other
   const after = '## Other rules\r\nKeep these too.\r\n'
   const crlf = before + '## Orca workflow\r\nExisting workflow details\r\n\r\n' + example
     + '\r\n### Model selection\r\nOld model preferences.\r\n\r\n' + after
-  const evaluation = { code: 'disabled' as const, checkedAt: 0, lastAttemptAt: 0, lastSwitchAt: 0 }
   const mounted = await mount(panel, { locale: 'en-US', host: mockHost({ requests: {
-    'usage.read': () => ({ rows: [], balance: { settings: { enabled: false, accountIds: [] }, accounts: [], currentAccountId: '', next: evaluation, evaluation } }),
     'instructions.read': () => view(crlf),
   } }) })
   try {
-    await mounted.select({ label: 'Agent Usage' }, 'instructions')
     assert.equal(mounted.find({ type: 'Button', text: 'Insert Orca workflow' }), null)
     await mounted.press({ text: 'Update from template' })
     const added = before + orcaWorkflowPreset.replaceAll('\n', '\r\n') + '\r\n' + after
@@ -195,13 +180,10 @@ test('workflow preset replaces the complete CRLF workflow while preserving other
 })
 
 test('a blank installation can see and insert the complete built-in workflow from the initial view', async () => {
-  const evaluation = { code: 'disabled' as const, checkedAt: 0, lastAttemptAt: 0, lastSwitchAt: 0 }
   const mounted = await mount(panel, { locale: 'en-US', host: mockHost({ requests: {
-    'usage.read': () => ({ rows: [], balance: { settings: { enabled: false, accountIds: [] }, accounts: [], currentAccountId: '', next: evaluation, evaluation } }),
     'instructions.read': () => view(''),
   } }) })
   try {
-    await mounted.select({ label: 'Agent Usage' }, 'instructions')
     assert.equal(mounted.findAll({ type: 'Badge', text: 'Not connected' }).length, 2)
     assert.equal(mounted.find({ type: 'Button', text: 'Connect' }), null)
     assert.equal(mounted.find({ type: 'Button', text: 'Preview' }), null)
@@ -244,9 +226,7 @@ test('refresh rebuilds an out-of-date read-only preview with external changes in
   const disk = initial + '\n# External changes\n'
   let current = view(initial)
   let failRead = false
-  const evaluation = { code: 'disabled' as const, checkedAt: 0, lastAttemptAt: 0, lastSwitchAt: 0 }
   const mounted = await mount(panel, { locale: 'en-US', host: mockHost({ requests: {
-    'usage.read': () => ({ rows: [], balance: { settings: { enabled: false, accountIds: [] }, accounts: [], currentAccountId: '', next: evaluation, evaluation } }),
     'instructions.read': () => {
       if (failRead) throw Error('Instruction file is unavailable or too large.')
       return current
@@ -259,7 +239,6 @@ test('refresh rebuilds an out-of-date read-only preview with external changes in
     'instructions.preview': () => { throw Error('This instruction file cannot be connected. Refresh and try again.') },
   } }) })
   try {
-    await mounted.select({ label: 'Agent Usage' }, 'instructions')
     await mounted.press({ text: 'Update from template' })
     current = view(disk, 'rev-2')
     await mounted.press({ text: 'Save instructions' })

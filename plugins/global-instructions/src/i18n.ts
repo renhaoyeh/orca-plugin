@@ -1,0 +1,50 @@
+const messages: Record<string, [string, string]> = {
+  'Template changes (+ added, − removed)': ['範本變更（+ 新增，− 刪除）', '模板变更（+ 新增，− 删除）'],
+  'View instructions': ['查看指令', '查看指令'],
+  'Close': ['關閉', '关闭'],
+  'Current shared file': ['目前的共用檔', '当前的共享文件'],
+  'This preview uses the template from the orca-plugin project.': ['此預覽使用 orca-plugin 專案內建的範本。', '此预览使用 orca-plugin 项目内置的模板。'],
+  'A template update is available. Review it before saving.': ['範本有可合併的更新，儲存前可先檢查。', '模板有可合并的更新，保存前可先检查。'],
+  'Update from template': ['從範本更新', '从模板更新'],
+  'Use starter template': ['使用初始範本', '使用初始模板'],
+  'Close the Markdown code block or comment in CLAUDE.md before connecting.': ['請先關閉 CLAUDE.md 裡的 Markdown 程式碼區塊或註解，再連接。', '请先关闭 CLAUDE.md 中的 Markdown 代码块或注释，再连接。'],
+  'Using legacy rules file': ['使用舊版規則檔', '使用旧版规则文件'],
+  'Preview migration': ['預覽遷移', '预览迁移'],
+  'Legacy file to remove': ['將移除的舊版規則檔', '将移除的旧版规则文件'],
+  'Connect': ['連接', '连接'],
+  'Target path': ['目標路徑', '目标路径'],
+  'Codex': ['Codex', 'Codex'],
+  'Claude Code': ['Claude Code', 'Claude Code'],
+  'System instruction files': ['系統指示檔案', '系统指令文件'],
+  'Apply': ['套用', '应用'],
+  'Could not apply the instructions.': ['無法套用指示。', '无法应用指令。'],
+  'Save shared instructions to connect Codex or Claude Code.': ['儲存共用指示後，即可連接 Codex 或 Claude Code。', '保存共享指令后，即可连接 Codex 或 Claude Code。'],
+  'Reference added. Orca syncs system instructions to managed profiles at launch. Start a new agent session to load them.': ['已新增參照。Orca 會在啟動時將系統指示同步至受管理設定檔。請啟動新的 Agent 工作階段以載入。', '已添加引用。Orca 会在启动时将系统指令同步到受管理配置文件。请启动新的 Agent 会话以加载。'],
+  'Shared instructions': ['共用規則', '共享规则'],
+  'Save instructions': ['儲存規則', '保存规则'],
+  'Refresh instructions': ['重新讀取', '重新读取'],
+  'Connected': ['已連接', '已连接'],
+  'Not connected': ['尚未連接', '尚未连接'],
+  'AGENTS.override.md is active': ['目前使用 AGENTS.override.md', '当前使用 AGENTS.override.md'],
+  'Instruction file unavailable': ['指令檔無法存取', '指令文件无法访问'],
+  'Content to add': ['將新增的內容', '将新增的内容'],
+  'Cancel preview': ['取消預覽', '取消预览'],
+  'Shared instructions saved.': ['已儲存共用規則。', '已保存共享规则。'],
+  'Instructions changed on disk. Refresh and try again.': ['磁碟上的指令已變更。請重新讀取後再試。', '磁盘上的指令已更改。请重新读取后再试。'],
+  'Save shared instructions before connecting an account.': ['請先儲存共用規則，再連接帳號。', '请先保存共享规则，再连接账号。'],
+  'This account is no longer available.': ['這個帳號已無法使用。', '此账号已不可用。'],
+  'This instruction file cannot be connected. Refresh and try again.': ['目前無法連接這個指令檔。請重新讀取後再試。', '当前无法连接此指令文件。请重新读取后再试。'],
+  'Instruction path is unavailable or contains a link.': ['指令路徑無法存取，或包含連結。', '指令路径无法访问，或包含链接。'],
+  'Instruction file is unavailable or too large.': ['指令檔無法存取或超過大小上限。', '指令文件无法访问或超过大小上限。'],
+  'Instruction files must be UTF-8 Markdown.': ['指令檔必須是 UTF-8 Markdown。', '指令文件必须是 UTF-8 Markdown。'],
+  'Could not read instructions.': ['無法讀取指令。', '无法读取指令。'],
+  'Could not save instructions.': ['無法儲存指令。', '无法保存指令。'],
+  'Could not preview the change.': ['無法預覽變更。', '无法预览变更。'],
+}
+
+export function translate(key: string, locale: string) {
+  const entry = messages[key]
+  const [language, region] = locale.toLowerCase().replaceAll('_', '-').split('-')
+  if (!entry || language !== 'zh') return key
+  return entry[['hant', 'tw', 'hk', 'mo'].includes(region) ? 0 : 1]
+}

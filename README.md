@@ -1,15 +1,16 @@
 # Orca plugins
 
-Personal plugins for Orca. Each plugin has its own manifest, source, tests and README
-under `plugins/`. TypeScript tests live alongside source in `src/`. Asana and MantisBT also
-have Node MCP entry points and a stdio smoke test in `mcp/`.
+Personal plugins for Orca on Windows and macOS. Each plugin has its own
+manifest, source, tests and README under `plugins/`.
 
 | Plugin | Description |
 | --- | --- |
-| [Git Identity](plugins/git-identity/README.md) | Repository Git identity editing, gh account discovery and per-repo push-account binding. macOS and Windows. |
+| [Git Identity](plugins/git-identity/README.md) | Repository Git identity editing, gh account discovery and per-repo push-account binding. |
 | [MantisBT](plugins/mantisbt/README.md) | API token connection, project picker, read-only issues and inline details/comments. |
 | [Asana](plugins/asana/README.md) | Personal access token connection, project picker, read-only tasks and inline details/comments. |
-| [Agent Usage](plugins/agent-usage/README.md) | Per-account remaining allowance and reset times in one sidebar. |
+| [Agent Usage](plugins/agent-usage/README.md) | Account usage, reset times and optional automatic Codex account switching. |
+| [Global Instructions](plugins/global-instructions/README.md) | Set up shared instructions for Codex and Claude Code and review template updates. |
+| [Adobe XD](plugins/adobe-xd/README.md) | Export and reopen interactive previews from public XD shares. Includes MCP tools for inspecting and exporting designs. |
 | [Xcode Storage](plugins/xcode-storage/README.md) | Review Xcode DerivedData disk usage and delete selected cache folders on macOS. |
 
 On macOS, Git Identity, Asana, MantisBT, Agent Usage and Adobe XD can locate
@@ -21,6 +22,10 @@ outside those locations, make the CLI available to the worker via PATH or set
 
 ## Development
 
+TypeScript tests generally live alongside source in `src/`. Asana and MantisBT
+also have stdio smoke tests in `mcp/`. Adobe XD bundles its worker and MCP
+implementation before installation. See its [build and install instructions](plugins/adobe-xd/README.md).
+
 Run from the repository root:
 
 ```powershell
@@ -30,7 +35,7 @@ orca plugin test ./plugins/git-identity --json
 orca plugin check ./plugins/git-identity --json
 ```
 
-Review the access report before approving a code plugin. Orca loads TypeScript and
+Review the access report before approving a code plugin. Orca can load TypeScript and
 components directly. For development, use Node.js 22.18 or newer to run tests that
 import TypeScript. For type checking, install Node types at the repository root,
 generate the Orca types, and run TypeScript against the plugin's config.

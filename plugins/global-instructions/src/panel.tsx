@@ -1,6 +1,6 @@
-import { atom, read, set, plugin, Badge, Box, Button, Callout, Code, CodeView, Heading, Row, Stack, Text } from 'orca'
+import { atom, read, set, env, plugin, type PanelContext, Badge, Box, Button, Callout, Code, CodeView, Heading, Image, Row, Stack, Text } from 'orca'
 import { type InstructionPreview, type InstructionTarget, type InstructionsView } from './protocol'
-import { ProviderIcon } from './provider-icon'
+import { translate } from './i18n'
 import { updateWorkflowPreset, workflowUpdateDiff } from './instructions-preset'
 
 const view = atom<InstructionsView | null>(null)
@@ -13,8 +13,12 @@ const staleRevision = atom(false)
 const stateLabels = { connected: 'Connected', unconnected: 'Not connected', migration: 'Using legacy rules file', overridden: 'AGENTS.override.md is active', unavailable: 'Instruction file unavailable' } as const
 const targetLabels = { codex: 'Codex', claude: 'Claude Code' } as const
 
-export function resetInstructions() {
+let panelSignal: AbortSignal | undefined
+
+export function setup({ signal }: PanelContext) {
+  panelSignal = signal
   set(view, null); set(pending, false); set(preview, null); set(error, ''); set(notice, ''); set(reviewing, false); set(staleRevision, false)
+  void loadInstructions(signal)
 }
 
 async function run(signal: AbortSignal | undefined, action: () => Promise<void>, fallback: string) {
@@ -36,7 +40,7 @@ function show(result: InstructionsView) {
   set(preview, null)
 }
 
-export async function loadInstructions(signal: AbortSignal | undefined) {
+async function loadInstructions(signal: AbortSignal | undefined) {
   await run(signal, async () => {
     set(preview, null)
     const result = await plugin.request('instructions.read', undefined, { signal })
@@ -47,13 +51,9 @@ export async function loadInstructions(signal: AbortSignal | undefined) {
   }, 'Could not read instructions.')
 }
 
-export function openInstructions(signal: AbortSignal | undefined) {
-  if (!read(reviewing)) void loadInstructions(signal)
-}
-
-type Props = { t: (key: string) => string; signal?: AbortSignal }
-
-export function InstructionsPanel({ t, signal }: Props) {
+export default function Panel() {
+  const signal = panelSignal
+  const t = (key: string) => translate(key, env.locale)
   const current = read(view), busy = read(pending), problem = read(error), status = read(notice), proposed = read(preview)
   const text = current?.common ?? ''
   const isReviewing = read(reviewing)
@@ -128,7 +128,7 @@ export function InstructionsPanel({ t, signal }: Props) {
       <Heading level={3}>{t('System instruction files')}</Heading>
       {current.targets.map(target => <Box key={target.id} direction="column" padding="sm" border radius="md" gap="xs" background="card">
         <Row align="center" justify="between" gap="sm" wrap>
-          <Row align="center" gap="xs"><ProviderIcon provider={target.id} /><Text weight="semibold">{t(targetLabels[target.id])}</Text></Row>
+          <Row align="center" gap="xs"><Box width={16} shrink={false}><Image src={`assets/${target.id}.png`} size="xs" alt="" /></Box><Text weight="semibold">{t(targetLabels[target.id])}</Text></Row>
           {target.state === 'unconnected' && canApply && proposed?.targetId !== target.id
             ? <Button size="sm" tone="accent" variant="solid" onPress={() => void connect(target)} disabled={busy}>{t('Connect')}</Button>
             : <Badge tone={target.state === 'connected' ? 'success' : target.state === 'unconnected' ? 'neutral' : target.state === 'overridden' ? 'warning' : 'danger'}>

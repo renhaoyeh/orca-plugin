@@ -4,7 +4,6 @@ import { AUTO_SWITCH_INTERVAL_MS, evaluateBalance, hostSelection, listBalanceAcc
 import { readRoster } from './usage'
 import { finite, isRecord, record } from './lenient'
 import { balanceStatusCodes, type BalanceEvaluation, type BalanceSettings, type BalanceStatusCode, type BalanceView, type UsageReadResult } from './protocol'
-import { createInstructionStore } from './instructions.ts'
 
 const STORAGE_KEY = 'codex-balance-mode.v1'
 type StoredSettings = BalanceSettings & {
@@ -67,7 +66,7 @@ function stored(value: unknown, now: number): StoredSettings {
   }
 }
 
-export function createWorker(deps: WorkerDeps = defaultDeps, instructions = createInstructionStore()) {
+export function createWorker(deps: WorkerDeps = defaultDeps) {
   let timer: ReturnType<typeof setInterval> | undefined
   let nextCheckAt = 0
   let active = false
@@ -239,10 +238,6 @@ export function createWorker(deps: WorkerDeps = defaultDeps, instructions = crea
       const [value, settings] = await Promise.all([snapshot(), readStored()])
       return { rows: readRoster(value), balance: viewFor(value, settings) }
     })
-    orca.panels.handle('instructions.read', instructions.read)
-    orca.panels.handle('instructions.save-common', ({ content, revision }) => instructions.save(content, revision))
-    orca.panels.handle('instructions.preview', ({ targetId }) => instructions.preview(targetId))
-    orca.panels.handle('instructions.apply', ({ targetId, revision }) => instructions.apply(targetId, revision))
     orca.panels.handle('usage.balance.write', (raw: unknown) => {
       const input = parseBalanceWrite(raw)
       // Cancel any pending decision as soon as a new intent arrives, even before storage writes settle.
