@@ -1,20 +1,17 @@
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { xdTools } from './api.ts';
 import { requireAbsoluteHome } from './export.ts';
+import { defaultExportHome } from './export-home.ts';
 
 const registrations = Object.values(xdTools);
 export const tools = registrations.map(tool => tool.definition);
 type ToolName = keyof typeof xdTools;
 
 export async function start(input: Readable = process.stdin, output: Writable = process.stdout) {
-  const home = requireAbsoluteHome(process.argv[2] ?? (process.env.LOCALAPPDATA
-    ? join(process.env.LOCALAPPDATA, 'Orca', 'Adobe XD')
-    : join(homedir(), '.local', 'share', 'orca', 'adobe-xd')));
+  const home = requireAbsoluteHome(process.argv[2] ?? defaultExportHome());
   const server = new Server({ name: 'orca-adobe-xd', version: '0.1.0' }, { capabilities: { tools: {} } });
   let pending: Promise<unknown> = Promise.resolve();
   function requireInitialize(): void {

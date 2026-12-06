@@ -1,8 +1,9 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { access, cp, mkdtemp, mkdir, readFile, writeFile, rm, readdir } from 'node:fs/promises';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { access, cp, mkdtemp, mkdir, readFile, writeFile, rm, readdir, symlink } from 'node:fs/promises';
+import { basename, delimiter, isAbsolute, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
@@ -12,6 +13,7 @@ import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { xdTools } from './api.ts';
 import { checkedExport, exportDesign, exportShare } from './export.ts';
+import { listSavedPreviews, removeSavedPreview, savedPreview, savedThumbnail } from './saved-previews.ts';
 import { loadDesign, download, embeddedPrototype, parseShareUrl, validatePrototype } from './source.ts';
 import type { XDNode, XDRangeStyle, XDTextRun } from './model.ts';
 import { collectFontUsages, resolveFont } from './font-model.ts';
@@ -235,6 +237,92 @@ test('XD CommonJS launcher preserves require exports and malformed tool input is
   assert.equal(typeof compat.start, 'function');
   assert.deepEqual(z.array(z.object({ name: z.string() })).parse(compat.tools).map(tool => tool.name), toolNames);
   await assert.rejects(xdTools.inspect_xd.call(tmpdir(), []), /Invalid XD tool arguments/);
+});
+
+test('XD history lists completed previews and removes only the selected export', async t => {
+  const { home, source } = await fixture(t);
+  assert.deepEqual(await listSavedPreviews(home), []);
+  const first = await xdTools.export_xd.call(home, { source });
+  const second = await xdTools.export_xd.call(home, { source });
+  const incomplete = join(home, 'exports', 'xd-abc123');
+  await mkdir(incomplete);
+  await cp(first.manifest, join(incomplete, 'export.json'));
+  await symlink(second.directory, join(home, 'exports', 'xd-linked'), 'junction');
+  const id = basename(first.directory);
+  const entries = await listSavedPreviews(home);
+  assert.equal(entries.length, 2);
+  assert.ok(entries[0].savedAt >= entries[1].savedAt);
+  assert.equal(entries.find(entry => entry.id === id)?.name, 'Panel');
+  assert.equal((await savedPreview(home, id)).html, first.html);
+  assert.equal(await savedThumbnail(home, id), null);
+  await writeFile(first.html, '"reference":"data:image/png;base64,YWJj"');
+  assert.equal(await savedThumbnail(home, id), 'data:image/png;base64,YWJj');
+  await assert.rejects(removeSavedPreview(home, '../snapshot'));
+  await assert.rejects(removeSavedPreview(home, 'xd-abc123'));
+  await assert.rejects(removeSavedPreview(home, 'xd-linked'));
+  await removeSavedPreview(home, id);
+  assert.deepEqual((await listSavedPreviews(home)).map(entry => entry.id), [basename(second.directory)]);
+  await assert.rejects(access(first.directory));
+  await access(source);
+});
+
+test('XD history rejects an exports junction before looking up or removing a preview', async t => {
+  const { home, source } = await fixture(t);
+  const unrelatedHome = join(home, 'outside');
+  const managedHome = join(home, 'managed');
+  await mkdir(managedHome);
+  const existing = await xdTools.export_xd.call(unrelatedHome, { source });
+  await symlink(join(unrelatedHome, 'exports'), join(managedHome, 'exports'), 'junction');
+  await assert.rejects(listSavedPreviews(managedHome), /exports folder must be inside/);
+  await assert.rejects(removeSavedPreview(managedHome, basename(existing.directory)), /exports folder must be inside/);
+  await access(existing.html);
+});
+
+test('XD history rejects a linked index even when it points within the preview directory', {
+  skip: process.platform === 'win32',
+}, async t => {
+  const { home, source } = await fixture(t);
+  const output = await xdTools.export_xd.call(home, { source });
+  await rm(output.html);
+  await writeFile(join(output.directory, 'other.html'), '<title>Other</title>');
+  await symlink('other.html', output.html);
+  await assert.rejects(savedPreview(home, basename(output.directory)), /preview page is invalid/);
+});
+
+test('XD deletion distinguishes a locked asset from a preview that stayed in the library', {
+  skip: process.platform !== 'win32',
+}, async t => {
+  const { home, source } = await fixture(t);
+  const output = await xdTools.export_xd.call(home, { source });
+  const id = basename(output.directory);
+  const asset = join(output.directory, 'locked.asset');
+  await writeFile(asset, 'asset in use');
+  const locker = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    '$file = [IO.File]::Open($env:XD_LOCK_FIXTURE, "Open", "Read", "None"); try { [Console]::WriteLine("locked"); [void][Console]::ReadLine() } finally { $file.Dispose() }'],
+  { env: { ...process.env, XD_LOCK_FIXTURE: asset }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  const closed = once(locker, 'close');
+  try {
+    const result = await Promise.race([
+      once(locker.stdout, 'data', { signal: AbortSignal.timeout(5000) }).then(([data]) => String(data).trim()),
+      closed.then(() => 'exited'),
+    ]);
+    assert.equal(result, 'locked');
+    const outcome = await removeSavedPreview(home, id).catch(() => null);
+    if (outcome === null) {
+      assert.deepEqual((await listSavedPreviews(home)).map(entry => entry.id), [id]);
+      await access(output.html);
+      await access(output.manifest);
+    } else {
+      assert.equal(outcome.filesRemaining, true);
+      assert.deepEqual(await listSavedPreviews(home), []);
+      const staged = (await readdir(join(home, 'exports'))).find(name => name.startsWith('.deleted-'));
+      assert.ok(staged);
+      await access(join(home, 'exports', staged, id, 'locked.asset'));
+    }
+  } finally {
+    locker.stdin.end();
+    await closed;
+  }
 });
 
 test('XD remote loader treats embedded JSON as data and restricts redirect destinations', async () => {
@@ -619,6 +707,19 @@ test('XD share export preserves order, shares assets, links exported screens and
   const output = await exportShare(home, design);
   const { manifest } = await checkedExport(home, output.directory);
   assert.equal(manifest.version, 2);
+  const savedShare = await savedPreview(home, basename(output.directory));
+  assert.equal(savedShare.entry.name, 'Fixture');
+  assert.equal(savedShare.entry.screenCount, 2);
+  assert.match(await savedThumbnail(home, basename(output.directory)) ?? '', /^data:image\/png;base64,/);
+  const legacy = join(home, 'exports', 'xd-legacy');
+  await mkdir(legacy);
+  const { name: _name, ...legacyManifest } = manifest;
+  await writeFile(join(legacy, 'export.json'), JSON.stringify(legacyManifest));
+  await writeFile(join(legacy, 'index.html'), '<title>Legacy &amp; Co. · XD Preview</title>');
+  await assert.rejects(savedPreview(home, 'xd-legacy'));
+  assert.equal((await listSavedPreviews(home)).some(entry => entry.id === 'xd-legacy'), false);
+  for (const { page } of manifest.screens) await cp(join(output.directory, page), join(legacy, page));
+  assert.equal((await savedPreview(home, 'xd-legacy')).entry.name, 'Legacy & Co.');
   assert.deepEqual(manifest.screens.map(screen => screen.id), [screenTwo, screenOne]);
   const [second, first] = manifest.screens;
   assert.equal(second.adobeUrl, `${shareUrl}/screen/${screenTwo}/`);

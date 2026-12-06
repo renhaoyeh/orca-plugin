@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ToolSchema, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { loadDesign } from './source.ts';
 import { inspectBoard, getLayout, getNode } from './scene.ts';
-import { exportDesign, exportShare, requireAbsoluteHome } from './export.ts';
+import { exportSource, requireAbsoluteHome } from './export.ts';
 import { verifyExport } from './verify.ts';
 import { getComponent, listComponents } from './design-components.ts';
 import { screenSpecs } from './design-specs.ts';
@@ -70,11 +70,7 @@ export const xdTools = {
     true, async (_home, args) => getLayout(await (await loadDesign(args.source)).artboard(args.screen))),
   export_xd: defineTool('export_xd',
     'Export an Adobe XD share root or grid URL as an index, screen pages and shared assets, or a screen URL or artboard argument as a single HTML preview. Returns absolute export and manifest paths, screen IDs and HTML paths, and resource warnings.',
-    boardInput, false, async (home, args) => {
-      const design = await loadDesign(args.source);
-      if (design.share && !design.share.screenId && !args.artboard) return exportShare(home, design);
-      return exportDesign(home, design, await design.artboard(args.artboard));
-    }),
+    boardInput, false, async (home, args) => exportSource(home, await loadDesign(args.source), args.artboard)),
   verify_xd: defineTool('verify_xd',
     'Verify a single preview, or the index and every screen of a share export, in headless Chrome/Edge. Returns interaction checks, previews and resource warnings. Successful checks do not guarantee pixel fidelity.',
     z.strictObject({ directory: nonempty('directory').describe('Exact directory returned by export_xd.') }),

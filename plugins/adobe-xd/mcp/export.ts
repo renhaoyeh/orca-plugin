@@ -34,10 +34,12 @@ const screenSchema = z.object({
 const exportManifestSchema = z.discriminatedUnion('version', [
   z.object({
     version: z.literal(1), kind: z.literal('orca-adobe-xd-export'),
-    artboard: z.object({ bounds: boundsSchema }), warnings: z.array(warningSchema), limitations: z.array(z.string()),
+    artboard: z.object({ name: z.string().optional(), bounds: boundsSchema }),
+    warnings: z.array(warningSchema), limitations: z.array(z.string()),
   }),
   z.object({
     version: z.literal(2), kind: z.literal('orca-adobe-xd-export'), index: z.literal('index.html'),
+    name: z.string().optional(),
     screens: z.array(screenSchema).min(1), warnings: z.array(warningSchema), limitations: z.array(z.string()),
   }),
 ]);
@@ -126,8 +128,8 @@ function previewHtml(data: ArtboardPayload, script: string, images: Record<strin
   const shared = Boolean(switcher);
   const fontCss = localFontCss(fonts);
   const variables = designVariables(data.globals);
-  const input = JSON.stringify({ agc: data.agc, interactions: data.interactions, globals: shared ? {} : data.globals,
-    images, navigation, specs: previewSpecs(data, variables) }).replace(/</g, '\\u003c');
+  const input = JSON.stringify({ images, agc: data.agc, interactions: data.interactions, globals: shared ? {} : data.globals,
+    navigation, specs: previewSpecs(data, variables) }).replace(/</g, '\\u003c');
   const local = shared ? " 'self' file:" : '';
   const colors = shared ? '<link rel="stylesheet" href="assets/colors.css">' : '';
   const swatches = screenPalette(data.node, variables.colors).map(({ value, name, hex }) => {
@@ -207,6 +209,11 @@ function exportResult(directory: string, screens: Screen[], warnings: Warning[])
     })),
     warnings, limitations,
   };
+}
+
+export async function exportSource(home: string, design: LoadedDesign, artboard?: string) {
+  if (design.share && !design.share.screenId && !artboard) return exportShare(home, design);
+  return exportDesign(home, design, await design.artboard(artboard));
 }
 
 export async function exportDesign(home: string, design: LoadedDesign, source: ArtboardPayload, fontAvailability?: FontAvailability) {
@@ -325,6 +332,7 @@ export async function exportShare(home: string, design: LoadedDesign, { requireT
     const result = exportResult(directory, screens, warnings);
     await writeFile(result.html, indexHtml(design.prototype.manifest.name, screens, design.share ? adobeShareUrl(design.share) : null));
     await writeFile(result.manifest, JSON.stringify({ version: 2, kind: 'orca-adobe-xd-export', index: 'index.html',
+      name: design.prototype.manifest.name,
       assets: { colors: 'assets/colors.css' }, screens, warnings, limitations }, null, 2));
     return result;
   } catch (error) {

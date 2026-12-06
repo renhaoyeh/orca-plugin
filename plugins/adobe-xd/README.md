@@ -1,10 +1,35 @@
-# Adobe XD MCP
+# Adobe XD for Orca
 
-This MCP-only plugin reads Adobe XD prototypes, exports HTML previews, and
-returns structured component, variable and layer specs. It has no sidebar
-and does not access Adobe credentials.
+Open **Adobe XD** in the Orca sidebar, paste a public XD share URL, and select
+**Export preview**. When the export is ready, choose **Open** and select Orca
+or the system browser. Root and grid links export the entire share.
+Screen links export one screen. Copied Specs and Variables links open the
+corresponding screen or share. The plugin does not use Adobe credentials.
 
-Paste a public Adobe XD share URL into `source`.
+**Saved previews** lists local exports, including exports made through the MCP.
+Click a saved preview to choose which browser opens it. **List** shows the export
+date alongside the thumbnail. Right-click a preview for selection and deletion.
+To remove previews and their assets in bulk, choose
+**Manage**, select individual previews, Shift-click to select a range, or choose **Select all**, then choose
+**Delete selected** and confirm. Older previews are under **Show all**.
+
+To load the plugin from a checkout with Node.js 22.6 or newer:
+
+```sh
+npm ci --prefix plugins/adobe-xd/mcp
+npm run build --prefix plugins/adobe-xd/mcp
+orca plugin install plugins/adobe-xd/mcp/dist/orca-plugin
+```
+
+Review the access Orca prints, then rerun the install command it provides with
+`--approve` and its fingerprint. The trusted worker downloads public XD share
+data, writes HTML under the Orca application data folder, and calls Orca's
+local CLI to open the generated preview.
+The generated `mcp/dist/orca-plugin` folder contains the files needed for an
+Orca folder install.
+
+Agents can use the same engine through the optional Custom MCP server.
+Pass a public Adobe XD share URL as `source`.
 
 | URL | `inspect_xd` | `export_xd` |
 | --- | --- | --- |
@@ -149,15 +174,14 @@ values for this checkout:
 }
 ```
 
-This is a standalone Custom MCP registration. The entry path must stay absolute;
-change it if you move the checkout. Orca's plugin MCP contribution passes args
-without rebasing them to the plugin folder, so this project has no plugin
-manifest. All tools are available through that registration.
+This standalone Custom MCP registration is optional for sidebar users. The entry
+path must stay absolute because Orca passes MCP args without rebasing them to
+the plugin folder. Update the path if you move the checkout.
 
 `mcp/server.cjs` keeps Orca’s absolute launcher path and CommonJS exports stable; the implementation, build and tests use TypeScript.
 To build from source with Node.js 22.6 or newer, run `npm ci --prefix plugins/adobe-xd/mcp`
 and then `npm run build --prefix plugins/adobe-xd/mcp`. The build checks TypeScript
-and bundles the MCP SDK, Zod and browser renderer into `dist`. The absolute
+and bundles the sidebar worker, MCP SDK, Zod and browser renderer into `dist`. The absolute
 launcher can run with Node.js 22+ and the generated `dist` files alone.
 
 Run the fixture tests with `npm test --prefix plugins/adobe-xd/mcp`. Set

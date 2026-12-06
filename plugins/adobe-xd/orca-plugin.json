@@ -1,0 +1,14 @@
+{
+  "manifestVersion": 2,
+  "id": "adobe-xd",
+  "name": "Adobe XD",
+  "version": "0.1.0",
+  "description": "Paste an Adobe XD share link and open an interactive HTML preview.",
+  "engines": { "orca": ">=1.4.290" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "mcp/dist/worker.mjs",
+  "contributes": {
+    "panels": [{ "id": "preview", "title": "Adobe XD", "icon": "file-text", "entry": "src/panel.html", "ui": "html" }]
+  }
+}
