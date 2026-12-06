@@ -17,7 +17,7 @@ test('MCP current issue shares the sidebar selection and credentials for the cal
   } })
   let current: (caller: { cwd: string }) => Promise<unknown> = async () => { throw Error('Bridge not started') }
   const worker = await mountWorker({ default: async orca => {
-    await createWorker((_kind, config) => ({
+    await createWorker(config => ({
       ...fake, detail: async id => {
         assert.equal(config.token, input.token)
         return { ...detail, id }

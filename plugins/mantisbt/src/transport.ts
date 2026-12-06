@@ -1,31 +1,13 @@
-type Named = { id: ResourceId; name: string; real_name?: string }
-type Status = { id?: number; name?: string; label?: string; color?: string }
-export type CustomField = {
-  id?: ResourceId; name?: string; type?: string | { name?: string }
-  value?: unknown; possible_values?: string | string[]
-  field?: { id?: ResourceId; name?: string; possible_values?: string | string[] }
-}
-export type Project = Named & { subProjects?: Project[]; subprojects?: Project[]; custom_fields?: CustomField[] }
-export type Attachment = { id: ResourceId; filename: string; size?: number | string; content_type?: string; content?: unknown; created_at?: string; date_submitted?: string; reporter?: Named; user_id?: ResourceId }
-type Note = { id: ResourceId; text?: string; created_at?: string; attachments?: Attachment[]; reporter?: Named }
-export type Issue = {
-  id: ResourceId; summary?: string; project: Named; due_date?: string; handler?: Named; reporter?: Named
-  status?: Status; priority?: Status; severity?: Status; resolution?: Status; reproducibility?: Status; view_state?: Status
-  category?: { name: string }; created_at?: string; updated_at?: string; description?: string
-  steps_to_reproduce?: string; additional_information?: string; notes?: Note[]; attachments?: Attachment[]
-  tags?: { name: string }[]; custom_fields?: CustomField[]
-  relationships?: { type?: { name: string }; issue: { id: ResourceId; summary?: string } }[]
-}
-type ProjectsResponse = { projects?: Project[]; project?: Project }
-type IssuesResponse = { issues?: Issue[] }
+import { isRecord, record } from './json.ts'
+import { parseConfig, parseFiles, parseIssues, parseProjects, parseUser } from './schema.ts'
+import type { ResourceId } from './schema.ts'
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>
 type Query = Record<string, string | number | boolean | null | undefined>
 export type Connection = { token: string; url: string }
-export type ResourceId = string | number
 
-const text = (value: unknown) => typeof value === 'string' ? value : ''
 const mebibyte = 1024 * 1024
+export const isNotFound = (error: unknown) => error instanceof Error && 'status' in error && error.status === 404
 export function normalizeServer(value: unknown) {
   try {
     const url = new URL(String(value).trim().replace(/\/+$/, '').replace(/\/api\/rest(?:\/index\.php)?$/i, ''))
@@ -33,15 +15,16 @@ export function normalizeServer(value: unknown) {
     return url.href.replace(/\/+$/, '')
   } catch { throw Error('Enter a MantisBT server URL, such as https://mantis.example.com.') }
 }
-export function connection(_kind: string, input: { token?: unknown; url?: unknown } | null | undefined): Connection {
-  const token = text(input?.token).trim()
+export function connection(input: unknown): Connection {
+  const { token: candidate, url } = record(input)
+  const token = typeof candidate === 'string' ? candidate.trim() : ''
   if (!token || token.length > 8192 || /[\x00-\x20\x7f]/.test(token)) throw Error('Enter a valid API token.')
-  return { token, url: normalizeServer(input!.url) }
+  return { token, url: normalizeServer(url) }
 }
-export function client(_kind: string, saved: { token?: unknown; url?: unknown }, fetcher: Fetch = fetch) {
-  const config = connection('mantisbt', saved), base = config.url + '/api/rest'
+export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch = fetch) {
+  const config = connection(saved), base = config.url + '/api/rest'
   let bearer = false
-  async function get<T = Record<string, unknown>>(resource: string, query: Query = {}) {
+  async function get(resource: string, query: Query = {}) {
     const url = new URL(base + resource)
     if (!resource.startsWith('/') || /[\\?#]/.test(resource) || url.origin !== new URL(base).origin || !url.pathname.startsWith(new URL(base).pathname + '/')) throw Error('Invalid MantisBT API path.')
     // MantisBT returns the entire accessible project tree with project metadata in one response.
@@ -86,16 +69,15 @@ export function client(_kind: string, saved: { token?: unknown; url?: unknown },
       if (/^\s*</.test(raw)) throw Error('The MantisBT API returned HTML. Check the server URL and any proxy or sign-in page in front of the API.')
       throw Error('The server did not return valid API JSON.')
     }
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('The MantisBT API returned an unexpected JSON response.')
-    return body as T
+    if (!isRecord(body)) throw Error('The MantisBT API returned an unexpected JSON response.')
+    return body
   }
   return { read: get }
 }
 
-export { normalizeServer as normalizeUrl }
-export function mantisRequest<T = Record<string, unknown>>(connection: Connection, path: string, request: Fetch = fetch) {
+async function mantisRequest<T>(connection: Connection, path: string, parse: (body: unknown) => T, request: Fetch) {
   const [resource, query = ''] = path.split('?')
-  return client('mantisbt', connection, request).read<T>(resource, Object.fromEntries(new URLSearchParams(query)))
+  return parse(await client(connection, request).read(resource, Object.fromEntries(new URLSearchParams(query))))
 }
 
 // Raw, read-only REST endpoints. Preserve API envelopes, values and pagination.
@@ -106,18 +88,18 @@ const query = (options: Query) => Object.entries(options).filter(([, value]) => 
   .map(([key, value]) => `${id(key)}=${id(value)}`).join('&');
 
 export const getUser = (connection: Connection, user: ResourceId = 'me', request: Fetch = fetch) =>
-  mantisRequest<Named>(connection, `/users/${id(user)}`, request);
+  mantisRequest(connection, `/users/${id(user)}`, parseUser, request);
 export const listProjects = (connection: Connection, request: Fetch = fetch) =>
-  mantisRequest<ProjectsResponse>(connection, '/projects', request);
+  mantisRequest(connection, '/projects', parseProjects, request);
 export const getProject = (connection: Connection, project: ResourceId, request: Fetch = fetch) =>
-  mantisRequest<ProjectsResponse>(connection, `/projects/${id(project)}`, request);
+  mantisRequest(connection, `/projects/${id(project)}`, parseProjects, request);
 export const getConfig = (connection: Connection, option: string, project: ResourceId, request: Fetch = fetch) =>
-  mantisRequest<{ configs?: { option: string; value: unknown }[] }>(connection, `/config?${query({ option, project_id: project })}`, request);
+  mantisRequest(connection, `/config?${query({ option, project_id: project })}`, parseConfig, request);
 export const listIssues = (connection: Connection, options: Query = {}, request: Fetch = fetch) => {
   const params = query(options);
-  return mantisRequest<IssuesResponse>(connection, `/issues${params ? `?${params}` : ''}`, request);
+  return mantisRequest(connection, `/issues${params ? `?${params}` : ''}`, parseIssues, request);
 };
 export const getIssue = (connection: Connection, issue: ResourceId, request: Fetch = fetch) =>
-  mantisRequest<IssuesResponse>(connection, `/issues/${id(issue)}`, request);
+  mantisRequest(connection, `/issues/${id(issue)}`, parseIssues, request);
 export const getIssueFile = (connection: Connection, issue: ResourceId, file: ResourceId, request: Fetch = fetch) =>
-  mantisRequest<{ files?: Attachment[] }>(connection, `/issues/${id(issue)}/files/${id(file)}`, request);
+  mantisRequest(connection, `/issues/${id(issue)}/files/${id(file)}`, parseFiles, request);

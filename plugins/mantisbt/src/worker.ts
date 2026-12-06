@@ -1,6 +1,8 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { ConnectionState, FieldOption, Issue, IssueDetail, Page, Project } from './protocol'
 import { storageKey } from './storage-key.ts'
+import { record } from './json.ts'
+import { parseBindings } from './schema.ts'
 import { normalizeLayout } from './fields'
 import { installedAgents, launchAgent, runOrcaCli } from './agent-launch.ts'
 import { requestCache } from './request-cache'
@@ -41,7 +43,7 @@ export type MantisClient = {
 }
 
 export function createWorker(
-  makeClient: (kind: 'mantisbt', config: ReturnType<typeof connection>) => MantisClient = mantisClient,
+  makeClient: (config: ReturnType<typeof connection>) => MantisClient = mantisClient,
   readScope = workspaceScope,
   runCli: (args: string[]) => Promise<unknown> = runOrcaCli,
   startBridge?: (api: () => Promise<MantisClient>, currentIssue: (caller: McpCaller) => Promise<IssueDetail | null>) => Promise<() => Promise<void>>,
@@ -58,6 +60,9 @@ export function createWorker(
       if (!workspace) throw Error('Workspace changed. Reopen MantisBT before launching an Agent.')
       return workspace.id
     }
+    async function readBindings() {
+      return parseBindings((await orca.host.call('storage.get', { key: 'bindings.v1' })).value)
+    }
     let saving = false
     const maxAge = 2 * 60_000
     const issues = requestCache<Page<Issue>>(maxAge, 24)
@@ -72,13 +77,13 @@ export function createWorker(
     async function saved() {
       const { value } = await orca.host.call('secrets.get', { key: 'connection.v1' })
       if (!value) return null
-      try { return connection('mantisbt', JSON.parse(value)) } catch { throw Error('Saved connection is invalid. Replace it in Settings.') }
+      try { return connection(JSON.parse(value)) } catch { throw Error('Saved connection is invalid. Replace it in Settings.') }
     }
     async function scope() { return JSON.stringify([await readScope(orca), (await saved())?.url || '']) }
     async function api() {
       const config = await saved()
       if (!config) throw Error('Connect an API token first.')
-      return makeClient('mantisbt', config)
+      return makeClient(config)
     }
     async function fieldProject(input: { url: string; project: string }) {
       const config = await saved()
@@ -88,8 +93,7 @@ export function createWorker(
     }
     async function state(caller?: McpCaller): Promise<ConnectionState> {
       const config = await saved(), key = JSON.stringify([await readScope(orca, caller), config?.url || ''])
-      const { value } = await orca.host.call('storage.get', { key: 'bindings.v1' })
-      const bindings = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, Project> : {}
+      const bindings = await readBindings()
       const tab = (await orca.host.call('storage.get', { key: 'tab' })).value === 'all' ? 'all' : 'mine'
       return { configured: !!config, url: config?.url ?? '', scope: key, binding: bindings[key] || null, tab }
     }
@@ -100,7 +104,7 @@ export function createWorker(
       saving = true
       try {
         const previous = await saved(), url = normalizeServer(input.url)
-        const config = connection('mantisbt', { url, token: input.token || (previous?.url === url ? previous.token : '') })
+        const config = connection({ url, token: input.token || (previous?.url === url ? previous.token : '') })
         // Original source saves locally; later source reads surface offline/authentication errors.
         await orca.host.call('secrets.set', { key: 'connection.v1', value: JSON.stringify(config) })
         clearRequests()
@@ -124,8 +128,7 @@ export function createWorker(
         if (await scope() !== input.scope) throw Error('Workspace or server changed. Choose the project again.')
         const project = await (await api()).projectInfo(input.id)
         if (await scope() !== input.scope) throw Error('Workspace or server changed. Choose the project again.')
-        const { value } = await orca.host.call('storage.get', { key: 'bindings.v1' })
-        const bindings = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, Project> : {}
+        const bindings = await readBindings()
         await orca.host.call('storage.set', { key: 'bindings.v1', value: { ...bindings, [input.scope]: project } })
         return project
       } finally { saving = false }
@@ -140,7 +143,7 @@ export function createWorker(
       const { value } = await orca.host.call('storage.get', { key: storageKey('fields', config.url, input.project) })
       return normalizeLayout(value)
     })
-    orca.panels.handle('fields.catalog', async input => makeClient('mantisbt', await fieldProject(input)).projectFields(input.project))
+    orca.panels.handle('fields.catalog', async input => makeClient(await fieldProject(input)).projectFields(input.project))
     orca.panels.handle('fields.save', async input => {
       const config = await fieldProject(input)
       const layout = normalizeLayout(input.layout)
@@ -154,8 +157,10 @@ export function createWorker(
       return { id: typeof value === 'string' && /^\d+$/.test(value) ? value : null }
     }
     orca.panels.handle('issues.selection.read', readSelection)
-    orca.panels.handle('issues.selection.save', async input => {
-      if (input.id !== null && (typeof input.id !== 'string' || !/^\d+$/.test(input.id))) throw Error('Invalid MantisBT ID.')
+    orca.panels.handle('issues.selection.save', async raw => {
+      const { scope, project, id } = record(raw)
+      if (typeof scope !== 'string' || typeof project !== 'string' || (id !== null && (typeof id !== 'string' || !/^\d+$/.test(id)))) throw Error('Invalid MantisBT ID.')
+      const input = { scope, project, id }
       // Use the originating panel's scope even if the workspace has just changed.
       const key = storageKey('issue-selection', input.scope, input.project)
       const previous = selectionWrites.get(key) ?? Promise.resolve()
@@ -177,10 +182,11 @@ export function createWorker(
       const workspaceId = await agentWorkspace()
       return { workspaceId, agents: await installedAgents(runCli, workspaceId) }
     })
-    orca.panels.handle('agent.launch', async input => {
+    orca.panels.handle('agent.launch', async raw => {
       if (!orca.grantedCapabilities.includes('agent:launch')) throw Error('Allow Agent launch in this plugin\'s access review first.')
-      if (typeof input?.workspaceId !== 'string' || typeof input.agent !== 'string' || typeof input.prompt !== 'string' || !input.prompt.trim()) throw Error('Choose an Agent and review its issue prompt.')
-      return launchAgent(runCli, await agentWorkspace(input.workspaceId), input.agent, input.prompt)
+      const { workspaceId, agent, prompt } = record(raw)
+      if (typeof workspaceId !== 'string' || typeof agent !== 'string' || typeof prompt !== 'string' || !prompt.trim()) throw Error('Choose an Agent and review its issue prompt.')
+      return launchAgent(runCli, await agentWorkspace(workspaceId), agent, prompt)
     })
     if (startBridge) {
       // Orca keeps workers with a launch hook resident. Supply the workspace ID to disambiguate
@@ -195,7 +201,7 @@ export function createWorker(
         if (!id) return null
         const config = await saved()
         if (!config || JSON.parse(scope)[1] !== config.url) throw Error('The MantisBT connection changed. Retry the request.')
-        return makeClient('mantisbt', config).detail(id, { includeResolved: true })
+        return makeClient(config).detail(id, { includeResolved: true })
       })
     }
   }
@@ -208,7 +214,7 @@ export default async function activate(orca: OrcaWorkerApi) {
       const { startMcpBridge } = await import('../mcp/bridge.mjs')
       return await startMcpBridge(api, currentIssue)
     } catch (cause) {
-      const reason = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : 'bridge startup failed'
+      const reason = 'code' in record(cause) ? String(record(cause).code) : 'bridge startup failed'
       orca.log(`MantisBT MCP could not start (${reason}). Check the MCP dependencies and reload the plugin.`)
       return async () => {}
     }

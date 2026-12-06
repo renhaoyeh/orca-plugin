@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { record, type RecordValue } from './json.ts'
 
 type Run = (args: string[]) => Promise<unknown>
 
@@ -23,10 +24,10 @@ export function runOrcaCli(args: string[]): Promise<unknown> {
       env.ORCA_USER_DATA_PATH = join(env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'orca')
     }
     execFile(cliPath(), args, { env, windowsHide: true, timeout: 60_000, maxBuffer: 1024 * 1024 }, (error, stdout) => {
-      let response
-      try { response = JSON.parse(stdout) } catch {}
-      if (!error && response?.ok === true) return resolve(response.result)
-      const code = String(response?.error?.code ?? error?.code ?? 'invalid-response')
+      let response: RecordValue = {}
+      try { response = record(JSON.parse(stdout)) } catch {}
+      if (!error && response.ok === true) return resolve(response.result)
+      const code = String(record(response.error).code ?? error?.code ?? 'invalid-response')
       console.warn('Orca Agent action did not complete:', /^[\w-]+$/.test(code) ? code : 'unknown')
       const message = args[1] === 'launch'
         ? 'Launch status is unknown. Check the workspace before trying again.'
@@ -41,10 +42,12 @@ function workspaceSelector(workspaceId: string) {
 }
 
 export async function installedAgents(run: Run, workspaceId: string) {
-  const result = await run(['agent', 'installed', '--worktree', workspaceSelector(workspaceId), '--json']) as { agents?: { id?: string; name?: string; default?: boolean }[] } | null
-  if (!Array.isArray(result?.agents)) throw new Error('Orca did not return available Agents.')
-  return result.agents.filter((agent): agent is { id: string; name: string; default?: boolean } => typeof agent?.id === 'string' && typeof agent?.name === 'string')
-    .map(agent => ({ id: agent.id, name: agent.name, default: Boolean(agent.default) }))
+  const { agents } = record(await run(['agent', 'installed', '--worktree', workspaceSelector(workspaceId), '--json']))
+  if (!Array.isArray(agents)) throw new Error('Orca did not return available Agents.')
+  return agents.flatMap(entry => {
+    const { id, name, default: isDefault } = record(entry)
+    return typeof id === 'string' && typeof name === 'string' ? [{ id, name, default: Boolean(isDefault) }] : []
+  })
 }
 
 export async function launchAgent(run: Run, workspaceId: string, agent: string, prompt: string): Promise<{ started: true }> {

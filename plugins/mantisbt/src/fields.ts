@@ -1,3 +1,4 @@
+import { isRecord, record } from './json.ts'
 import type { FieldLayout, FieldOption, FieldPreference, FieldSurface, PriorityColor } from './protocol'
 
 const standardFields: FieldOption[] = [
@@ -66,25 +67,25 @@ export function fieldOptions(surface: FieldSurface, custom: FieldOption[], saved
 
 export function normalizeLayout(value: unknown): FieldLayout {
   const result: FieldLayout = {}
-  if (!value || typeof value !== 'object') return result
+  if (!isRecord(value)) return result
   for (const surface of ['list', 'detail'] as const) {
-    const entries = (value as FieldLayout)[surface]
+    const entries = value[surface]
     if (!Array.isArray(entries)) continue
     const unique = new Map<string, FieldPreference>()
-    for (const field of entries) {
-      if (field && typeof field.id === 'string' && typeof field.visible === 'boolean') {
-        unique.set(field.id, { id: field.id, visible: field.visible })
-      }
+    for (const entry of entries) {
+      const { id, visible } = record(entry)
+      if (typeof id === 'string' && typeof visible === 'boolean') unique.set(id, { id, visible })
     }
     result[surface] = [...unique.values()]
   }
-  const colors = (value as FieldLayout).priorityColors
+  const colors = value.priorityColors
   if (Array.isArray(colors)) {
     const unique = new Map<string, string>()
     for (const entry of colors) {
-      if (typeof entry?.value !== 'string' || typeof entry.color !== 'string' || !/^#[\da-f]{6}$/i.test(entry.color)) continue
-      const level = priorityKey(entry.value)
-      if (level) unique.set(level, entry.color.toLowerCase())
+      const { value: priority, color } = record(entry)
+      if (typeof priority !== 'string' || typeof color !== 'string' || !/^#[\da-f]{6}$/i.test(color)) continue
+      const level = priorityKey(priority)
+      if (level) unique.set(level, color.toLowerCase())
     }
     if (unique.size) result.priorityColors = Array.from(unique, ([value, color]) => ({ value, color }))
   }

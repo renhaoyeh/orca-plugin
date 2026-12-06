@@ -6,11 +6,11 @@ const response = (body: unknown) => new Response(JSON.stringify(body))
 test('normalizes Mantis API roots and rejects credential URLs, query secrets and invalid tokens', () => {
   assert.equal(normalizeServer('https://mantis.example.test/path/api/rest/index.php/'), 'https://mantis.example.test/path')
   for (const url of ['file:///secret', 'https://user:pass@example.test', 'https://example.test?token=secret']) assert.throws(() => normalizeServer(url))
-  assert.throws(() => connection('mantisbt', { ...saved, token: 'bad\r\nheader' }))
+  assert.throws(() => connection({ ...saved, token: 'bad\r\nheader' }))
 })
 test('Mantis GET transport negotiates bare/Bearer auth, blocks escaped paths and never follows redirects', async () => {
   const calls: (RequestInit & { url: string })[] = []
-  const api = client('mantisbt', saved, async (url, options) => {
+  const api = client(saved, async (url, options) => {
     calls.push({ url, ...options })
     return calls.length === 1 ? new Response('', { status: 401 }) : response({ issues: [] })
   })
@@ -27,20 +27,20 @@ test('Mantis GET transport negotiates bare/Bearer auth, blocks escaped paths and
 })
 test('errors never reflect server bodies or tokens; 404 metadata supports original deleted-issue handling', async () => {
   for (const status of [401, 403, 429, 302, 500, 404]) {
-    await assert.rejects(client('mantisbt', saved, async () => new Response('secret=' + saved.token, { status })).read('/users/me'), (error: Error & { status?: number }) => !error.message.includes(saved.token) && !error.message.includes('secret=') && (status !== 404 || error.status === 404))
+    await assert.rejects(client(saved, async () => new Response('secret=' + saved.token, { status })).read('/users/me'), (error: Error & { status?: number }) => !error.message.includes(saved.token) && !error.message.includes('secret=') && (status !== 404 || error.status === 404))
   }
-  await assert.rejects(client('mantisbt', saved, async () => { throw Error(saved.token) }).read('/users/me'), (error: Error & { status?: number }) => !error.message.includes(saved.token))
+  await assert.rejects(client(saved, async () => { throw Error(saved.token) }).read('/users/me'), (error: Error & { status?: number }) => !error.message.includes(saved.token))
 })
 
 test('accepts large project lists while bounding both project and non-project responses', async () => {
   const projects = [{ id: 1, name: 'Project', description: 'x'.repeat(4 * 1024 * 1024) }]
-  const api = client('mantisbt', saved, async () => response({ projects }))
+  const api = client(saved, async () => response({ projects }))
   assert.deepEqual((await api.read('/projects')).projects, projects)
   await assert.rejects(api.read('/projects/1'), /exceeded 4 MiB/)
 
   const chunk = new Uint8Array(1024 * 1024).fill(32)
   let cancelled = false
-  const oversized = client('mantisbt', saved, async () => new Response(new ReadableStream({
+  const oversized = client(saved, async () => new Response(new ReadableStream({
     pull(controller) { controller.enqueue(chunk) },
     cancel() { cancelled = true }
   })))
@@ -58,7 +58,7 @@ test('distinguishes unreadable, empty, HTML and malformed API responses without 
     [response([]), /unexpected JSON/]
   ]
   for (const [result, message] of cases) {
-    const api = client('mantisbt', saved, async () => result)
+    const api = client(saved, async () => result)
     await assert.rejects(api.read('/users/me'), (error: Error & { status?: number }) => message.test(error.message) && !error.message.includes(saved.token))
   }
 })

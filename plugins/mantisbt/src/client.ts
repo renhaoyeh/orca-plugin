@@ -1,4 +1,5 @@
-import type { Attachment, Connection, Fetch, ResourceId } from './transport.ts'
+import type { Connection, Fetch } from './transport.ts'
+import type { Attachment, ResourceId } from './schema.ts'
 type ListRow = Awaited<ReturnType<typeof source.myProjectTasks>>[number]
 type DetailRow = NonNullable<Awaited<ReturnType<typeof source.taskDetails>>>
 type IssueRow = Omit<ListRow, 'parent'> & Pick<Partial<DetailRow>, 'notes' | 'comments' | 'reproductionSteps' | 'attachments'> & { parent: ListRow['parent'] | DetailRow['parent'] }
@@ -9,8 +10,7 @@ const project = (item: { gid: string; name: string; workspace?: string }) => ({ 
 const maxImageBytes = 8 * 1024 * 1024
 const imageType = /^image\/(png|jpeg|gif|webp|avif|bmp)$/
 const imageMime = (file: Attachment) => String(file.content_type ?? '').split(';')[0].trim().toLowerCase()
-const validFiles = (attachments?: Attachment[]) => Array.isArray(attachments) ? attachments.filter(file =>
-  /^\d+$/.test(String(file?.id)) && typeof file.filename === 'string') : []
+const validFiles = (attachments: Attachment[] = []) => attachments.filter(file => /^\d+$/.test(String(file.id)))
 function imageFiles(attachments?: Attachment[]) {
   return validFiles(attachments).filter(file => imageType.test(imageMime(file)) &&
     Number(file.size) > 0 && Number(file.size) <= maxImageBytes)
@@ -24,9 +24,9 @@ function issue(item: IssueRow) {
   const { gid, name, notes, comments, customFields, parent, reproductionSteps, attachments, ...metadata } = item
   return { ...metadata, id: gid, title: name, status: item.section, assignee: item.assignee || '', due: item.due || '',
     customFields: (customFields || []).map(field => ({ id: field.gid, name: field.name, type: field.type, displayValue: field.displayValue })),
-    parent: parent && typeof parent === 'object' ? { id: parent.gid, title: parent.name } : null }
+    parent: parent ? { id: parent.gid, title: parent.name } : null }
 }
-export function mantisClient(_kind: string, config: Connection, request: Fetch = fetch) {
+export function mantisClient(config: Connection, request: Fetch = fetch) {
   function validateCursor(cursor: string | null) {
     if (cursor !== null && (!/^\d+$/.test(String(cursor)) || !Number.isSafeInteger(Number(cursor)) || Number(cursor) < 1)) throw Error('Invalid issues cursor.')
   }
@@ -50,7 +50,7 @@ export function mantisClient(_kind: string, config: Connection, request: Fetch =
       if (!visibleFiles.some(file => String(file.id) === fileId)) throw Error('Image unavailable.')
       const body = await api.getIssueFile(config, issueId, fileId, request)
       const file = imageFiles(body.files).find(file => String(file.id) === fileId)
-      if (!file || typeof file.content !== 'string' || file.content.length > Math.ceil(maxImageBytes / 3) * 4 ||
+      if (!file?.content || file.content.length > Math.ceil(maxImageBytes / 3) * 4 ||
           !/^[A-Za-z0-9+/]+={0,2}$/.test(file.content)) throw Error('Image unavailable.')
       return `data:${imageMime(file)};base64,${file.content}`
     },
@@ -59,10 +59,10 @@ export function mantisClient(_kind: string, config: Connection, request: Fetch =
       const item = await projectRecord(id(gid))
       return (item.custom_fields || []).map(entry => {
         const options = entry.possible_values ?? entry.field?.possible_values
-        const values = typeof options === 'string' ? options.split('|') : Array.isArray(options) ? options : []
+        const values = typeof options === 'string' ? options.split('|') : options ?? []
         return {
           id: String(entry.field?.id ?? entry.id), name: entry.field?.name || entry.name || 'Custom field',
-          choices: values.filter(value => typeof value === 'string').map(value => value.trim()).filter(Boolean),
+          choices: values.map(value => value.trim()).filter(Boolean),
         }
       })
     },
@@ -70,7 +70,7 @@ export function mantisClient(_kind: string, config: Connection, request: Fetch =
     async projectInfo(gid: string) {
       gid = id(gid)
       const item = await projectRecord(gid)
-      return project({ gid, name: item.name })
+      return project({ gid, name: item.name ?? '' })
     },
 
     async issues(gid: string, cursor: string | null = null, tab = 'mine') {

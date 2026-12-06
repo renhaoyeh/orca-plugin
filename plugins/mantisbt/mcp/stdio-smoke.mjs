@@ -35,7 +35,7 @@ test('Orca launch command reads live sidebar state through the authenticated MCP
   const home = await mkdtemp(join(tmpdir(), 'mantisbt-bridge-test-'))
   t.after(() => rm(home, { recursive: true, force: true }))
   const directory = join(home, '.orca-mantisbt-mcp')
-  const mantis = mantisClient('mantisbt', { url: `http://127.0.0.1:${fixture.address().port}`, token })
+  const mantis = mantisClient({ url: `http://127.0.0.1:${fixture.address().port}`, token })
   let selected = null
   const close = await startMcpBridge(() => mantis, async caller => {
     assert.equal(resolve(caller.cwd), process.cwd())

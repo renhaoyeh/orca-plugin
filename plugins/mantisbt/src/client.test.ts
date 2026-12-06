@@ -8,7 +8,7 @@ const row = (id = 42, status = 45, project = 12) => ({ id, summary: `Issue ${id}
 const auxiliary = (url: URL) => url.pathname.endsWith('/config') ? { configs: [{ option: 'bug_resolved_status_threshold', value: 50 }] } : { projects: [{ id: 12, name: 'Project', custom_fields: [{ field: { id: 7, name: 'Release date' }, type: { name: 'date' } }] }] }
 test('original Mantis validation accepts flat users/me and project search flattens/deduplicates nested subprojects', async () => {
   let projectReads = 0
-  const api = mantisClient('mantisbt', config(), async value => {
+  const api = mantisClient(config(), async value => {
     const url = new URL(value)
     if (url.pathname.endsWith('/users/me')) return json({ id: 7, name: 'demo' })
     projectReads++
@@ -21,7 +21,7 @@ test('original Mantis validation accepts flat users/me and project search flatte
   assert.equal(projectReads, 1)
 })
 test('All uses the server resolved threshold, exact project membership and original 20-row pagination; typed metadata survives', async () => {
-  const api = mantisClient('mantisbt', config(), async value => {
+  const api = mantisClient(config(), async value => {
     const url = new URL(value)
     if (!url.pathname.endsWith('/issues')) return json(auxiliary(url))
     assert.equal(url.searchParams.get('page_size'), '20'); assert.equal(url.searchParams.get('page'), '1')
@@ -38,7 +38,7 @@ test('All uses the server resolved threshold, exact project membership and origi
 })
 test('Mine sends assigned filter and traverses even a fully resolved first page', async () => {
   let pages = 0
-  const api = mantisClient('mantisbt', config(), async value => {
+  const api = mantisClient(config(), async value => {
     const url = new URL(value)
     if (!url.pathname.endsWith('/issues')) return json(auxiliary(url))
     assert.equal(url.searchParams.get('filter_id'), 'assigned'); pages++
@@ -48,7 +48,7 @@ test('Mine sends assigned filter and traverses even a fully resolved first page'
   assert.equal(pages, 2)
 })
 test('internal details retain notes, steps, custom fields, sorted comments and parent/child relationships', async () => {
-  const api = mantisClient('mantisbt', config(), async value => {
+  const api = mantisClient(config(), async value => {
     const url = new URL(value)
     if (!/\/issues\/\d+$/.test(url.pathname)) return json(auxiliary(url))
     const id = Number(url.pathname.split('/').at(-1))
@@ -66,7 +66,7 @@ test('internal details retain notes, steps, custom fields, sorted comments and p
   await assert.rejects(api.detail('45'), /resolved or deleted/)
 })
 test('deleted issues and unavailable server configuration are reported instead of silently inventing status thresholds', async () => {
-  const api = mantisClient('mantisbt', config(), async value => new URL(value).pathname.includes('/issues/') ? new Response('', { status: 404 }) : json({ configs: [] }))
+  const api = mantisClient(config(), async value => new URL(value).pathname.includes('/issues/') ? new Response('', { status: 404 }) : json({ configs: [] }))
   await assert.rejects(api.detail('42'), /resolved or deleted/)
   await assert.rejects(api.issues('12', null, 'all'), /resolved status setting|did not return/)
 })

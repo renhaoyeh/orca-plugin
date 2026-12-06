@@ -1,8 +1,8 @@
 // Tasks source projection: caches, open-issue policy and display data.
 import * as mantisApi from './transport.ts';
-import { normalizeServer as normalizeUrl } from './transport.ts';
-export { normalizeServer as normalizeUrl } from './transport.ts';
-import type { Connection, CustomField, Fetch, Issue, Project, ResourceId } from './transport.ts';
+import { isNotFound, normalizeServer as normalizeUrl } from './transport.ts';
+import type { Connection, Fetch } from './transport.ts';
+import type { CustomField, Issue, Project, ResourceId } from './schema.ts';
 
 type ProjectRow = { gid: string; name: string; workspace: string; workspaceGid: string; server: string };
 type ProjectCacheEntry = { expires: number; pending: Promise<ProjectRow[]> };
@@ -21,13 +21,13 @@ export async function validateConnection(connection: Connection, request: Fetch 
 }
 
 export async function searchProjects(connection: Connection, query: string, request: Fetch = fetch) {
-  const key = JSON.stringify([normalizeUrl(connection.url), String(connection.token || '').trim()]);
+  const key = JSON.stringify([normalizeUrl(connection.url), connection.token]);
   let cached = projectLists.get(key);
   if (!cached || cached.expires <= Date.now()) {
     cached = {
       expires: Date.now() + 300_000,
       pending: mantisApi.listProjects(connection, request).then(body => {
-        if (!Array.isArray(body.projects)) throw new Error('The server did not return MantisBT projects. Check the server URL.');
+        if (!body.projects) throw new Error('The server did not return MantisBT projects. Check the server URL.');
         return compactProjects(connection, body.projects);
       }).catch(error => { if (projectLists.get(key) === cached) projectLists.delete(key); throw error; }),
     };
@@ -48,8 +48,8 @@ function compactProjects(connection: Connection, items: Project[]) {
       const gid = String(project.id);
       if (seen.has(gid)) continue;
       seen.add(gid);
-      projects.push({ gid, name: project.name, workspace: parent, workspaceGid: gid, server });
-      visit(project.subProjects || project.subprojects, project.name);
+      projects.push({ gid, name: project.name ?? '', workspace: parent, workspaceGid: gid, server });
+      visit(project.subProjects || project.subprojects, project.name ?? '');
     }
   };
   visit(items);
@@ -69,7 +69,7 @@ async function resolvedThreshold(connection: Connection, project: ResourceId, re
 const relationships = (issue: Issue, type: string) => (issue.relationships || []).filter(relation => relation.type?.name === type);
 const issueUrl = (connection: Connection, issue: ResourceId) => `${normalizeUrl(connection.url)}/view.php?id=${id(issue)}`;
 const customField = (entry: CustomField) => ({ gid: String(entry.field?.id ?? entry.id), name: entry.field?.name || entry.name || 'Custom field',
-  type: String((typeof entry.type === 'object' && entry.type?.name) || entry.type || 'text'), value: entry.value ?? null,
+  type: entry.type || 'text', value: entry.value ?? null,
   displayValue: Array.isArray(entry.value) ? entry.value.join(', ') : String(entry.value ?? ''),
 });
 export async function projectFields(connection: Connection, project: ResourceId, request: Fetch = fetch) {
@@ -115,7 +115,7 @@ const normalize = (issue: Issue, connection: Connection, threshold: number) => {
     reporter: issue.reporter?.name || '', viewStatus: issue.view_state?.label || issue.view_state?.name || '',
     projectName: issue.project?.name || '', createdAt: issue.created_at || '', updatedAt: issue.updated_at || '',
     noteCount: issue.notes?.length || 0, attachmentCount: issue.attachments?.length || 0,
-    tags: (issue.tags || []).map(tag => tag.name).filter(Boolean),
+    tags: (issue.tags || []).flatMap(tag => tag.name ? [tag.name] : []),
     customFields: (issue.custom_fields || []).map(customField),
     subtasks: relationships(issue, 'parent-of').length,
     completed: Number(issue.status?.id) >= threshold,
@@ -129,7 +129,7 @@ async function issuesPage(connection: Connection, project: ResourceId, page: num
     mantisApi.listIssues(connection, { project_id: project, page_size: pageSize, page, filter_id: filter || null }, request),
     resolvedThreshold(connection, project, request),
   ]);
-  if (!Array.isArray(body.issues)) throw new Error('The server did not return MantisBT issues.');
+  if (!body.issues) throw new Error('The server did not return MantisBT issues.');
   const tasks = await Promise.all(body.issues.filter(issue => String(issue.project?.id) === String(project)).map(async issue =>
     ({ ...normalize(issue, connection, threshold), customFields: await typedCustomFields(issue, connection, request) })));
   return { tasks: (includeResolved ? tasks : tasks.filter(task => !task.completed)).map(listTask),
@@ -162,16 +162,16 @@ const comments = (issue: Issue) => (issue.notes || []).filter(note => note.text?
   authorLogin: note.reporter?.name || '',
   authorGid: note.reporter?.id ? String(note.reporter.id) : null, text: note.text?.trim() || '', at: note.created_at || null,
   attachments: note.attachments,
-})).sort((a, b) => (Date.parse(a.at as string) || 0) - (Date.parse(b.at as string) || 0));
+})).sort((a, b) => (Date.parse(a.at ?? '') || 0) - (Date.parse(b.at ?? '') || 0));
 
 export async function taskDetails(connection: Connection, gid: ResourceId, _project: ResourceId | null, request: Fetch = fetch) {
   let issue;
   try { issue = await readIssue(connection, gid, request); }
-  catch (error) { if ((error as { status?: number }).status === 404) return null; throw error; }
+  catch (error) { if (isNotFound(error)) return null; throw error; }
   const threshold = await resolvedThreshold(connection, issue.project.id, request);
   const notes = [issue.description, issue.steps_to_reproduce && `Steps to reproduce:\n${issue.steps_to_reproduce}`,
     issue.additional_information && `Additional information:\n${issue.additional_information}`].filter(Boolean).join('\n\n');
-  const reproductionSteps = typeof issue.steps_to_reproduce === 'string' ? issue.steps_to_reproduce.slice(0, 2001) : '';
+  const reproductionSteps = issue.steps_to_reproduce?.slice(0, 2001) ?? '';
   return { ...normalize(issue, connection, threshold), customFields: await typedCustomFields(issue, connection, request), notes, reproductionSteps, projects: [String(issue.project.id)], comments: comments(issue), attachments: issue.attachments };
 }
 
