@@ -94,7 +94,6 @@ export function asanaClient(config: { token: string }, request: Fetch = fetch) {
       }
       return `data:${mime};base64,${Buffer.concat(chunks).toString('base64')}`
     },
-    async validate() { const me = (await api.getUser(token, 'me', {}, request)).data; if (!me?.gid) throw Error('Asana did not return a user.') },
     async projectInfo(gid: string) {
       const item = (await api.getProject(token, id(gid), { opt_fields: 'name,workspace.gid' }, request)).data
       if (!item || item.gid !== gid) throw Error('Asana project was not found.')
