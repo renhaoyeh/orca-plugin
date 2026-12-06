@@ -10,8 +10,12 @@ const registrations = Object.values(xdTools);
 export const tools = registrations.map(tool => tool.definition);
 type ToolName = keyof typeof xdTools;
 
-export async function start(input: Readable = process.stdin, output: Writable = process.stdout) {
-  const home = requireAbsoluteHome(process.argv[2] ?? defaultExportHome());
+export function start(input: Readable = process.stdin, output: Writable = process.stdout) {
+  return serveMcp(process.argv[2] ?? defaultExportHome(), input, output);
+}
+
+export async function serveMcp(exportHome: string, input: Readable, output: Writable) {
+  const home = requireAbsoluteHome(exportHome);
   const server = new Server({ name: 'orca-adobe-xd', version: '0.1.0' }, { capabilities: { tools: {} } });
   let pending: Promise<unknown> = Promise.resolve();
   function requireInitialize(): void {

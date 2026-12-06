@@ -28,7 +28,11 @@ local CLI to open the generated preview.
 The generated `mcp/dist/orca-plugin` folder contains the files needed for an
 Orca folder install.
 
-Agents can use the same engine through the optional Custom MCP server.
+The installed plugin registers **Adobe XD** under **MCP Servers → From plugins**.
+Start a new local Orca agent session to use it. The plugin uses the same
+local bridge pattern as Asana and MantisBT, with no checkout path to configure.
+If you have an older **Adobe XD** entry under **Yours**, remove that
+standalone registration after the plugin-provided entry is available.
 Pass a public Adobe XD share URL as `source`.
 
 | URL | `inspect_xd` | `export_xd` |
@@ -164,8 +168,8 @@ artboard size, so text looks closer to the Adobe share.
 Neither result promises pixel fidelity. Set `XD_CHROME_PATH` to choose a
 browser executable when automatic discovery does not find one.
 
-Install Node.js 22+ and register a Custom MCP server in Orca with these exact
-values for this checkout:
+For standalone use without the Orca plugin, install Node.js 22+ and configure
+a stdio MCP server with the absolute path to this checkout's launcher:
 
 ```json
 {
@@ -175,9 +179,8 @@ values for this checkout:
 }
 ```
 
-This standalone Custom MCP registration is optional for sidebar users. The entry
-path must stay absolute because Orca passes MCP args without rebasing them to
-the plugin folder. Update the path if you move the checkout.
+For standalone registration, keep the launcher path absolute and update it if
+you move the checkout.
 
 `mcp/server.cjs` keeps Orca’s absolute launcher path and CommonJS exports stable; the implementation, build and tests use TypeScript.
 To build from source with Node.js 22.6 or newer, run `npm ci --prefix plugins/adobe-xd/mcp`

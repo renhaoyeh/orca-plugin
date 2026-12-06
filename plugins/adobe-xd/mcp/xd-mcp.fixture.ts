@@ -4,6 +4,7 @@ import { access, cp, mkdtemp, mkdir, readFile, writeFile, rm, readdir, realpath,
 import { basename, delimiter, isAbsolute, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
@@ -12,6 +13,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { xdTools } from './api.ts';
+import { startMcpBridge } from './bridge.ts';
 import { checkedExport, exportDesign, exportShare } from './export.ts';
 import { listSavedPreviews, removeSavedPreview, savedPreview, savedThumbnail } from './saved-previews.ts';
 import { loadDesign, download, embeddedPrototype, parseShareUrl, validatePrototype } from './source.ts';
@@ -657,6 +659,88 @@ test('XD MCP stdio supports discovery, validation and export from the standalone
   await assert.rejects(client.request({ method: 'tools/call', params: { name: 'get_node', arguments: null } }, CallToolResultSchema),
     /Invalid (?:params|input)|expected object/i);
   assert.equal(stderr, '');
+});
+
+test('the installed XD contribution discovers and calls tools through its authenticated local bridge', async t => {
+  const { home, source } = await fixture(t);
+  const directory = join(home, '.orca-adobe-xd-mcp');
+  const closeBridge = await startMcpBridge(home, directory);
+  const locator = join(directory, 'bridge.json');
+  const ownedPath = join(directory, await readFile(locator, 'utf8'));
+  const client = new Client({ name: 'xd-plugin-fixture', version: '1.0.0' });
+  try {
+    const descriptor = z.object({ port: z.number() }).parse(JSON.parse(await readFile(ownedPath, 'utf8')));
+    const invalidClient = connect(descriptor.port, '127.0.0.1', () => invalidClient.write('0'.repeat(64) + '\n'));
+    const response: Buffer[] = [];
+    invalidClient.on('data', chunk => response.push(chunk));
+    await once(invalidClient, 'close');
+    assert.equal(response.length, 0);
+
+    const manifestPath = join(import.meta.dirname, 'orca-plugin', 'orca-plugin.json');
+    const manifest = z.object({ contributes: z.object({
+      mcpServers: z.array(z.object({ name: z.string(), args: z.array(z.string()) })),
+    }) }).parse(JSON.parse(await readFile(manifestPath, 'utf8')));
+    const contribution = manifest.contributes.mcpServers.find(server => server.name === 'adobe-xd');
+    assert.ok(contribution);
+    const env = { HOME: home, USERPROFILE: home };
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: contribution.args, cwd: source,
+      env, stderr: 'pipe',
+    });
+    await client.connect(transport);
+    assert.deepEqual((await client.listTools()).tools.map(tool => tool.name), toolNames);
+    const result = await client.callTool({ name: 'inspect_xd', arguments: { source } }, CallToolResultSchema);
+    const content = z.object({ artboards: z.array(z.object({ id: z.string() })) }).parse(result.structuredContent);
+    assert.equal(content.artboards[0].id, 'board');
+    const closeNewBridge = await startMcpBridge(home, directory);
+    t.after(closeNewBridge);
+    const newerPath = join(directory, await readFile(locator, 'utf8'));
+    assert.notEqual(newerPath, ownedPath);
+    await closeBridge();
+    await assert.rejects(access(ownedPath), { code: 'ENOENT' });
+    await access(newerPath);
+
+    // Simulate the first locator read racing with a replacement that removed the old descriptor.
+    const oldName = JSON.stringify(basename(ownedPath));
+    const interleave = `{const fs=require('node:fs'); const read=fs.readFileSync; let first=true; fs.readFileSync=(path,...args)=>{if(first && path.endsWith('bridge.json')){first=false; return ${oldName}} return read(path,...args)}}`;
+    const retryClient = new Client({ name: 'xd-retry-fixture', version: '1.0.0' });
+    try {
+      await retryClient.connect(new StdioClientTransport({
+        command: process.execPath, args: ['-e', interleave + contribution.args[1]], cwd: source, env, stderr: 'pipe',
+      }));
+      assert.equal((await retryClient.listTools()).tools.length, toolNames.length);
+    } finally {
+      await retryClient.close();
+    }
+
+    let received = '';
+    const impostor = createServer(socket => {
+      socket.on('data', chunk => {
+        received += String(chunk);
+        if (received.includes('\n')) socket.end('0'.repeat(64) + '\n');
+      });
+    }).listen(0, '127.0.0.1');
+    t.after(() => new Promise<void>(resolve => impostor.close(() => resolve())));
+    await once(impostor, 'listening');
+    const address = impostor.address();
+    assert.ok(address && typeof address !== 'string');
+    await writeFile(newerPath, JSON.stringify({ port: address.port, key: 'a'.repeat(64) }));
+    const rejectedClient = new Client({ name: 'xd-rejected-fixture', version: '1.0.0' });
+    const rejectedTransport = new StdioClientTransport({
+      command: process.execPath, args: contribution.args, cwd: source,
+      env, stderr: 'pipe',
+    });
+    try {
+      await assert.rejects(rejectedClient.connect(rejectedTransport));
+      assert.match(received, /^[a-f0-9]{64}\n$/);
+      assert.notEqual(received.trim(), 'a'.repeat(64));
+    } finally {
+      await rejectedClient.close();
+    }
+  } finally {
+    await client.close();
+    await closeBridge();
+  }
 });
 
 test('XD share URLs resolve root, grid and screen forms and reject bad or unknown IDs', async () => {

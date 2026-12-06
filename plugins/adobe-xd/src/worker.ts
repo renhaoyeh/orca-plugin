@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import type { OrcaWorkerApi } from 'orca/worker';
 import { exportSource } from '../mcp/export.ts';
 import { defaultExportHome } from '../mcp/export-home.ts';
+import { startMcpBridge } from '../mcp/bridge.ts';
 import { loadDesign, parseShareUrl } from '../mcp/source.ts';
 import { listSavedPreviews, openPreviewInput, removePreviewsInput, removeSavedPreview, savedPreview, savedPreviewInput, savedThumbnail } from '../mcp/saved-previews.ts';
 import type { PreviewStatus } from './protocol.ts';
@@ -86,8 +87,12 @@ function localCli(): string {
   return existsSync(installed) ? installed : 'orca.exe';
 }
 
-export default function activate(orca: OrcaWorkerApi) {
+let closeBridge: (() => Promise<void>) | undefined;
+
+export default async function activate(orca: OrcaWorkerApi) {
   const home = defaultExportHome();
+  // Starting an agent starts the worker even when the sidebar has not been opened.
+  orca.hooks.on('agent.launch.before', (event, next) => next(event));
   let state: PreviewStatus = { phase: 'idle' };
 
   async function exportPreview(source: string) {
@@ -152,4 +157,11 @@ export default function activate(orca: OrcaWorkerApi) {
     }
     return { opened: true } as const;
   });
+  try {
+    closeBridge = await startMcpBridge(home);
+  } catch {
+    orca.log('Adobe XD MCP bridge could not start. Reload the plugin to try again.');
+  }
 }
+
+export async function deactivate() { await closeBridge?.(); }
