@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { record } from './lenient'
 
 const execute = promisify(execFile)
 
@@ -30,13 +31,17 @@ export async function readAccountSnapshot(): Promise<unknown> {
     const { stdout } = await execute(cliPath(), ['account', 'list', '--json'], {
       env: cliEnvironment(), windowsHide: true, timeout: 10_000, maxBuffer: 2 * 1024 * 1024,
     })
-    const response = JSON.parse(stdout)
-    if (response?.ok === true && response.result) return response.result
+    const response = record(JSON.parse(stdout))
+    if (response.ok === true && response.result) return response.result
   } catch (cause) {
     // Surface the failure class without publishing stdout, stderr, or account data.
-    let code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : 'invalid-response'
-    if (cause && typeof cause === 'object' && 'stdout' in cause && typeof cause.stdout === 'string') {
-      try { code = JSON.parse(cause.stdout).error?.code || code } catch {}
+    const failure = record(cause)
+    let code = 'code' in failure ? String(failure.code) : 'invalid-response'
+    if (typeof failure.stdout === 'string') {
+      try {
+        const reported = record(record(JSON.parse(failure.stdout)).error).code
+        if (typeof reported === 'string' && reported) code = reported
+      } catch {}
     }
     console.warn('Orca account list did not complete:', /^[\w-]+$/.test(code) ? code : 'unknown')
   }
@@ -44,15 +49,15 @@ export async function readAccountSnapshot(): Promise<unknown> {
 }
 
 export async function selectCodexAccount(accountId: string): Promise<unknown> {
-  if (typeof accountId !== 'string' || !accountId.trim() || accountId.length > 240 || /[\u0000-\u001f\u007f]/.test(accountId)) {
+  if (!accountId.trim() || accountId.length > 240 || /[\u0000-\u001f\u007f]/.test(accountId)) {
     throw Error('Codex account selection was invalid.')
   }
   try {
     const { stdout } = await execute(cliPath(), ['account', 'select', '--agent', 'codex', '--account', accountId, '--json'], {
       env: cliEnvironment(), windowsHide: true, timeout: 10_000, maxBuffer: 1024 * 1024,
     })
-    const response = JSON.parse(stdout)
-    if (response?.ok === true) return response.result ?? null
+    const response = record(JSON.parse(stdout))
+    if (response.ok === true) return response.result ?? null
     throw Error('Orca did not confirm the Codex account selection.')
   } catch {
     // The command can have taken effect before an error was reported. Callers must verify state

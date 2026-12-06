@@ -1,16 +1,12 @@
-import type { Provider, UsageRow, UsageWindow } from './protocol'
+import { finite, isRecord, number, record, records, text, type RecordValue } from './lenient'
+import type { UsageRow, UsageWindow } from './protocol'
 
-type RecordValue = Record<string, unknown>
-const record = (value: unknown): RecordValue => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as RecordValue : {}
-const array = (value: unknown) => Array.isArray(value) ? value.map(record) : []
-const string = (value: unknown) => typeof value === 'string' ? value.trim().slice(0, 240) : ''
-const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : 0
 const timestamp = (value: unknown) => Math.max(0, Math.min(number(value), 8.64e15))
-const selectedId = (value: unknown) => value === null ? 'system' : string(value)
+const selectedId = (value: unknown) => value === null ? 'system' : text(value)
 const kinds = ['session', 'weekly', 'fableWeekly', 'monthly'] as const
 
 function windowOf(kind: UsageWindow['kind'], value: RecordValue, label = ''): UsageWindow[] {
-  if (typeof value.usedPercent !== 'number' || !Number.isFinite(value.usedPercent)) return []
+  if (!finite(value.usedPercent)) return []
   return [{
     kind, label, minutes: number(value.windowMinutes), resetsAt: timestamp(value.resetsAt),
     used: Math.min(100, Math.max(0, value.usedPercent)),
@@ -23,19 +19,19 @@ export function displayPercent(usedPercent: number, mode: 'used' | 'remaining') 
 }
 
 function usage(limits: RecordValue, loading: boolean, needsSignIn: boolean, observedAt?: unknown) {
-  const buckets = array(limits.buckets).flatMap(bucket => windowOf('bucket', bucket, string(bucket.name) || string(bucket.group) || string(bucket.windowName)))
+  const buckets = records(limits.buckets).flatMap(bucket => windowOf('bucket', bucket, text(bucket.name) || text(bucket.group) || text(bucket.windowName)))
   const windows = buckets.length ? buckets : kinds.flatMap(kind => windowOf(kind, record(limits[kind])))
   const status: UsageRow['status'] =
     needsSignIn ? 'sign-in' : loading || limits.status === 'fetching' ? 'loading' :
     limits.status === 'error' ? 'error' : windows.length ? 'available' : 'unavailable'
-  return { windows, status, checkedAt: timestamp(limits.updatedAt) || timestamp(observedAt), plan: string(limits.planType) }
+  return { windows, status, checkedAt: timestamp(limits.updatedAt) || timestamp(observedAt), plan: text(limits.planType) }
 }
 
 function identity(account: RecordValue) {
-  const displayName = string(account.displayName) || string(account.label)
-  const email = string(account.email)
-  const workspace = string(account.workspaceLabel)
-  const distro = string(account.wslDistro)
+  const displayName = text(account.displayName) || text(account.label)
+  const email = text(account.email)
+  const workspace = text(account.workspaceLabel)
+  const distro = text(account.wslDistro)
   return {
     label: displayName || email,
     detail: [...new Set([displayName ? email : '', workspace, distro && `WSL · ${distro}`].filter(Boolean))].join(' · '),
@@ -48,28 +44,28 @@ function managedRows(source: RecordValue, limits: RecordValue, provider: 'codex'
   const active = record(limits[provider])
   const reading = record(record(active.usageMetadata).readingAccount)
   const target = record(limits[`${provider}Target`])
-  const distro = string(reading.wslDistro) || string(target.wslDistro)
+  const distro = text(reading.wslDistro) || text(target.wslDistro)
   const readingId = selectedId(reading.accountId)
   const current = target.runtime === 'wsl' && distro ? record(byRuntime.wsl)[distro] : byRuntime.host
   const activeId = selectedId(current) || selectedId(block.activeAccountId) || readingId
-  const inactive = new Map(array(limits[provider === 'codex' ? 'inactiveCodexAccounts' : 'inactiveClaudeAccounts']).map(entry => [string(entry.accountId), entry]))
+  const inactive = new Map(records(limits[provider === 'codex' ? 'inactiveCodexAccounts' : 'inactiveClaudeAccounts']).map(entry => [text(entry.accountId), entry]))
   const system = record(block.systemDefault)
   const systemIds = new Set([activeId, readingId, ...inactive.keys()].filter(id => id === 'system' || id.startsWith('system:')))
   if (!systemIds.size && system.hasAuth === true) systemIds.add('system')
   const accounts: RecordValue[] = [
-    ...array(block.accounts),
+    ...records(block.accounts),
     ...[...systemIds].map(id => ({ ...system, id, ...(id.startsWith('system:') ? { wslDistro: id.slice(7) } : {}) })),
   ]
   const ids = new Set<string>()
   return accounts.flatMap(account => {
-    const id = string(account.id)
+    const id = text(account.id)
     if (!id || ids.has(id)) return []
     ids.add(id)
     const saved = inactive.get(id)
     // Attribute current usage to the credentials Orca read, which may differ from the selected account.
     const useCurrent = readingId ? id === readingId : id === activeId && active.status === 'ok'
     const cached = record(saved?.rateLimits)
-    const currentError = !readingId && id === activeId && ['error', 'fetching', 'unavailable'].includes(string(active.status))
+    const currentError = !readingId && id === activeId && ['error', 'fetching', 'unavailable'].includes(text(active.status))
     const meter = useCurrent ? active : currentError ? { ...cached, status: active.status } : cached
     return [{
       key: `${provider}:${id}`, provider, ...identity(account),
@@ -84,23 +80,23 @@ function antigravityRows(source: RecordValue, limits: RecordValue): UsageRow[] {
   const active = record(limits.antigravity)
   const reading = record(record(active.usageMetadata).account)
   const current = record(block.currentAccount)
-  const readings = new Map(array(limits.antigravityAccounts).map(entry => [string(entry.accountId), entry]))
+  const readings = new Map(records(limits.antigravityAccounts).map(entry => [text(entry.accountId), entry]))
   const ids = new Set<string>()
-  const rows = [...array(block.accounts), ...readings.values()].flatMap(account => {
-    const id = string(account.id) || string(account.accountId)
+  const rows = [...records(block.accounts), ...readings.values()].flatMap(account => {
+    const id = text(account.id) || text(account.accountId)
     if (!id || ids.has(id)) return []
     ids.add(id)
     const saved = readings.get(id)
-    const selected = saved?.active === true || (!saved && id === string(block.activeAccountId))
+    const selected = saved?.active === true || (!saved && id === text(block.activeAccountId))
     const meter = record(saved?.rateLimits)
-    const latest = Object.keys(meter).length ? meter : string(reading.id) === id ? active : {}
+    const latest = Object.keys(meter).length ? meter : text(reading.id) === id ? active : {}
     return [{
       key: `antigravity:${id}`, provider: 'antigravity' as const, ...identity({ ...saved, ...account }),
       system: false, active: selected, ...usage(latest, false, account.needsSignIn === true),
     }]
   })
   if (rows.length) return rows
-  if (usage(active, false, false).windows.length || string(current.email)) {
+  if (usage(active, false, false).windows.length || text(current.email)) {
     return [{ key: 'antigravity', provider: 'antigravity', ...identity({ ...current, ...reading }), system: false, active: true, ...usage(active, false, false) }]
   }
   return []
@@ -114,10 +110,10 @@ const configuredProviders = {
 
 export function readRoster(value: unknown): UsageRow[] {
   const source = record(value)
-  if (!source.rateLimits || typeof source.rateLimits !== 'object' || Array.isArray(source.rateLimits)) {
+  if (!isRecord(source.rateLimits)) {
     throw Error('Orca did not return usage data.')
   }
-  const limits = record(source.rateLimits)
+  const limits = source.rateLimits
   const rows = [...managedRows(source, limits, 'claude'), ...managedRows(source, limits, 'codex'), ...antigravityRows(source, limits)]
   for (const provider of Object.keys(configuredProviders) as (keyof typeof configuredProviders)[]) {
     const meter = record(limits[provider])
@@ -127,11 +123,11 @@ export function readRoster(value: unknown): UsageRow[] {
   }
   for (const provider of ['opencode', 'devin'] as const) {
     const block = record(source[provider])
-    for (const account of array(block.accounts)) {
-      const id = string(account.id)
+    for (const account of records(block.accounts)) {
+      const id = text(account.id)
       if (!id) continue
       rows.push({ key: `${provider}:${id}`, provider, ...identity(account), system: false,
-        active: id === string(block.activeAccountId), ...usage({}, false, account.needsSignIn === true) })
+        active: id === text(block.activeAccountId), ...usage({}, false, account.needsSignIn === true) })
     }
   }
   return rows

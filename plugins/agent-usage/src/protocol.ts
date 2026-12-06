@@ -26,10 +26,11 @@ export type UsageRow = {
   windows: UsageWindow[]
 }
 
-export type BalanceStatusCode =
-  | 'disabled' | 'waiting' | 'pool-too-small' | 'current-outside-pool'
-  | 'current-unavailable' | 'no-alternative' | 'not-better' | 'cooldown'
-  | 'switching' | 'switched' | 'switch-unconfirmed' | 'error'
+export const balanceStatusCodes = [
+  'disabled', 'waiting', 'pool-too-small', 'current-outside-pool', 'current-unavailable',
+  'no-alternative', 'not-better', 'cooldown', 'switching', 'switched', 'switch-unconfirmed', 'error',
+] as const
+export type BalanceStatusCode = typeof balanceStatusCodes[number]
 export type BalanceSettings = { enabled: boolean; accountIds: string[] }
 export type BalanceAccount = { id: string; label: string; active: boolean; needsSignIn: boolean }
 export type BalanceEvaluation = {

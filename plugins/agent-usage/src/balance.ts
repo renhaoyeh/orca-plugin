@@ -1,9 +1,6 @@
+import { finite, record, records, text, type RecordValue } from './lenient'
 import type { BalanceAccount, BalanceEvaluation, BalanceSettings } from './protocol'
 
-type RecordValue = Record<string, unknown>
-const record = (value: unknown): RecordValue => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as RecordValue : {}
-const array = (value: unknown) => Array.isArray(value) ? value.map(record) : []
-const text = (value: unknown) => typeof value === 'string' ? value.trim().slice(0, 240) : ''
 const WINDOW_KINDS = ['session', 'weekly', 'fableWeekly', 'monthly'] as const
 export const AUTO_SWITCH_INTERVAL_MS = 15 * 60 * 1000
 const MAX_AGE_MS = 30 * 60 * 1000
@@ -33,7 +30,7 @@ function hostAccounts(snapshot: unknown): { accounts: BalanceAccount[]; source: 
   const codex = record(root.codex)
   const activeId = hostSelection(snapshot)
   const source = new Map<string, RecordValue>()
-  const accounts = array(codex.accounts).flatMap(account => {
+  const accounts = records(codex.accounts).flatMap(account => {
     const id = text(account.id)
     // Only managed host accounts are selectable; system/default, WSL and remote targets stay out.
     if (!id || id === 'system' || id.startsWith('system:') || account.managedHomeRuntime !== 'host' || text(account.wslDistro)) return []
@@ -67,21 +64,21 @@ function scoreAccount(snapshot: unknown, accountId: string, now: number): number
     if (meter.provider !== 'codex' || meter.status !== 'ok' || reading.runtime !== 'host' || text(reading.accountId) !== accountId) return
     checkedAt = meter.updatedAt
   } else {
-    const inactive = array(limits.inactiveCodexAccounts).find(entry => text(entry.accountId) === accountId)
+    const inactive = records(limits.inactiveCodexAccounts).find(entry => text(entry.accountId) === accountId)
     if (!inactive || inactive.isFetching === true) return
     meter = record(inactive.rateLimits)
     const reading = record(record(meter.usageMetadata).readingAccount)
     if (meter.provider !== 'codex' || meter.status !== 'ok' || reading.runtime !== 'host' || text(reading.accountId) !== accountId) return
     checkedAt = typeof meter.updatedAt === 'number' ? meter.updatedAt : inactive.updatedAt
   }
-  if (typeof checkedAt !== 'number' || !Number.isFinite(checkedAt) || checkedAt > now || now - checkedAt > MAX_AGE_MS) return
+  if (!finite(checkedAt) || checkedAt > now || now - checkedAt > MAX_AGE_MS) return
 
   let found = false
   let score = 100
   for (const kind of WINDOW_KINDS) {
     const window = record(meter[kind])
     if (!Object.keys(window).length) continue
-    if (typeof window.usedPercent !== 'number' || !Number.isFinite(window.usedPercent) || typeof window.resetsAt !== 'number' || !Number.isFinite(window.resetsAt) || window.resetsAt <= now) return
+    if (!finite(window.usedPercent) || !finite(window.resetsAt) || window.resetsAt <= now) return
     found = true
     score = Math.min(score, 100 - Math.min(100, Math.max(0, window.usedPercent)))
   }

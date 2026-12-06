@@ -96,7 +96,7 @@ async function readFile(root: string, parts: string[]) {
 }
 
 function markdown(text: string, bom = false) {
-  if (typeof text !== 'string' || text.includes('\0')) throw Error('Instruction files must be UTF-8 Markdown.')
+  if (text.includes('\0')) throw Error('Instruction files must be UTF-8 Markdown.')
   const bytes = Buffer.from((bom ? '\ufeff' : '') + text, 'utf8')
   if (bytes.length > maxBytes) throw Error('Instruction file is unavailable or too large.')
   return bytes

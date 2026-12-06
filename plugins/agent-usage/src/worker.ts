@@ -2,14 +2,11 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { readAccountSnapshot, selectCodexAccount } from './orca-cli.ts'
 import { AUTO_SWITCH_INTERVAL_MS, evaluateBalance, hostSelection, listBalanceAccounts, normalizeSettings } from './balance'
 import { readRoster } from './usage'
-import type { BalanceEvaluation, BalanceSettings, BalanceStatusCode, BalanceView, UsageReadResult } from './protocol'
+import { finite, isRecord, record } from './lenient'
+import { balanceStatusCodes, type BalanceEvaluation, type BalanceSettings, type BalanceStatusCode, type BalanceView, type UsageReadResult } from './protocol'
 import { createInstructionStore } from './instructions.ts'
 
 const STORAGE_KEY = 'codex-balance-mode.v1'
-const codes: BalanceStatusCode[] = [
-  'disabled', 'waiting', 'pool-too-small', 'current-outside-pool', 'current-unavailable',
-  'no-alternative', 'not-better', 'cooldown', 'switching', 'switched', 'switch-unconfirmed', 'error',
-]
 type StoredSettings = BalanceSettings & {
   lastAttemptAt: number
   lastSwitchAt: number
@@ -24,32 +21,42 @@ type WorkerDeps = {
 }
 const defaultDeps: WorkerDeps = { readSnapshot: readAccountSnapshot, selectAccount: selectCodexAccount, now: Date.now }
 
-function safeEvaluation(value: unknown, fallback: BalanceEvaluation): BalanceEvaluation {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return fallback
-  const raw = value as Record<string, unknown>
-  const code = codes.includes(raw.code as BalanceStatusCode) ? raw.code as BalanceStatusCode : fallback.code
-  const n = (candidate: unknown) => typeof candidate === 'number' && Number.isFinite(candidate) && candidate >= 0 ? candidate : undefined
-  const id = (candidate: unknown) => typeof candidate === 'string' && candidate.length <= 240 ? candidate : undefined
+const isStatusCode = (value: unknown): value is BalanceStatusCode => balanceStatusCodes.some(code => code === value)
+const nonNegative = (value: unknown) => finite(value) && value >= 0 ? value : undefined
+const savedId = (value: unknown) => typeof value === 'string' && value.length <= 240 ? value : undefined
+
+function parseEvaluation(value: unknown, fallback: BalanceEvaluation): BalanceEvaluation {
+  if (!isRecord(value)) return fallback
+  const raw = value
+  const currentAccountId = savedId(raw.currentAccountId)
+  const targetAccountId = savedId(raw.targetAccountId)
+  const currentScore = nonNegative(raw.currentScore)
+  const targetScore = nonNegative(raw.targetScore)
   return {
-    code, checkedAt: n(raw.checkedAt) ?? fallback.checkedAt,
-    ...(id(raw.currentAccountId) ? { currentAccountId: id(raw.currentAccountId) } : {}),
-    ...(n(raw.currentScore) !== undefined ? { currentScore: n(raw.currentScore) } : {}),
-    ...(id(raw.targetAccountId) ? { targetAccountId: id(raw.targetAccountId) } : {}),
-    ...(n(raw.targetScore) !== undefined ? { targetScore: n(raw.targetScore) } : {}),
-    lastAttemptAt: n(raw.lastAttemptAt) ?? fallback.lastAttemptAt,
-    lastSwitchAt: n(raw.lastSwitchAt) ?? fallback.lastSwitchAt,
+    code: isStatusCode(raw.code) ? raw.code : fallback.code, checkedAt: nonNegative(raw.checkedAt) ?? fallback.checkedAt,
+    ...(currentAccountId ? { currentAccountId } : {}),
+    ...(currentScore !== undefined ? { currentScore } : {}),
+    ...(targetAccountId ? { targetAccountId } : {}),
+    ...(targetScore !== undefined ? { targetScore } : {}),
+    lastAttemptAt: nonNegative(raw.lastAttemptAt) ?? fallback.lastAttemptAt,
+    lastSwitchAt: nonNegative(raw.lastSwitchAt) ?? fallback.lastSwitchAt,
   }
+}
+
+function parseBalanceWrite(input: unknown): BalanceSettings {
+  const raw = record(input)
+  if (typeof raw.enabled !== 'boolean' || !Array.isArray(raw.accountIds)) throw Error('Invalid automatic switching settings.')
+  return { enabled: raw.enabled, accountIds: raw.accountIds.filter(id => typeof id === 'string') }
 }
 
 function stored(value: unknown, now: number): StoredSettings {
   const normalized = normalizeSettings(value)
-  const raw = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+  const raw = record(value)
   const fallback: BalanceEvaluation = {
     code: normalized.enabled ? 'waiting' : 'disabled', checkedAt: now,
     lastAttemptAt: normalized.lastAttemptAt, lastSwitchAt: normalized.lastSwitchAt,
   }
-  const evaluation = safeEvaluation(raw.evaluation, fallback)
-  const savedId = (value: unknown) => typeof value === 'string' && value.length <= 240 ? value : undefined
+  const evaluation = parseEvaluation(raw.evaluation, fallback)
   const previousSwitch = normalized.lastSwitchAt > 0 && evaluation.code === 'switched'
   const lastSwitchFromId = savedId(raw.lastSwitchFromId) ?? (previousSwitch ? evaluation.currentAccountId : undefined)
   const lastSwitchToId = savedId(raw.lastSwitchToId) ?? (previousSwitch ? evaluation.targetAccountId : undefined)
@@ -236,15 +243,15 @@ export function createWorker(deps: WorkerDeps = defaultDeps, instructions = crea
     orca.panels.handle('instructions.save-common', ({ content, revision }) => instructions.save(content, revision))
     orca.panels.handle('instructions.preview', ({ targetId }) => instructions.preview(targetId))
     orca.panels.handle('instructions.apply', ({ targetId, revision }) => instructions.apply(targetId, revision))
-    orca.panels.handle('usage.balance.write', (input: BalanceSettings) => {
-      if (typeof input?.enabled !== 'boolean' || !Array.isArray(input.accountIds)) throw Error('Invalid automatic switching settings.')
+    orca.panels.handle('usage.balance.write', (raw: unknown) => {
+      const input = parseBalanceWrite(raw)
       // Cancel any pending decision as soon as a new intent arrives, even before storage writes settle.
       const revision = ++settingsRevision
       return exclusive(async () => {
         const previous = await readStored()
         const value = latestSnapshot ?? (input.enabled ? await snapshot() : undefined)
         const candidates = new Set(value === undefined ? previous.accountIds : listBalanceAccounts(value).map(account => account.id))
-        const accountIds = [...new Set(input.accountIds.filter(id => typeof id === 'string' && candidates.has(id)))].slice(0, 100)
+        const accountIds = [...new Set(input.accountIds.filter(id => candidates.has(id)))].slice(0, 100)
         const enabled = input.enabled && accountIds.length >= 2
         const next: StoredSettings = {
           ...previous, enabled, accountIds,
