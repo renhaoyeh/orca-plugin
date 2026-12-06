@@ -1,6 +1,8 @@
 // Tasks source projection: field selection, pagination, filtering and display data.
 import * as asanaApi from './transport.ts';
-import type { CustomField, Fetch, ListPage, Task } from './transport.ts';
+import { isNotFound } from './transport.ts';
+import type { Fetch } from './transport.ts';
+import type { CustomField, ListPage, Task } from './schema.ts';
 
 type Cursor = string | null | undefined;
 export type ProjectBrowse = { query: string; workspace_gid?: string; cursor?: string };
@@ -10,8 +12,9 @@ type Activity = Comment & { subtype: string; fallback: string };
 export type TaskRow = ReturnType<typeof normalize> & { completed?: boolean; parent?: { gid: string; name: string } | null };
 
 const taskFields = 'name,due_on,assignee.name,assignee.gid,num_subtasks,permalink_url,memberships.project.gid,memberships.section.name,custom_fields.gid,custom_fields.name,custom_fields.resource_subtype,custom_fields.display_value,custom_fields.number_value,custom_fields.text_value,custom_fields.enum_value,custom_fields.multi_enum_values,custom_fields.date_value,custom_fields.people_value.name';
-const customField = (field: CustomField) => ({ gid: String(field.gid), name: field.name || 'Custom field', type: field.resource_subtype || field.type || 'text',
+const customField = (field: CustomField) => ({ gid: field.gid, name: field.name || 'Custom field', type: field.resource_subtype || field.type || 'text',
   value: field.number_value ?? field.text_value ?? field.enum_value ?? field.multi_enum_values ?? field.date_value ?? field.people_value ?? null,
+  color: field.number_value ?? field.text_value ?? false ? '' : field.enum_value?.color || '',
   displayValue: field.display_value ?? field.enum_value?.name ?? field.multi_enum_values?.map(value => value.name).join(', ') ?? field.text_value ?? (field.number_value == null ? '' : String(field.number_value)),
 });
 
@@ -89,9 +92,9 @@ export async function taskBrowsePage(token: string, { project_gid: project, work
   return {
     tasks: items.map(row => {
       const item = normalize(row, project);
-      const projects = (row.memberships || []).filter(item => item.project?.gid).map(({ project, section }) =>
-        ({ id: project.gid, name: project.name || '', section: section?.name || null }));
-      const createdAt = typeof row.created_at === 'string' && Number.isFinite(Date.parse(row.created_at)) ? new Date(row.created_at).toISOString() : null;
+      const projects = (row.memberships || []).flatMap(({ project, section }) =>
+        project ? [{ id: project.gid, name: project.name || '', section: section?.name || null }] : []);
+      const createdAt = row.created_at !== undefined && Number.isFinite(Date.parse(row.created_at)) ? new Date(row.created_at).toISOString() : null;
       return { id: item.gid, title: item.name.slice(0, 500), url: item.url, completed: row.completed === true,
         created_at: createdAt, assignee: item.assignee, due: item.due, section: item.section, subtasks: item.subtasks, projects };
     }),
@@ -103,7 +106,7 @@ export async function taskBrowsePage(token: string, { project_gid: project, work
 export async function searchProjects(token: string, query: string, request: Fetch = fetch) {
   const me = (await asanaApi.getUser(token, 'me', { opt_fields: 'workspaces.name' }, request)).data || { workspaces: [] };
   const lists = await Promise.all((me.workspaces || []).map(workspace => asanaApi.searchWorkspaceProjects(token, workspace.gid, query, { count: 20, opt_fields: 'name' }, request)
-    .then(page => (page.data || []).map(project => ({ gid: project.gid, name: project.name, workspace: workspace.name, workspaceGid: workspace.gid })))));
+    .then(page => (page.data || []).map(project => ({ gid: project.gid, name: project.name ?? '', workspace: workspace.name, workspaceGid: workspace.gid })))));
   return lists.flat();
 }
 
@@ -132,11 +135,12 @@ export async function openSubtasks(token: string, parent: string, request: Fetch
 export async function taskDetails(token: string, gid: string, project: string | null, request: Fetch = fetch) {
   try {
     const task = (await asanaApi.getTask(token, gid, { opt_fields: `notes,html_notes,completed,projects.gid,parent.name,parent.permalink_url,${taskFields}` }, request)).data;
+    if (!task) throw Error('Asana did not return the task.');
     return { ...normalize({ ...task, gid }, project), notes: task.notes || '', htmlNotes: task.html_notes || '', completed: Boolean(task.completed),
       projects: (task.projects || []).map(item => item.gid),
       parent: task.parent ? { gid: task.parent.gid, name: task.parent.name || 'Untitled task', url: task.parent.permalink_url || '' } : null };
   } catch (error) {
-    if ((error as { status?: number }).status === 404) return null;
+    if (isNotFound(error)) return null;
     throw error;
   }
 }
@@ -149,13 +153,13 @@ export async function taskActivity(token: string, gid: string, request: Fetch = 
   const stories = await asanaList(offset => asanaApi.listStories(token, gid, { limit: 100, opt_fields: `resource_subtype,text,created_at,created_by.name,created_by.gid${authorFields}`, offset }, request));
   const comments: Comment[] = [], activities: Activity[] = [];
   for (const story of stories) {
-    const subtype = typeof story.resource_subtype === 'string' ? story.resource_subtype.trim() : '';
-    if (!story.gid || !subtype) continue;
-    const text = typeof story.text === 'string' ? story.text.trim() : '';
+    const subtype = story.resource_subtype?.trim() ?? '';
+    if (!subtype) continue;
+    const text = story.text?.trim() ?? '';
     const author = story.created_by?.name || 'Someone';
     const authorGid = story.created_by?.gid || null;
-    const authorPhotoUrl = typeof story.created_by?.photo?.image_36x36 === 'string' ? story.created_by.photo.image_36x36 : '';
-    const authorNamed = typeof story.created_by?.name === 'string' && !!story.created_by.name.trim();
+    const authorPhotoUrl = story.created_by?.photo?.image_36x36 ?? '';
+    const authorNamed = !!story.created_by?.name?.trim();
     const authorIdentified = !!story.created_by && (!!authorGid || !!story.created_by.name || !!authorPhotoUrl);
     const at = story.created_at || null;
     if (subtype === 'comment_added') {

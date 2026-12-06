@@ -5,7 +5,7 @@ const json = (body: unknown) => new Response(JSON.stringify(body))
 const task = (gid: string, project = '12') => ({ gid, name: 'Task ' + gid, memberships: [{ project: { gid: project }, section: { name: 'Doing' } }], due_on: '2027-01-01', assignee: { name: 'Demo' }, num_subtasks: 2, custom_fields: [{ gid: 'priority', name: 'Priority', resource_subtype: 'enum', display_value: 'High', enum_value: { name: 'High', color: 'red' } }] })
 test('project search uses original Asana workspace typeahead, not a filter of an initial project page', async () => {
   const seen = []
-  const api = asanaClient('asana', { token: 'test-only-token' }, async value => {
+  const api = asanaClient({ token: 'test-only-token' }, async value => {
     const url = new URL(value); seen.push(url)
     if (url.pathname.endsWith('/users/me')) return json({ data: { gid: '7', workspaces: [{ gid: '1', name: 'Work' }] } })
     assert.equal(url.pathname, '/api/1.0/workspaces/1/typeahead')
@@ -19,7 +19,7 @@ test('project search uses original Asana workspace typeahead, not a filter of an
 })
 test('Mine fetches all assigned open tasks in the workspace, then filters project membership', async () => {
   let pages = 0
-  const api = asanaClient('asana', { token: 'test-only-token' }, async value => {
+  const api = asanaClient({ token: 'test-only-token' }, async value => {
     const url = new URL(value)
     if (url.pathname.endsWith('/projects/12')) return json({ data: { gid: '12', workspace: { gid: '1' } } })
     assert.equal(url.pathname, '/api/1.0/tasks')
@@ -35,7 +35,7 @@ test('Mine fetches all assigned open tasks in the workspace, then filters projec
   assert.equal(result.items[0].customFields[0].color, 'red')
 })
 test('All loads one original open-task page and preserves Asana offset semantics', async () => {
-  const api = asanaClient('asana', { token: 'test-only-token' }, async value => {
+  const api = asanaClient({ token: 'test-only-token' }, async value => {
     const url = new URL(value)
     assert.equal(url.pathname, '/api/1.0/projects/12/tasks')
     assert.equal(url.searchParams.get('completed_since'), 'now'); assert.equal(url.searchParams.get('offset'), 'opaque next')
@@ -46,7 +46,7 @@ test('All loads one original open-task page and preserves Asana offset semantics
 })
 test('subtasks use original all-page traversal and exclude completed children', async () => {
   let pages = 0
-  const api = asanaClient('asana', { token: 'test-only-token' }, async value => {
+  const api = asanaClient({ token: 'test-only-token' }, async value => {
     const url = new URL(value); assert.equal(url.pathname, '/api/1.0/tasks/42/subtasks')
     pages++
     return json({ data: pages === 1 ? [{ ...task('43'), completed: false }, { ...task('44'), completed: true }] : [{ ...task('45'), completed: false }], next_page: pages === 1 ? { offset: 'next' } : null })
@@ -57,7 +57,7 @@ test('subtasks use original all-page traversal and exclude completed children', 
 
 test('one paginated task story traversal separates comments and system activity', async () => {
   let completed = false, attachmentCalls = 0, storyCalls = 0
-  const api = asanaClient('asana', { token: 'test-only-token' }, async value => {
+  const api = asanaClient({ token: 'test-only-token' }, async value => {
     const url = new URL(value)
     if (url.pathname.endsWith('/stories')) {
       storyCalls++
@@ -114,7 +114,7 @@ test('one paginated task story traversal separates comments and system activity'
 
 test('activity stories with missing text remain activities and a story failure reports both collections', async () => {
   let storyFailure = false
-  const api = asanaClient('asana', { token: 'test-only-token' }, async value => {
+  const api = asanaClient({ token: 'test-only-token' }, async value => {
     const url = new URL(value)
     if (url.pathname.endsWith('/stories')) return storyFailure
       ? new Response('{}', { status: 503 })
@@ -140,7 +140,7 @@ test('activity stories with missing text remain activities and a story failure r
 })
 
 test('system activity truncation is separate from shortened notes and comments', async () => {
-  const api = asanaClient('asana', { token: 'test-only-token' }, async value => {
+  const api = asanaClient({ token: 'test-only-token' }, async value => {
     const url = new URL(value)
     if (url.pathname.endsWith('/stories')) return json({ data: [
       { gid: 'comment', resource_subtype: 'comment_added', text: 'Short comment' },
@@ -159,7 +159,7 @@ test('system activity truncation is separate from shortened notes and comments',
 test('sidebar details fetch bounded Asana profile photos while MCP details stay image-free', async () => {
   const photoRequests: { url: string; options: RequestInit }[] = []
   let includePhotos = false
-  const api = asanaClient('asana', { token: 'private-token' }, async (value, options = {}) => {
+  const api = asanaClient({ token: 'private-token' }, async (value, options = {}) => {
     const url = new URL(value)
     if (url.pathname.endsWith('/stories')) {
       assert.equal(url.searchParams.has('opt_fields') && url.searchParams.get('opt_fields')!.includes('created_by.photo.image_36x36'), includePhotos)
@@ -203,7 +203,7 @@ test('sidebar details fetch bounded Asana profile photos while MCP details stay 
 
 test('a rejected Asana photo story field retries the same feed without photos', async () => {
   let storyRequests = 0
-  const api = asanaClient('asana', { token: 'private-token' }, async value => {
+  const api = asanaClient({ token: 'private-token' }, async value => {
     const url = new URL(value)
     if (url.pathname.endsWith('/stories')) {
       storyRequests++
@@ -222,7 +222,7 @@ test('a rejected Asana photo story field retries the same feed without photos', 
 
 test('sidebar photos cover all displayed authors with bounded parallel work', async () => {
   let active = 0, maximum = 0, photoCalls = 0
-  const api = asanaClient('asana', { token: 'private-token' }, async value => {
+  const api = asanaClient({ token: 'private-token' }, async value => {
     const url = new URL(value)
     if (url.pathname.endsWith('/stories')) return json({ data: [
       ...Array.from({ length: 35 }, (_, index) => ({ gid: `comment-${index}`, resource_subtype: 'comment_added', text: 'Comment', created_by: { gid: `commenter-${index}`, name: `Commenter ${index}`, photo: { image_36x36: `https://cdn.asanausercontent.com/${index}.png?sig=abc` } } })),

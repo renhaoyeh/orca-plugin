@@ -4,14 +4,15 @@ import type { ProjectBrowse, TaskBrowse, TaskRow } from './source.ts'
 type DetailOptions = { includeCompleted?: boolean; includeImages?: boolean; includeAuthorPhotos?: boolean; includeAllComments?: boolean }
 import * as source from './source.ts'
 import * as api from './transport.ts'
+import { record } from './json.ts'
 import { Buffer } from 'node:buffer'
 const project = (item: { gid: string; name: string; workspaceGid?: string; workspace?: string }) => ({ id: String(item.gid), name: item.name, workspaceId: item.workspaceGid || item.workspace || '' })
 const task = (item: TaskRow) => ({
   id: item.gid, title: item.name, url: /^https:\/\/app\.asana\.com\//.test(item.url || '') ? item.url : '',
   status: item.completed ? 'Completed' : 'Open', assignee: item.assignee || '', assigneeId: item.assigneeGid || '',
   section: item.section || '', due: item.due || '', subtasks: item.subtasks || 0,
-  customFields: (item.customFields || []).map(field => ({ id: field.gid, name: field.name, type: field.type, displayValue: field.displayValue, color: (field.value as { color?: string } | null)?.color || '' })),
-  parent: item.parent && typeof item.parent === 'object' ? { id: item.parent.gid, title: item.parent.name } : null,
+  customFields: (item.customFields || []).map(field => ({ id: field.gid, name: field.name, type: field.type, displayValue: field.displayValue, color: field.color })),
+  parent: item.parent ? { id: item.parent.gid, title: item.parent.name } : null,
 })
 const id = (value: ResourceId) => { if (!/^\d+$/.test(String(value))) throw Error('Invalid Asana ID.'); return String(value) }
 const photoHostAllowed = (host: string) => host === 'asanausercontent.com' || host.endsWith('.asanausercontent.com')
@@ -49,24 +50,24 @@ async function taskImages(token: string, gid: ResourceId, request: Fetch) {
     const page = await api.listAttachments(token, gid, {
       offset, limit: 50, opt_fields: 'name,resource_subtype,download_url',
     }, request)
-    for (const file of page.data) {
-      if (file.resource_subtype !== 'asana' || !/\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(file.name)) continue
-      if (typeof file.download_url !== 'string' || !/^https:\/\//i.test(file.download_url)) continue
-      images.push({ id: String(file.gid), name: file.name, url: file.download_url })
+    for (const file of page.data ?? []) {
+      if (file.resource_subtype !== 'asana' || !file.name || !/\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(file.name)) continue
+      if (!file.download_url || !/^https:\/\//i.test(file.download_url)) continue
+      images.push({ id: file.gid, name: file.name, url: file.download_url })
       if (images.length === 24) return images
     }
     offset = page.next_page?.offset
   } while (offset)
   return images
 }
-export function asanaClient(_kind: string, config: { token: string; url?: string }, request: Fetch = fetch) {
+export function asanaClient(config: { token: string }, request: Fetch = fetch) {
   const token = config.token
   return {
     async image(gid: string) {
       const file = (await api.getAttachment(token, id(gid), { opt_fields: 'resource_subtype,download_url,size' }, request)).data
       const maxBytes = 8 * 1024 * 1024
-      if (file?.resource_subtype !== 'asana' || file.size > maxBytes ||
-          typeof file.download_url !== 'string' || !file.download_url.startsWith('https://')) throw Error('Image unavailable.')
+      if (file?.resource_subtype !== 'asana' || (file.size ?? 0) > maxBytes ||
+          !file.download_url?.startsWith('https://')) throw Error('Image unavailable.')
       const response = await request(file.download_url, { signal: AbortSignal.timeout(15000) })
       const mime = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() || ''
       if (!response.ok || !response.body || !/^image\/(png|jpeg|gif|webp|avif|bmp)$/.test(mime) ||
@@ -96,8 +97,8 @@ export function asanaClient(_kind: string, config: { token: string; url?: string
     async validate() { const me = (await api.getUser(token, 'me', {}, request)).data; if (!me?.gid) throw Error('Asana did not return a user.') },
     async projectInfo(gid: string) {
       const item = (await api.getProject(token, id(gid), { opt_fields: 'name,workspace.gid' }, request)).data
-      if (!item || String(item.gid) !== String(gid)) throw Error('Asana project was not found.')
-      return { id: String(item.gid), name: item.name || String(item.gid), workspaceId: String(item.workspace?.gid || '') }
+      if (!item || item.gid !== gid) throw Error('Asana project was not found.')
+      return { id: item.gid, name: item.name || item.gid, workspaceId: item.workspace?.gid || '' }
     },
     async projects(_cursor = null, query = '') { return { items: (await source.searchProjects(token, query, request)).map(item => ({ ...project(item), workspaceName: item.workspace })), next: null } },
     browseProjects(options: ProjectBrowse) { return source.projectBrowsePage(token, options, request) },
@@ -123,7 +124,7 @@ export function asanaClient(_kind: string, config: { token: string; url?: string
       const imagesRequest = options.includeImages === false ? Promise.resolve([]) : taskImages(token, gid, request).catch(() => [])
       try { ({ comments, activities } = await source.taskActivity(token, gid, request, options.includeAuthorPhotos === true)) }
       catch (error) {
-        if (options.includeAuthorPhotos === true && /Asana API request failed \(400\)/.test((error as Error | null)?.message || '')) {
+        if (options.includeAuthorPhotos === true && error instanceof Error && /Asana API request failed \(400\)/.test(error.message)) {
           try { ({ comments, activities } = await source.taskActivity(token, gid, request, false)) }
           catch { commentsError = 'Comments could not be loaded. Refresh to retry.'; activitiesError = 'Activities could not be loaded. Refresh to retry.' }
         } else {

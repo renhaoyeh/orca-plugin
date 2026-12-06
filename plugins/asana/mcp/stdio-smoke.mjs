@@ -24,7 +24,7 @@ test('stdio MCP supports four read-only tools and bounded task history', { timeo
   }
   let selected = task
   const largeGid = '9007199254740993'
-  const fixtureClient = asanaClient('asana', { token: 'fixture-only' }, async (value, init) => {
+  const fixtureClient = asanaClient({ token: 'fixture-only' }, async (value, init) => {
     const url = new URL(value)
     const query = url.searchParams
     assert.equal(init.method, 'GET')

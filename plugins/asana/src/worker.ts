@@ -4,13 +4,17 @@ import { requestCache } from './request-cache'
 import { asanaClient } from './client.ts'
 import { connection } from './transport.ts'
 import { installedAgents, launchAgent, runOrcaCli } from './agent-launch.ts'
+import { record } from './json.ts'
+import { parseBindings } from './schema.ts'
 function scopePath(value: string) {
   return value.replace(/\\/g, '/').replace(/\/+$/, '') || '/'
 }
 function cwdPath(value: string) {
   const path = scopePath(value)
-  const platform = (globalThis as typeof globalThis & { process?: { platform?: string } }).process?.platform
-  return platform === 'win32' ? path.toLowerCase() : path
+  return globalThis.process?.platform === 'win32' ? path.toLowerCase() : path
+}
+function scopeOf(row: { hostId?: string | null; path: string }, project: { hostId?: string | null; path: string } | undefined) {
+  return JSON.stringify([project?.hostId || row.hostId || 'local', scopePath(project?.path || row.path)])
 }
 async function workspaceSnapshot(orca: OrcaWorkerApi, workspaceId?: string) {
   const { workspaces, truncated } = await orca.host.call('workspace.list', {})
@@ -21,7 +25,7 @@ async function workspaceSnapshot(orca: OrcaWorkerApi, workspaceId?: string) {
   if (list.truncated) throw Error('Project list is incomplete. Cannot safely bind an Asana project.')
   const project = list.projects.find(project => project.id === row.projectId)
   if (row.projectId && !project) throw Error('Workspace project is unavailable. Reopen Asana.')
-  return { workspace: row, scope: JSON.stringify([project?.hostId || row.hostId || 'local', scopePath(project?.path || row.path)]) }
+  return { workspace: row, scope: scopeOf(row, project) }
 }
 async function workspaceScope(orca: OrcaWorkerApi) {
   const context = await orca.host.call('workspace.readContext', {})
@@ -54,11 +58,21 @@ async function mcpSelectionKey(workspaceId: string, scope: string, project: stri
 }
 function selectionQueueKey(workspaceId: string, scope: string, project: string) { return `${workspaceId}\0${scope}\0${project}` }
 function validId(value: unknown): value is string { return typeof value === 'string' && /^[1-9]\d{0,15}$/.test(value) }
+function parseSelection(input: unknown) {
+  const { workspaceId, scope, project, id } = record(input)
+  if (typeof workspaceId !== 'string' || typeof scope !== 'string' || !validId(project) || (id !== null && !validId(id))) throw Error('Invalid Asana task selection.')
+  return { workspaceId, scope, project, id }
+}
+function parseLaunch(input: unknown) {
+  const { workspaceId, agent, prompt } = record(input)
+  if (typeof workspaceId !== 'string' || typeof agent !== 'string' || typeof prompt !== 'string' || !prompt.trim()) throw Error('Choose an Agent and review its task prompt.')
+  return { workspaceId, agent, prompt }
+}
 
 export function createWorker(
-  makeClient: (kind: 'asana', config: ReturnType<typeof connection>) => AsanaClient = asanaClient,
+  makeClient: (config: ReturnType<typeof connection>) => AsanaClient = asanaClient,
   readScope = workspaceScope,
-  runCli: (args: string[]) => Promise<any> = runOrcaCli,
+  runCli: (args: string[]) => Promise<unknown> = runOrcaCli,
   startBridge?: (read: McpRead) => Promise<() => Promise<void>>,
 ) {
   return async function activate(orca: OrcaWorkerApi) {
@@ -73,6 +87,9 @@ export function createWorker(
       if (!workspace) throw Error('Workspace changed. Reopen Asana before launching an Agent.')
       return workspace.id
     }
+    async function readBindings() {
+      return parseBindings((await orca.host.call('storage.get', { key: 'bindings.v1' })).value)
+    }
     let saving = false
     const maxAge = 2 * 60_000
     const projects = requestCache<Page<Project>>(maxAge, 32)
@@ -86,12 +103,12 @@ export function createWorker(
     async function saved() {
       const { value } = await orca.host.call('secrets.get', { key: 'connection.v1' })
       if (!value) return null
-      try { return connection('asana', JSON.parse(value)) } catch { throw Error('Saved connection is invalid. Replace the token in Settings.') }
+      try { return connection(JSON.parse(value)) } catch { throw Error('Saved connection is invalid. Replace the token in Settings.') }
     }
     async function api() {
       const config = await saved()
       if (!config) throw Error('Connect an API token first.')
-      return makeClient('asana', config)
+      return makeClient(config)
     }
     async function state(): Promise<ConnectionState> {
       const context = await orca.host.call('workspace.readContext', {})
@@ -101,8 +118,7 @@ export function createWorker(
           ? context?.workspaceId ? workspaceSnapshot(orca, context.workspaceId).then(snapshot => snapshot.scope) : Promise.resolve('source:asana')
           : readScope(orca),
       ])
-      const { value } = await orca.host.call('storage.get', { key: 'bindings.v1' })
-      const bindings = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, Project> : {}
+      const bindings = await readBindings()
       const tab = (await orca.host.call('storage.get', { key: 'tab' })).value === 'all' ? 'all' : 'mine'
       const showSubtasks = (await orca.host.call('storage.get', { key: 'showSubtasks.v1' })).value !== false
       return { configured: !!config, url: config?.url ?? '', workspaceId: context?.workspaceId || null, scope, binding: bindings[scope] || null, tab, showSubtasks }
@@ -114,7 +130,7 @@ export function createWorker(
       saving = true
       try {
         const previous = await saved()
-        const config = connection('asana', { token: input.token || previous?.token })
+        const config = connection({ token: input.token || previous?.token })
         // Original AsanaSource saves a nonempty token; API reads report authentication errors.
         await orca.host.call('secrets.set', { key: 'connection.v1', value: JSON.stringify(config) })
         clearRequests()
@@ -134,8 +150,7 @@ export function createWorker(
         if (await readScope(orca) !== input.scope) throw Error('Workspace changed. Choose the project again.')
         const project = await (await api()).projectInfo(input.id)
         if (await readScope(orca) !== input.scope) throw Error('Workspace changed. Choose the project again.')
-        const { value } = await orca.host.call('storage.get', { key: 'bindings.v1' })
-        const bindings = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, Project> : {}
+        const bindings = await readBindings()
         await orca.host.call('storage.set', { key: 'bindings.v1', value: { ...bindings, [input.scope]: project } })
         return project
       } finally { saving = false }
@@ -146,8 +161,9 @@ export function createWorker(
       return { ok: true as const }
     })
     orca.panels.handle('subtasks.preference.save', async input => {
-      if (typeof input?.enabled !== 'boolean') throw Error('Invalid Show subtasks preference.')
-      await orca.host.call('storage.set', { key: 'showSubtasks.v1', value: input.enabled })
+      const { enabled } = record(input)
+      if (typeof enabled !== 'boolean') throw Error('Invalid Show subtasks preference.')
+      await orca.host.call('storage.set', { key: 'showSubtasks.v1', value: enabled })
       return { ok: true as const }
     })
     orca.panels.handle('projects.list', input => {
@@ -157,8 +173,8 @@ export function createWorker(
     orca.panels.handle('issues.subtasks', input => subtasks.load(input.id, async () => (await api()).subtasks(input.id)))
     orca.panels.handle('issues.detail', input => details.load(JSON.stringify([input.project, input.id]),
       async () => (await api()).detail(input.id, input.project, { includeAuthorPhotos: true }), detail => !detail.commentsError && !detail.images?.length))
-    orca.panels.handle('tasks.selection.save', async input => {
-      if (typeof input?.workspaceId !== 'string' || typeof input.scope !== 'string' || !validId(input.project) || (input.id !== null && !validId(input.id))) throw Error('Invalid Asana task selection.')
+    orca.panels.handle('tasks.selection.save', async raw => {
+      const input = parseSelection(raw)
       const queueKey = selectionQueueKey(input.workspaceId, input.scope, input.project)
       const previous = selectionWrites.get(queueKey) ?? Promise.resolve()
       const write = previous.catch(() => {}).then(async () => {
@@ -166,9 +182,7 @@ export function createWorker(
         if (context?.workspaceId !== input.workspaceId) throw Error('Workspace changed. Ignore this stale task selection.')
         const active = await workspaceSnapshot(orca, input.workspaceId)
         if (active.scope !== input.scope) throw Error('Workspace changed. Ignore this stale task selection.')
-        const { value: bindingsValue } = await orca.host.call('storage.get', { key: 'bindings.v1' })
-        const bindings = bindingsValue && typeof bindingsValue === 'object' && !Array.isArray(bindingsValue) ? bindingsValue as Record<string, Project> : {}
-        if (bindings[input.scope]?.id !== input.project) throw Error('Project binding changed. Ignore this stale task selection.')
+        if ((await readBindings())[input.scope]?.id !== input.project) throw Error('Project binding changed. Ignore this stale task selection.')
         const key = await mcpSelectionKey(input.workspaceId, input.scope, input.project)
         await orca.host.call('storage.set', { key, value: input.id })
       })
@@ -186,9 +200,9 @@ export function createWorker(
       const workspaceId = await agentWorkspace()
       return { workspaceId, agents: await installedAgents(runCli, workspaceId) }
     })
-    orca.panels.handle('agent.launch', async input => {
+    orca.panels.handle('agent.launch', async raw => {
       if (!orca.grantedCapabilities.includes('agent:launch')) throw Error('Allow Agent launch in this plugin\'s access review first.')
-      if (typeof input?.workspaceId !== 'string' || typeof input.agent !== 'string' || typeof input.prompt !== 'string' || !input.prompt.trim()) throw Error('Choose an Agent and review its task prompt.')
+      const input = parseLaunch(raw)
       return launchAgent(runCli, await agentWorkspace(input.workspaceId), input.agent, input.prompt)
     })
     if (startBridge) {
@@ -204,7 +218,7 @@ export function createWorker(
         if (request.method !== 'current') {
           const config = await saved()
           if (!config) throw Error('Connect an Asana API token first.')
-          const client = makeClient('asana', config)
+          const client = makeClient(config)
           let result
           switch (request.method) {
             case 'projects': result = await client.browseProjects(request.input); break
@@ -219,9 +233,8 @@ export function createWorker(
         if (list.truncated) throw Error('Project list is incomplete. Cannot safely read the selected Asana task.')
         const project = list.projects.find(item => item.id === workspace.projectId)
         if (workspace.projectId && !project) throw Error('Workspace project is unavailable. Reopen Asana.')
-        const scope = JSON.stringify([project?.hostId || workspace.hostId || 'local', scopePath(project?.path || workspace.path)])
-        const { value: binding } = await orca.host.call('storage.get', { key: 'bindings.v1' })
-        const bound = binding && typeof binding === 'object' ? (binding as Record<string, Project>)[scope] : null
+        const scope = scopeOf(workspace, project)
+        const bound = (await readBindings())[scope]
         if (!bound) return null
         const queueKey = selectionQueueKey(workspace.id, scope, bound.id)
         await selectionWrites.get(queueKey)?.catch(() => {})
@@ -231,12 +244,11 @@ export function createWorker(
         if (!validId(selected) || !validId(bound.id)) throw Error('The saved Asana task or project ID is invalid.')
         const config = await saved()
         if (!config) throw Error('Connect an Asana API token first.')
-        const detail = await makeClient('asana', config).detail(selected, bound.id, mcpDetailOptions)
+        const detail = await makeClient(config).detail(selected, bound.id, mcpDetailOptions)
         await selectionWrites.get(queueKey)?.catch(() => {})
-        const [latest, latestBindings, currentConfig] = await Promise.all([
-          orca.host.call('storage.get', { key }), orca.host.call('storage.get', { key: 'bindings.v1' }), saved(),
+        const [latest, currentBindings, currentConfig] = await Promise.all([
+          orca.host.call('storage.get', { key }), readBindings(), saved(),
         ])
-        const currentBindings = latestBindings.value && typeof latestBindings.value === 'object' && !Array.isArray(latestBindings.value) ? latestBindings.value as Record<string, Project> : {}
         if (latest.value !== selected || currentBindings[scope]?.id !== bound.id || !currentConfig || currentConfig.token !== config.token) throw Error('Asana selection, project binding, or connection changed while reading. Retry the request.')
         return detail
       })
@@ -247,7 +259,7 @@ let closeBridge: (() => Promise<void>) | undefined
 export default async function activate(orca: OrcaWorkerApi) {
   closeBridge = await createWorker(undefined, undefined, undefined, async read => {
     try { const { startMcpBridge } = await import('../mcp/bridge.mjs'); return await startMcpBridge(read) }
-    catch (cause) { const reason = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : 'bridge startup failed'; orca.log(`Asana MCP could not start (${reason}). Check MCP dependencies and reload the plugin.`); return async () => {} }
+    catch (cause) { const reason = 'code' in record(cause) ? String(record(cause).code) : 'bridge startup failed'; orca.log(`Asana MCP could not start (${reason}). Check MCP dependencies and reload the plugin.`); return async () => {} }
   })(orca)
 }
 export async function deactivate() { await closeBridge?.() }

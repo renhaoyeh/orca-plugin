@@ -222,7 +222,7 @@ test('get_current_task reads a current task and subtasks through asanaClient fix
     if (url.pathname === '/api/1.0/attachments') throw Error('MCP must not request images')
     throw Error(`Unexpected fixture request ${url.pathname}`)
   }
-  const clientFactory = (_kind: 'asana', config: any) => asanaClient('asana', config, async (url, init) => {
+  const clientFactory = (config: any) => asanaClient(config, async (url, init) => {
     const authorization = new Headers(init?.headers).get('authorization')
     assert.equal(authorization, 'Bearer test-only-token')
     return request(url)
