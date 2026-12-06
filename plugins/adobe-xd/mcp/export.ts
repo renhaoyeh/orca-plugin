@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, open, readFile, readdir, writeFile, realpath, rm } from 'node:fs/promises';
+import { lstat, lutimes, mkdir, mkdtemp, open, readFile, readdir, writeFile, realpath, rm } from 'node:fs/promises';
 import { join, relative, isAbsolute, parse, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -23,6 +23,7 @@ export function requireAbsoluteHome(home: string): string {
 }
 
 export const exportRoot = (home: string): string => join(requireAbsoluteHome(home), 'exports');
+export const lastReuseMarker = '.last-reused';
 const warningSchema = exportWarningSchema;
 const screenSchema = z.object({
   id: z.string(), name: z.string(), size: z.object({ width: z.number().positive(), height: z.number().positive() }),
@@ -298,7 +299,22 @@ export async function exportFromSource(home: string, { source, artboard, refresh
   const share = isAbsolute(source) ? undefined : parseShareUrl(source);
   if (share && !refresh) {
     const saved = await findSavedExport(home, share, artboard);
-    if (saved) return saved;
+    if (saved) {
+      const marker = join(saved.directory, lastReuseMarker);
+      try {
+        await writeFile(marker, '', { flag: 'wx' });
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+          const file = await lstat(marker).catch(() => undefined);
+          if (file?.isFile()) {
+            const now = new Date();
+            await lutimes(marker, now, now).catch(() => {});
+          }
+        }
+        // A readable preview can still be reused when its folder is read-only.
+      }
+      return saved;
+    }
   }
   return exportSource(home, await loadDesign(source), artboard);
 }

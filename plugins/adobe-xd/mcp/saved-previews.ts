@@ -2,7 +2,7 @@ import { lstat, mkdtemp, open, readdir, rename, rm, rmdir } from 'node:fs/promis
 import { createReadStream } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { checkedExport, checkedExportFile, checkedExportRoot } from './export.ts';
+import { checkedExport, checkedExportFile, checkedExportRoot, lastReuseMarker } from './export.ts';
 
 const savedId = z.string().regex(/^xd-[a-zA-Z0-9]{6}$/);
 export const savedPreviewInput = z.object({ id: savedId });
@@ -48,7 +48,9 @@ export async function savedPreview(home: string, id: string) {
     ? manifest.artboard.name || (typeof boundsName === 'string' && boundsName) || 'Untitled screen'
     : manifest.name || await legacyGalleryName(html) || manifest.screens[0].name || 'Untitled share';
   const screenCount = manifest.version === 1 ? 1 : manifest.screens.length;
-  return { directory, html, manifest, entry: { id, name, screenCount, savedAt: info.birthtimeMs } };
+  const marker = await lstat(join(directory, lastReuseMarker)).catch(() => undefined);
+  return { directory, html, manifest, entry: { id, name, screenCount, savedAt: info.birthtimeMs },
+    lastReusedAt: marker?.isFile() ? marker.mtimeMs : undefined };
 }
 
 export type SavedPreview = Awaited<ReturnType<typeof savedPreview>>['entry'];
@@ -60,16 +62,19 @@ export async function listSavedPreviews(home: string): Promise<SavedPreview[]> {
   });
   if (!root) return [];
   const folders = await readdir(root, { withFileTypes: true });
-  const entries: SavedPreview[] = [];
+  const previews: Pick<Awaited<ReturnType<typeof savedPreview>>, 'entry' | 'lastReusedAt'>[] = [];
   for (const folder of folders) {
     if (!folder.isDirectory() || !savedId.safeParse(folder.name).success) continue;
     try {
-      entries.push((await savedPreview(home, folder.name)).entry);
+      const { entry, lastReusedAt } = await savedPreview(home, folder.name);
+      previews.push({ entry, lastReusedAt });
     } catch {
       // An export that has not finished writing its index and manifest is not ready.
     }
   }
-  return entries.sort((a, b) => b.savedAt - a.savedAt || a.id.localeCompare(b.id));
+  return previews.sort((a, b) => (b.lastReusedAt ?? b.entry.savedAt) - (a.lastReusedAt ?? a.entry.savedAt)
+    || Number(b.lastReusedAt !== undefined) - Number(a.lastReusedAt !== undefined) || b.entry.savedAt - a.entry.savedAt
+    || a.entry.id.localeCompare(b.entry.id)).map(preview => preview.entry);
 }
 
 const maxThumbnailBytes = 2 * 1024 * 1024;

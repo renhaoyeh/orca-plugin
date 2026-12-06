@@ -9,6 +9,7 @@ Screen links export one screen. Copied Specs and Variables links open the
 corresponding screen or share. The plugin does not use Adobe credentials.
 
 **Saved previews** lists local exports, including exports made through the MCP.
+Reusing a preview moves it to the top and keeps its original export date.
 Click a saved preview to choose which browser opens it. **List** shows the export
 date alongside the thumbnail. Right-click a preview for selection and deletion.
 To remove previews and their assets in bulk, choose

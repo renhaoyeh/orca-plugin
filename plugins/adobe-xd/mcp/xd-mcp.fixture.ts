@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { access, cp, mkdtemp, mkdir, readFile, writeFile, rm, readdir, realpath, symlink } from 'node:fs/promises';
+import { access, chmod, cp, mkdtemp, mkdir, readFile, writeFile, rm, readdir, realpath, symlink, utimes } from 'node:fs/promises';
 import { basename, delimiter, isAbsolute, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -255,12 +255,22 @@ test('XD MCP reopens the latest saved screen without contacting Adobe', async t 
   await new Promise(resolve => setTimeout(resolve, 20));
   const latest = await xdTools.export_xd.call(home, { source });
   await markAsSavedScreen(latest.manifest);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const unrelated = await xdTools.export_xd.call(home, { source });
+  const future = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  await utimes(unrelated.manifest, future, future);
+  const before = await listSavedPreviews(home);
+  assert.equal(before[0].id, basename(unrelated.directory));
   const fetch = t.mock.method(globalThis, 'fetch', async () => { throw Error('Adobe is offline'); });
-  const result = await xdTools.export_xd.call(home, { source: screenUrl + '/?tracking=1#comment' });
+  await chmod(latest.manifest, 0o444);
+  const result = await xdTools.export_xd.call(home, { source: screenUrl + '/?tracking=1#comment' })
+    .finally(() => chmod(latest.manifest, 0o644));
   assert.equal(result.directory, latest.directory);
   assert.equal(result.reused, true);
   assert.equal(result.screens[0].id, screenOne);
   assert.equal(fetch.mock.callCount(), 0);
+  const latestBeforeReuse = before.find(entry => entry.id === basename(latest.directory));
+  assert.deepEqual((await listSavedPreviews(home))[0], latestBeforeReuse);
   await rm(latest.html);
   assert.equal((await xdTools.export_xd.call(home, { source: screenUrl })).directory, old.directory);
   await assert.rejects(xdTools.export_xd.call(home, { source: screenUrl, refresh: true }), /Adobe request failed or timed out/);
