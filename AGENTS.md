@@ -1,5 +1,17 @@
 # Agent instructions
 
+## Platform support
+
+- Maintain shared plugin functionality on Windows and macOS. A plugin with a
+  documented platform-specific purpose, such as Xcode Storage on macOS, keeps
+  its documented support scope.
+- Use portable APIs for paths, process launches, and file handling. When the
+  operating systems need different behavior, isolate it by platform and keep
+  existing behavior working on both.
+- Verify affected behavior on both supported platforms when available. Report
+  which platforms were exercised directly, which were covered by fixtures, and
+  any platform checks that remain unverified.
+
 ## TypeScript
 
 Before editing any `.ts` or `.tsx` file, read and apply
