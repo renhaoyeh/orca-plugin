@@ -8,7 +8,7 @@ import path from 'node:path'
 import type { InstructionsView, InstructionTarget } from './protocol.ts'
 
 type Provider = {
-  id: InstructionTarget['id']; entry: string[]; override?: string[]; alternate?: string[]
+  id: InstructionTarget['id']; entry: string[]; override?: string[]; legacy?: string[]
   addition(common: string): string
   matches(text: string, common: string): boolean
 }
@@ -23,7 +23,7 @@ const providers: Provider[] = [
     matches: (text, common) => text.split(/\r?\n/).some(line => line === codexReference('~/.agents/AGENTS.md') || line === codexReference(common)),
   },
   {
-    id: 'claude', entry: ['.claude', 'rules', claudeRuleName], alternate: ['.claude', 'CLAUDE.md'],
+    id: 'claude', entry: ['.claude', 'CLAUDE.md'], legacy: ['.claude', 'rules', claudeRuleName],
     addition: () => '@~/.agents/AGENTS.md', matches: hasClaudeImport,
   },
 ]
@@ -133,7 +133,29 @@ function samePath(left: string, right: string) {
 }
 
 function hasClaudeImport(text: string, common: string) {
+  let fence: { marker: string; maxIndent: number } | undefined
+  let comment = false
   return text.split(/\r?\n/).some(line => {
+    if (comment) {
+      if (line.includes('-->')) comment = false
+      return false
+    }
+    if (fence) {
+      const marker = /^( *)(`{3,}|~{3,})[ \t]*$/.exec(line)
+      if (marker && marker[1].length <= fence.maxIndent && marker[2][0] === fence.marker[0] &&
+        marker[2].length >= fence.marker.length) fence = undefined
+      return false
+    }
+    const marker = /^( {0,3})((?:[-+*]|\d{1,9}[.)]) +)?(`{3,}|~{3,})/.exec(line)
+    if (marker) {
+      fence = { marker: marker[3], maxIndent: 3 + (marker[2] ? marker[1].length + marker[2].length : 0) }
+      return false
+    }
+    if (/^ {0,3}<!--/.test(line)) {
+      comment = !line.includes('-->')
+      return false
+    }
+    if (/^(?: {4}|\t)/.test(line)) return false
     const imported = line.trim().replace(/^-\s+/, '').replace(/\\ /g, ' ')
     return imported === '@~/.agents/AGENTS.md' || samePath(imported.replaceAll('\\', '/'), `@${common}`)
   })
@@ -160,7 +182,9 @@ export function createInstructionStore({ userHome = homedir() } = {}) {
     return { home, common: path.join(home, ...commonParts).split(path.sep).join('/') }
   }
 
-  async function inspect({ home, common }: Awaited<ReturnType<typeof context>>, provider: Provider): Promise<InstructionTarget & { current?: InstructionFile }> {
+  async function inspect({ home, common }: Awaited<ReturnType<typeof context>>, provider: Provider): Promise<InstructionTarget & {
+    current?: InstructionFile; migration?: { parts: string[]; path: string; revision: string }; hasReference?: boolean
+  }> {
     const row: InstructionTarget = { id: provider.id, path: path.join(home, ...provider.entry), exists: null, state: 'unavailable' }
     try {
       if (provider.override) {
@@ -170,15 +194,21 @@ export function createInstructionStore({ userHome = homedir() } = {}) {
             state: provider.matches(override.text, common) ? 'connected' : 'overridden' }
         }
       }
-      if (provider.alternate) {
-        const alternate = await readFile(home, provider.alternate)
-        if (provider.matches(alternate.text, common)) {
-          return { ...row, state: 'connected', path: path.join(home, ...provider.alternate), exists: true }
+      const current = await readFile(home, provider.entry)
+      const hasReference = provider.matches(current.text, common)
+      if (provider.legacy) {
+        const legacy = await readFile(home, provider.legacy)
+        if (provider.matches(legacy.text, common)) {
+          const legacyPath = path.join(home, ...provider.legacy)
+          if (legacy.text.trim() === provider.addition(common)) {
+            return { ...row, state: 'migration', exists: current.bytes !== null, current, hasReference,
+              migration: { parts: provider.legacy, path: legacyPath, revision: legacy.revision } }
+          }
+          if (!hasReference) return { ...row, state: 'connected', path: legacyPath, exists: true }
         }
       }
-      const current = await readFile(home, provider.entry)
       return { ...row, exists: current.bytes !== null,
-        state: provider.matches(current.text, common) ? 'connected' : 'unconnected', current }
+        state: hasReference ? 'connected' : 'unconnected', current }
     } catch { return row }
   }
 
@@ -186,7 +216,8 @@ export function createInstructionStore({ userHome = homedir() } = {}) {
     const paths = await context()
     const common = await readFile(paths.home, commonParts)
     return {
-      common: common.text, commonRevision: common.revision, commonExists: common.bytes !== null,
+      common: common.text, commonPath: path.join(paths.home, ...commonParts),
+      commonRevision: common.revision, commonExists: common.bytes !== null,
       targets: await Promise.all(providers.map(async provider => {
         const { id, path, exists, state } = await inspect(paths, provider)
         return { id, path, exists, state }
@@ -201,9 +232,13 @@ export function createInstructionStore({ userHome = homedir() } = {}) {
     const target = providers.find(provider => provider.id === id)
     if (!target) throw Error('This account is no longer available.')
     const entry = await inspect(paths, target)
-    if (entry.state !== 'unconnected' || !entry.current) throw Error('This instruction file cannot be connected. Refresh and try again.')
-    const addition = target.addition(paths.common)
-    const key = revision(Buffer.from(JSON.stringify([entry.path, common.revision, entry.current.revision, addition])))
+    if ((entry.state !== 'unconnected' && entry.state !== 'migration') || !entry.current) throw Error('This instruction file cannot be connected. Refresh and try again.')
+    const addition = entry.hasReference ? '' : target.addition(paths.common)
+    if (target.id === 'claude' && addition &&
+      !target.matches(appendBlock(entry.current, addition).toString('utf8').replace(/^\ufeff/, ''), paths.common)) {
+      throw Error('Close the Markdown code block or comment in CLAUDE.md before connecting.')
+    }
+    const key = revision(Buffer.from(JSON.stringify([entry.path, common.revision, entry.current.revision, addition, entry.migration?.revision])))
     return { home: paths.home, target, entry: { ...entry, current: entry.current }, addition, key }
   }
 
@@ -224,14 +259,25 @@ export function createInstructionStore({ userHome = homedir() } = {}) {
     }),
     async preview(id: string) {
       const { target, entry, addition, key } = await operation(id)
-      return { targetId: target.id, path: entry.path, addition, revision: key }
+      return { targetId: target.id, path: entry.path, addition, revision: key,
+        ...(entry.migration && { removePath: entry.migration.path }) }
     },
     apply: (id: InstructionTarget['id'], expected: string) => exclusive(async () => {
       const { home, target, entry, addition, key } = await operation(id)
       unchanged(expected, key)
-      await publish(home, target.entry, entry.current, appendBlock(entry.current, addition), async () => {
-        unchanged(expected, (await operation(id)).key)
-      })
+      if (addition) {
+        await publish(home, target.entry, entry.current, appendBlock(entry.current, addition), async () => {
+          unchanged(expected, (await operation(id)).key)
+        })
+      }
+      if (entry.migration) {
+        const paths = await context()
+        if (!target.matches((await readFile(paths.home, target.entry)).text, paths.common)) {
+          throw Error('Instructions changed on disk. Refresh and try again.')
+        }
+        unchanged(entry.migration.revision, (await readFile(home, entry.migration.parts)).revision)
+        await unlink(entry.migration.path)
+      }
       return read()
     }),
   }

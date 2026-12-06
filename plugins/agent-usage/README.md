@@ -35,29 +35,32 @@ Provider icons come from [Lobe Icons](https://github.com/lobehub/lobe-icons)
 
 ## Global instructions
 
-The **Global instructions** tab edits one shared Markdown file at
+The **Global instructions** tab previews and updates one shared Markdown file at
 `~/.agents/AGENTS.md` in the local user's home directory on the machine running
 Orca. Save writes this common file. The panel then offers exactly two system
 entries: Codex at `~/.codex/AGENTS.md` and Claude Code at
-`~/.claude/rules/orca-global-instructions.md`. Preview shows the reference
-that Apply adds to the selected system entry. Orca syncs system entries and
+`~/.claude/CLAUDE.md`. **Connect** adds a reference to the shared file in the
+selected entry. **Preview migration** shows the changes and asks for
+confirmation before removing a legacy Claude rules file containing only the
+shared import. Orca syncs system entries and
 rules to managed profiles at launch. Orca can leave an existing managed
 Claude profile's own nonempty `rules` directory in place. Start a new Codex or
 Claude Code session to load updated instructions.
 
-The shared instructions draft also offers **Insert Orca workflow**. This is
-optional: it appends reusable guidance about version-matched Orca orchestration,
-user-selected model and account preferences, scoped implementation, review, and
-verification. Review the draft and choose **Save instructions** to write it;
-the insertion itself does not save or apply anything. To upgrade, refresh the
-plugin and use the action to add the latest preset to an existing shared file;
-an existing Orca workflow section prevents insertion of another copy. Existing
-Codex references created by earlier plugin versions remain recognized.
+The plugin ships a starter template with task-based model selection and
+verification. Maintain the template in `src/instructions-preset.ts` and reload
+or update the plugin to distribute changes. **Use starter template** previews
+it for an empty file.
+**Update from template** replaces the entire `## orca-agent-rule` section
+in the proposed file, upgrades the older `## Orca workflow` heading, or appends the rules
+if neither heading exists. It uses plain Markdown and preserves
+all other sections. Review the read-only preview and choose **Save instructions**
+to write it to the displayed shared path.
+Already-connected providers read that shared file in subsequent agent sessions.
 
-For a newly installed user, the opt-in flow is to open **Global instructions**,
-choose **Insert Orca workflow**, review the shared draft, and choose **Save
-instructions**. Connect a Codex or Claude Code entry separately with Preview
-and Apply.
+For a newly installed user, open **Global instructions**, choose
+**Use starter template**, review the shared preview, and choose **Save
+instructions**. Choose **Connect** for each provider you want to use.
 
 ```powershell
 orca plugin check ./plugins/agent-usage --json

@@ -73,7 +73,7 @@ export type InstructionTarget = {
   id: 'codex' | 'claude'
   path: string
   exists: boolean | null
-  state: 'connected' | 'unconnected' | 'overridden' | 'unavailable'
+  state: 'connected' | 'unconnected' | 'migration' | 'overridden' | 'unavailable'
 }
-export type InstructionsView = { common: string; commonRevision: string; commonExists: boolean; targets: InstructionTarget[] }
-export type InstructionPreview = { targetId: InstructionTarget['id']; revision: string; path: string; addition: string }
+export type InstructionsView = { common: string; commonPath: string; commonRevision: string; commonExists: boolean; targets: InstructionTarget[] }
+export type InstructionPreview = { targetId: InstructionTarget['id']; revision: string; path: string; addition: string; removePath?: string }

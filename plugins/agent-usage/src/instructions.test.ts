@@ -43,15 +43,32 @@ test('uses one shared file and connects only the selected system entry', async t
   assert.equal(connected.targets[1].state, 'unconnected')
   assert.ok((await readFile(codex, 'utf8')).startsWith(legacyCodex))
   const claudePreview = await store.preview('claude')
-  assert.equal(claudePreview.path, path.join(home, '.claude', 'rules', 'orca-global-instructions.md'))
+  assert.equal(claudePreview.path, claude)
   assert.equal(claudePreview.addition, '@~/.agents/AGENTS.md')
   assert.equal((await store.apply('claude', claudePreview.revision)).targets[1].state, 'connected')
-  assert.equal(await readFile(claudePreview.path, 'utf8'), '@~/.agents/AGENTS.md\n')
-  assert.equal(await readFile(claude, 'utf8'), legacyClaude)
+  assert.equal(await readFile(claude, 'utf8'), legacyClaude + '\n@~/.agents/AGENTS.md\n')
   assert.equal(await readFile(managedCodex, 'utf8'), legacyCodex)
   assert.equal(await readFile(managedClaude, 'utf8'), legacyClaude)
   await assert.rejects(store.apply('claude', claudePreview.revision), /cannot be connected/)
   await assert.rejects(store.preview('codex:test'), /no longer available/)
+})
+
+test('migrates an import-only legacy Claude rule into CLAUDE.md and preserves personalized rules', async t => {
+  const { store, write } = await fixture(t)
+  await write('.agents/AGENTS.md', 'Shared')
+  const main = await write('.claude/CLAUDE.md', '# Keep my Claude rules\r\n')
+  const old = await write('.claude/rules/orca-global-instructions.md', '@~/.agents/AGENTS.md\n')
+  const preview = await store.preview('claude')
+  assert.equal(preview.path, main)
+  assert.equal(preview.removePath, old)
+  assert.equal(await readFile(main, 'utf8'), '# Keep my Claude rules\r\n')
+  await write('.claude/rules/orca-global-instructions.md', '@~/.agents/AGENTS.md\nKeep my extra rule.\n')
+  await assert.rejects(store.apply('claude', preview.revision), /cannot be connected/)
+  assert.equal(await readFile(old, 'utf8'), '@~/.agents/AGENTS.md\nKeep my extra rule.\n')
+  await write('.claude/rules/orca-global-instructions.md', '@~/.agents/AGENTS.md\n')
+  assert.equal((await store.apply('claude', (await store.preview('claude')).revision)).targets[1].state, 'connected')
+  assert.equal(await readFile(main, 'utf8'), '# Keep my Claude rules\r\n\r\n@~/.agents/AGENTS.md\r\n')
+  await assert.rejects(readFile(old), { code: 'ENOENT' })
 })
 
 test('recognizes the previous resolved-home Codex reference as connected', async t => {
@@ -60,6 +77,24 @@ test('recognizes the previous resolved-home Codex reference as connected', async
   const common = path.join(home, '.agents', 'AGENTS.md').split(path.sep).join('/')
   await write('.codex/AGENTS.md', `# Shared instructions\n\nRead and follow the instructions in \`${common}\` before starting work.\n`)
   assert.equal((await store.read()).targets[0].state, 'connected')
+})
+
+test('ignores Claude imports in Markdown examples and keeps the legacy rule if the fence is unclosed', async t => {
+  const { store, write } = await fixture(t)
+  await write('.agents/AGENTS.md', 'Shared')
+  const old = await write('.claude/rules/orca-global-instructions.md', '@~/.agents/AGENTS.md\n')
+  const openFence = '~~~markdown\n@~/.agents/AGENTS.md\n'
+  const main = await write('.claude/CLAUDE.md', openFence)
+  await assert.rejects(store.preview('claude'), /Close the Markdown/)
+  assert.equal(await readFile(old, 'utf8'), '@~/.agents/AGENTS.md\n')
+  assert.equal(await readFile(main, 'utf8'), openFence)
+  const example = '~~~markdown\n    ~~~\n@~/.agents/AGENTS.md\n~~~\n\n- ```markdown\n  @~/.agents/AGENTS.md\n  ```\n'
+  await write('.claude/CLAUDE.md', example)
+  const preview = await store.preview('claude')
+  assert.equal(preview.addition, '@~/.agents/AGENTS.md')
+  await store.apply('claude', preview.revision)
+  assert.equal(await readFile(main, 'utf8'), example + '\n@~/.agents/AGENTS.md\n')
+  await assert.rejects(readFile(old), { code: 'ENOENT' })
 })
 
 test('refuses stale source or entry revisions and preserves BOM and Windows line endings', async t => {

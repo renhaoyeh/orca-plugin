@@ -1,9 +1,87 @@
-/** Optional workflow guidance users can append to their shared instructions. */
-export const orcaWorkflowPreset = `## Orca workflow
+const ruleHeading = 'orca-agent-rule'
+const workflow = `## ${ruleHeading}
 
-- For an Orca-managed worktree or an Orca Task and Dispatch ID, follow the version-matched orchestration instructions for that environment. Find the built-in orchestration skill (for example, run "orca skills get orchestration") to locate its guide.
-- Follow the user's model, effort, and account preferences; do not assume particular models, accounts, or providers.
-- When delegation fits an Orca-managed implementation task, assign implementation and focused tests to one worker. Keep planning, diff review, and final verification with the coordinator. Follow any task-specific instruction to work directly instead.
-- Keep implementation within the assigned scope. Review the changes and run relevant verification.
-- Report what changed, what verification found, and anything left to do.
-`
+- In an Orca worktree or with an Orca Task and Dispatch ID, use Orca's built-in orchestration guide for the dispatch procedure. Run "orca skills get orchestration" to read the guide shipped with the CLI.
+- Follow the user's model, effort, account, and delegation preferences. When delegation fits, assign bounded implementation and focused tests to one worker. The coordinator owns planning, scope, and final verification.`
+
+const modelSelection = `**Model selection**
+
+- Start with task complexity and minimize total tokens, including repeated context, reviews, and rework. Keep a tiny follow-up in the current session when handing it off would cost more. The current session's model is the coordinator; change it through Orca's model picker when appropriate.
+- Small, well-defined tasks: work directly with Luna (Codex) or Haiku (Claude) at low effort when supported. Use a lightweight worker at medium effort only if handing off bounded work saves time or tokens.
+- Routine work and routine reviews: favor Sol (Codex) or Sonnet (Claude) at medium effort. Keep straightforward work in one session. Escalate a blocked implementation from a lightweight worker to this tier if the work still warrants delegation.
+- Complex decisions or high-risk review: use Astra (Codex, high effort) or Opus (Claude, medium effort) when the risk or complexity justifies the cost.
+- Keep the coordinator's model family for workers by default. Use Standard speed and available model IDs when dispatching; honor explicit user choices first. If a named model is unavailable, select the closest available model in that family for the task's complexity.`
+
+const verification = `**Verification**
+
+1. Define the expected result and what existing behavior to preserve before editing. Reproduce bugs first when practical.
+2. Exercise the normal entry point and affected edge cases. Run focused tests and inspect visual changes at the relevant size.
+3. Check small, low-risk changes directly. For changes to behavior, interfaces, persisted state, or component interactions, use a separate read-only Orca reviewer. Share the exact change scope, acceptance criteria, and existing test evidence.
+4. Fix blocking findings and recheck affected behavior. The coordinator verifies the final diff and reports what passed, what was tested with fixtures, and what remains unverified.`
+
+export const orcaWorkflowPreset = [workflow, modelSelection, verification].join('\n\n') + '\n'
+function markdownHeadings(text: string) {
+  const headings: { level: number; title: string; start: number }[] = []
+  let fence: { marker: string; start: number; maxIndent: number } | undefined
+  let commentStart: number | undefined
+  let paragraph: { start: number; end: number; title: string } | undefined
+  for (const line of text.matchAll(/[^\r\n]+/g)) {
+    if (paragraph && !/^\r?\n$/.test(text.slice(paragraph.end, line.index))) paragraph = undefined
+    if (commentStart !== undefined) {
+      if (line[0].includes('-->')) commentStart = undefined
+      continue
+    }
+    if (fence) {
+      const close = /^( *)(`{3,}|~{3,})[ \t]*$/.exec(line[0])
+      if (close && close[1].length <= fence.maxIndent && close[2][0] === fence.marker[0] &&
+        close[2].length >= fence.marker.length) fence = undefined
+      continue
+    }
+    const marker = /^( {0,3})((?:[-+*]|\d{1,9}[.)]) +)?(`{3,}|~{3,})/.exec(line[0])
+    if (marker) {
+      paragraph = undefined
+      fence = { marker: marker[3], start: line.index, maxIndent: 3 + (marker[2] ? marker[1].length + marker[2].length : 0) }
+      continue
+    }
+    if (/^ {0,3}<!--/.test(line[0])) {
+      paragraph = undefined
+      if (!line[0].includes('-->')) commentStart = line.index
+      continue
+    }
+    const heading = /^ {0,3}(#{1,2})(?:[ \t]+(.*)|$)/.exec(line[0])
+    const underline = /^ {0,3}(=+|-+)[ \t]*$/.exec(line[0])
+    if (heading) {
+      const title = (heading[2] ?? '').replace(/[ \t]+#+[ \t]*$/, '').trim().toLowerCase()
+      headings.push({ level: heading[1].length, title, start: line.index })
+      paragraph = undefined
+    } else if (underline) {
+      if (paragraph) headings.push({ level: underline[1][0] === '=' ? 1 : 2, title: paragraph.title, start: paragraph.start })
+      paragraph = undefined
+    } else if (/^(?: {4}|\t)|^ {0,3}(?:[><]|#{3,6}(?:[ \t]|$)|(?:[-+*]|\d{1,9}[.)])[ \t])/.test(line[0]) || !line[0].trim()) {
+      paragraph = undefined
+    } else {
+      const title = line[0].trim().toLowerCase()
+      paragraph = { start: paragraph?.start ?? line.index, end: line.index + line[0].length,
+        title: paragraph ? paragraph.title + ' ' + title : title }
+    }
+  }
+  return { headings, end: fence?.start ?? commentStart ?? text.length }
+}
+
+export function updateWorkflowPreset(text: string): string {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const preset = orcaWorkflowPreset.replace(/\n/g, eol)
+  const { headings, end } = markdownHeadings(text)
+  const current = headings.findIndex(heading => heading.level === 2 && heading.title === ruleHeading)
+  const index = current >= 0 ? current : headings.findIndex(heading => heading.level === 2 && heading.title === 'orca workflow')
+  if (index < 0) {
+    const before = text.slice(0, end)
+    const separator = !before || /\r?\n\r?\n$/.test(before) ? '' : /\r?\n$/.test(before) ? eol : eol + eol
+    return before + separator + preset + (end < text.length ? eol : '') + text.slice(end)
+  }
+  const from = headings[index].start
+  const boundary = headings[index + 1]?.start ?? text.length
+  const existing = text.slice(from, boundary)
+  if (existing.replaceAll('\r\n', '\n').trimEnd() === orcaWorkflowPreset.trimEnd()) return text
+  return text.slice(0, from) + preset + (boundary < text.length ? eol : '') + text.slice(boundary)
+}
