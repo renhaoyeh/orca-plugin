@@ -1,8 +1,8 @@
-import { lstat, mkdir, mkdtemp, readFile, writeFile, realpath, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, readFile, readdir, writeFile, realpath, rm } from 'node:fs/promises';
 import { join, relative, isAbsolute, parse, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { adobeShareUrl, limitations, type ArtboardPayload, type LoadedDesign } from './source.ts';
+import { adobeShareUrl, limitations, loadDesign, parseShareUrl, type ArtboardPayload, type LoadedDesign } from './source.ts';
 import { inspectBoard } from './scene.ts';
 import { boundsSchema, type XDComponent } from './model.ts';
 import { collectFontUsages, cssString, type FontUsage } from './font-model.ts';
@@ -35,6 +35,7 @@ const exportManifestSchema = z.discriminatedUnion('version', [
   z.object({
     version: z.literal(1), kind: z.literal('orca-adobe-xd-export'),
     artboard: z.object({ name: z.string().optional(), bounds: boundsSchema }),
+    screens: z.tuple([screenSchema.extend({ page: z.literal('index.html'), thumbnail: z.null() })]).optional(),
     warnings: z.array(warningSchema), limitations: z.array(z.string()),
   }),
   z.object({
@@ -214,15 +215,92 @@ async function newExport(home: string) {
   return mkdtemp(join(await checkedExportRoot(home), 'xd-'));
 }
 
-function exportResult(directory: string, screens: Screen[], warnings: Warning[]) {
+function exportResult(directory: string, screens: Screen[], warnings: Warning[], reused = false) {
   const manifest = join(directory, 'export.json');
   return {
     directory, html: join(directory, 'index.html'), manifest, report: manifest,
     screens: screens.map(({ id, name, page, thumbnail }) => ({
       id, name, html: join(directory, page), thumbnail: thumbnail ? join(directory, thumbnail) : null,
     })),
-    warnings, limitations,
+    warnings, limitations, reused,
   };
+}
+
+const savedGalleryInput = z.object({ images: z.record(z.string(), z.string().regex(/^assets\/[a-f0-9]{64}\.(?:png|jpg|gif|webp)$/)) });
+
+async function hasCompleteHtml(path: string) {
+  const file = await open(path, 'r');
+  try {
+    const { size } = await file.stat();
+    const tail = Buffer.alloc(Math.min(size, 64));
+    const { bytesRead } = await file.read(tail, 0, tail.length, size - tail.length);
+    return tail.toString('utf8', 0, bytesRead).trimEnd().endsWith('</html>');
+  } finally {
+    await file.close();
+  }
+}
+
+async function findSavedExport(home: string, share: NonNullable<ReturnType<typeof parseShareUrl>>, artboard?: string) {
+  const root = await checkedExportRoot(home).catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (!root) return;
+  const folders = await readdir(root, { withFileTypes: true });
+  const candidates = await Promise.all(folders.filter(folder => folder.isDirectory() && /^xd-[a-zA-Z0-9]{6}$/.test(folder.name))
+    .map(async folder => {
+      const path = join(root, folder.name);
+      try {
+        const { directory, manifest } = await checkedExport(home, path);
+        if (directory !== path || !manifest.screens) return;
+        const [first] = manifest.screens;
+        if (!first.adobeUrl) return;
+        const savedShare = parseShareUrl(first.adobeUrl);
+        if (savedShare?.id !== share.id) return;
+        if (share.screenId) {
+          if (manifest.version !== 1 || savedShare.screenId !== share.screenId) return;
+          if (artboard && artboard.toLowerCase() !== first.id.toLowerCase() && artboard !== first.name) return;
+        } else if (manifest.version !== 2 || artboard) return;
+
+        const files = new Set<string>();
+        const index = await checkedExportFile(directory, 'index.html');
+        if (index !== join(directory, 'index.html') || !(await lstat(index)).isFile() || !(await hasCompleteHtml(index))) return;
+        if (manifest.version === 2) {
+          files.add('assets/colors.css');
+          for (const { page, thumbnail } of manifest.screens) {
+            const htmlPath = await checkedExportFile(directory, page);
+            if (htmlPath !== join(directory, page) || !(await lstat(htmlPath)).isFile()) return;
+            const html = await readFile(htmlPath, 'utf8');
+            // Older galleries store the screen's image paths only in the renderer input.
+            const input = /<script>window\.xdInput=([^]*?);<\/script>/.exec(html)?.[1];
+            if (input === undefined || !html.trimEnd().endsWith('</html>')) return;
+            const { images } = savedGalleryInput.parse(JSON.parse(input));
+            for (const asset of Object.values(images)) files.add(asset);
+            if (thumbnail) files.add(thumbnail);
+          }
+        }
+        for (const file of files) {
+          const filePath = await checkedExportFile(directory, file);
+          if (filePath !== join(directory, file) || !(await lstat(filePath)).isFile()) return;
+        }
+        return { directory, manifest, screens: manifest.screens, savedAt: (await lstat(path)).birthtimeMs };
+      } catch {
+        // A deleted, incomplete, or invalid export cannot be reopened.
+      }
+    }));
+  const newest = candidates.filter(candidate => candidate !== undefined)
+    .sort((a, b) => b.savedAt - a.savedAt || a.directory.localeCompare(b.directory))[0];
+  if (newest) return { ...exportResult(newest.directory, newest.screens, newest.manifest.warnings, true),
+    limitations: newest.manifest.limitations };
+}
+
+export async function exportFromSource(home: string, { source, artboard, refresh }: { source: string; artboard?: string; refresh?: boolean }) {
+  const share = isAbsolute(source) ? undefined : parseShareUrl(source);
+  if (share && !refresh) {
+    const saved = await findSavedExport(home, share, artboard);
+    if (saved) return saved;
+  }
+  return exportSource(home, await loadDesign(source), artboard);
 }
 
 export async function exportSource(home: string, design: LoadedDesign, artboard?: string) {

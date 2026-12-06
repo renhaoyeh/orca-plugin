@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ToolSchema, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { loadDesign } from './source.ts';
 import { inspectBoard, getLayout, getNode } from './scene.ts';
-import { exportSource, requireAbsoluteHome } from './export.ts';
+import { exportFromSource, requireAbsoluteHome } from './export.ts';
 import { verifyExport } from './verify.ts';
 import { getComponent, listComponents } from './design-components.ts';
 import { screenSpecs } from './design-specs.ts';
@@ -69,8 +69,9 @@ export const xdTools = {
     sourceInput.extend({ screen: nonempty('screen').optional().describe('Screen ID or exact name. Optional for screen URLs.') }),
     true, async (_home, args) => getLayout(await (await loadDesign(args.source)).artboard(args.screen))),
   export_xd: defineTool('export_xd',
-    'Export an Adobe XD share root or grid URL as an index, screen pages and shared assets, or a screen URL or artboard argument as a single HTML preview. Returns absolute export and manifest paths, screen IDs and HTML paths, and resource warnings.',
-    boardInput, false, async (home, args) => exportSource(home, await loadDesign(args.source), args.artboard)),
+    'Open the latest saved export for a public XD share or screen URL, or create an HTML preview if none exists. Returns absolute export and manifest paths, screen IDs and HTML paths, resource warnings, and whether a saved export was reused.',
+    boardInput.extend({ refresh: z.boolean().optional().describe('Download and export the current Adobe XD design again even if a local preview exists.') }),
+    false, exportFromSource),
   verify_xd: defineTool('verify_xd',
     'Verify a single preview, or the index and every screen of a share export, in headless Chrome/Edge. Returns interaction checks, previews and resource warnings. Successful checks do not guarantee pixel fidelity.',
     z.strictObject({ directory: nonempty('directory').describe('Exact directory returned by export_xd.') }),

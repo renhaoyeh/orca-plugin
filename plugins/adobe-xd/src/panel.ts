@@ -125,8 +125,9 @@ function updateControls() {
   const deleteCount = pendingDelete?.length ?? 0;
   exportButton.disabled = locked || reviewing || !url.value.trim();
   url.disabled = status.phase === 'running';
-  statusText.textContent = status.phase === 'running' ? 'Exporting preview…'
-    : status.phase === 'ready' ? `${label(status.screenCount, 'screen')} ready${status.warningCount ? ` · ${label(status.warningCount, 'warning')}` : ''}`
+  statusText.textContent = status.phase === 'running' ? 'Preparing preview…'
+    : status.phase === 'ready' ? [status.reused ? `Saved preview reused (${label(status.screenCount, 'screen')})` : `${label(status.screenCount, 'screen')} ready`,
+      status.warningCount ? label(status.warningCount, 'warning') : null].filter(Boolean).join(' · ')
       : status.phase === 'failed' ? status.message : '';
   openLatest.hidden = status.phase !== 'ready';
   openLatest.disabled = locked || reviewing;

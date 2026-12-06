@@ -5,7 +5,7 @@ export type { OpenPreviewInput, SavedPreview };
 export type PreviewStatus =
   | { phase: 'idle' }
   | { phase: 'running' }
-  | { phase: 'ready'; id: string; screenCount: number; warningCount: number }
+  | { phase: 'ready'; id: string; screenCount: number; warningCount: number; reused: boolean }
   | { phase: 'failed'; message: string };
 
 declare module 'orca' {

@@ -241,6 +241,33 @@ test('XD CommonJS launcher preserves require exports and malformed tool input is
   await assert.rejects(xdTools.inspect_xd.call(tmpdir(), []), /Invalid XD tool arguments/);
 });
 
+test('XD MCP reopens the latest saved screen without contacting Adobe', async t => {
+  const { home, source } = await fixture(t);
+  const screenUrl = `${shareUrl}/screen/${screenOne}`;
+  const old = await xdTools.export_xd.call(home, { source });
+  const markAsSavedScreen = async (manifest: string) => {
+    const saved = JSON.parse(await readFile(manifest, 'utf8'));
+    saved.screens[0].id = screenOne;
+    saved.screens[0].adobeUrl = screenUrl + '/';
+    await writeFile(manifest, JSON.stringify(saved));
+  };
+  await markAsSavedScreen(old.manifest);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const latest = await xdTools.export_xd.call(home, { source });
+  await markAsSavedScreen(latest.manifest);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw Error('Adobe is offline'); });
+  const result = await xdTools.export_xd.call(home, { source: screenUrl + '/?tracking=1#comment' });
+  assert.equal(result.directory, latest.directory);
+  assert.equal(result.reused, true);
+  assert.equal(result.screens[0].id, screenOne);
+  assert.equal(fetch.mock.callCount(), 0);
+  await rm(latest.html);
+  assert.equal((await xdTools.export_xd.call(home, { source: screenUrl })).directory, old.directory);
+  await assert.rejects(xdTools.export_xd.call(home, { source: screenUrl, refresh: true }), /Adobe request failed or timed out/);
+  await assert.rejects(xdTools.export_xd.call(home, { source: `${shareUrl}/screen/${screenTwo}` }), /Adobe request failed or timed out/);
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
 test('XD history lists completed previews and removes only the selected export', async t => {
   const { home, source } = await fixture(t);
   assert.deepEqual(await listSavedPreviews(home), []);
@@ -799,12 +826,15 @@ test('XD share export preserves order, shares assets, links exported screens and
     assert.equal(url.searchParams.get('access_token'), 'never-export-token');
     if (id === 'logo' || id.startsWith('thumb-')) {
       if (id === 'logo') logoRequests++;
-      return new Response(new Uint8Array(png));
+      return new Response(new Uint8Array(id === 'logo' ? Buffer.concat([png, Buffer.from([0])]) : png));
     }
     assert.ok(responses.has(id));
     return Response.json(responses.get(id));
   } });
   const output = await exportShare(home, design);
+  const cached = await xdTools.export_xd.call(home, { source: shareUrl });
+  assert.equal(cached.reused, true);
+  assert.equal(cached.directory, output.directory);
   const { manifest } = await checkedExport(home, output.directory);
   assert.equal(manifest.version, 2);
   const savedShare = await savedPreview(home, basename(output.directory));
@@ -834,7 +864,7 @@ test('XD share export preserves order, shares assets, links exported screens and
   assert.equal(second.thumbnail, first.thumbnail);
   assert.deepEqual(second.outgoing.map(({ target, page }) => [target, page]), [[screenOne, first.page], [outside, null]]);
   assert.equal(logoRequests, 1);
-  assert.equal((await readdir(join(output.directory, 'assets'))).length, 2);
+  assert.equal((await readdir(join(output.directory, 'assets'))).length, 3);
   assert.match(await readFile(join(output.directory, 'assets', 'colors.css'), 'utf8'), /Fixture ink/);
   const index = await readFile(output.html, 'utf8');
   assert.ok(index.indexOf(second.page) < index.indexOf(first.page));
@@ -860,6 +890,27 @@ test('XD share export preserves order, shares assets, links exported screens and
     assert.deepEqual(verification.screens.map(screen => [screen.id, screen.pass]), [[screenTwo, true], [screenOne, true]], JSON.stringify(verification.screens));
     assert.equal(verification.complete, false);
   }
+  const logo = [...page.matchAll(/"(assets\/[a-f0-9]{64}\.png)"/g)].map(match => match[1]).find(path => path !== second.thumbnail);
+  assert.ok(logo);
+  const cannotFetch = t.mock.method(globalThis, 'fetch', async () => { throw Error('Adobe is offline'); });
+  const input = /<script>window\.xdInput=([^]*?);<\/script>/.exec(page)?.[1];
+  assert.ok(input);
+  const { images, ...beforeImages } = JSON.parse(input);
+  const screenPath = join(output.directory, second.page);
+  await writeFile(screenPath, page.replace(input, () => JSON.stringify({ ...beforeImages, images })));
+  assert.equal((await xdTools.export_xd.call(home, { source: shareUrl + '/grid' })).directory, output.directory);
+  assert.equal(cannotFetch.mock.callCount(), 0);
+  await writeFile(output.html, index.slice(0, 32));
+  await assert.rejects(xdTools.export_xd.call(home, { source: shareUrl }), /Adobe request failed or timed out/);
+  await writeFile(output.html, index);
+  const colors = join(output.directory, 'assets', 'colors.css');
+  const savedColors = await readFile(colors);
+  await rm(colors);
+  await assert.rejects(xdTools.export_xd.call(home, { source: shareUrl }), /Adobe request failed or timed out/);
+  await writeFile(colors, savedColors);
+  await rm(join(output.directory, logo));
+  await assert.rejects(xdTools.export_xd.call(home, { source: shareUrl }), /Adobe request failed or timed out/);
+  assert.equal(cannotFetch.mock.callCount(), 3);
 });
 
 test('XD layouts report group children in screen coordinates', async t => {

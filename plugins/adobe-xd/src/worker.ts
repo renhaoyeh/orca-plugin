@@ -5,10 +5,10 @@ import { basename, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import type { OrcaWorkerApi } from 'orca/worker';
-import { exportSource } from '../mcp/export.ts';
+import { exportFromSource } from '../mcp/export.ts';
 import { defaultExportHome } from '../mcp/export-home.ts';
 import { startMcpBridge } from '../mcp/bridge.ts';
-import { loadDesign, parseShareUrl } from '../mcp/source.ts';
+import { parseShareUrl } from '../mcp/source.ts';
 import { listSavedPreviews, openPreviewInput, removePreviewsInput, removeSavedPreview, savedPreview, savedPreviewInput, savedThumbnail } from '../mcp/saved-previews.ts';
 import type { PreviewStatus } from './protocol.ts';
 
@@ -97,8 +97,11 @@ export default async function activate(orca: OrcaWorkerApi) {
 
   async function exportPreview(source: string) {
     try {
-      const result = await exportSource(home, await loadDesign(source));
-      state = { phase: 'ready', id: basename(result.directory), screenCount: result.screens.length, warningCount: result.warnings.length };
+      const result = await exportFromSource(home, { source });
+      state = {
+        phase: 'ready', id: basename(result.directory), screenCount: result.screens.length,
+        warningCount: result.warnings.length, reused: result.reused,
+      };
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Adobe XD export failed.';
       state = { phase: 'failed', message: message.replace(/https?:\/\/\S+/g, '[Adobe URL]') };

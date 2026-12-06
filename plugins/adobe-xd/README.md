@@ -1,8 +1,10 @@
 # Adobe XD for Orca
 
 Open **Adobe XD** in the Orca sidebar, paste a public XD share URL, and select
-**Export preview**. When the export is ready, choose **Open** and select Orca
-or the system browser. Root and grid links export the entire share.
+**Export preview**. The sidebar reuses the latest complete local preview for
+the same share or screen and displays **Saved preview reused**. When the preview
+is ready, choose **Open** and select Orca or the system browser. Root and grid
+links export the entire share.
 Screen links export one screen. Copied Specs and Variables links open the
 corresponding screen or share. The plugin does not use Adobe credentials.
 
@@ -46,6 +48,12 @@ the screen URL ID matches the artboard `id`. A missing screen reports the
 available artboard IDs and names. For root and grid URLs, use `artboard` to
 select one screen by ID or exact name. On a screen URL, `artboard` must match
 the screen already selected by that URL.
+
+For public share root, grid and screen URLs, `export_xd` returns the latest
+matching saved preview with `reused: true` when its files are available. Root
+and grid links share the same gallery preview. Pass `refresh: true` to fetch
+the current design and create a fresh export. Standalone manifest URLs, local
+snapshots and explicit artboard selections from a root or grid resolve afresh.
 
 Public manifest URLs and absolute snapshot directories are still accepted.
 Snapshots contain `prototype.json`, `artboard.json`, `interactions.json`,
