@@ -83,7 +83,7 @@ function row(label: string, value: string, swatch?: string) {
 /** Switches a rendered component instance to one of its states, or back to the state it had before. */
 export type StateSwitch = { show(instance: HTMLElement, state: string): void; restore(instance: HTMLElement): void };
 
-export function enableSpecs(artboard: HTMLElement, specs: ReturnType<typeof previewSpecs>, states: StateSwitch): void {
+export function enableSpecs(artboard: HTMLElement, specs: ReturnType<typeof previewSpecs>, states: StateSwitch, resizeCanvas: () => void): void {
   const toggle = required<HTMLButtonElement>('#specs-toggle');
   const paletteToggle = required<HTMLButtonElement>('#palette-toggle');
   const previewToggle = required<HTMLButtonElement>('#preview-tool');
@@ -243,6 +243,7 @@ export function enableSpecs(artboard: HTMLElement, specs: ReturnType<typeof prev
     document.documentElement.toggleAttribute('data-xd-inspect', mode === 'inspect');
     document.documentElement.toggleAttribute('data-xd-sidebar', mode !== 'preview');
     panel.hidden = mode === 'preview';
+    resizeCanvas();
     heading.textContent = mode === 'colors' ? 'Screen colors' : 'Inspect';
     toggle.setAttribute('aria-pressed', String(mode === 'inspect'));
     paletteToggle.setAttribute('aria-pressed', String(mode === 'colors'));

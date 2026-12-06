@@ -968,6 +968,39 @@ async function withPreview<T>(file: string, options: { hash?: string; reduceMoti
 }
 
 /** Position and size of an element in design pixels, relative to the artboard. */
+test('XD Fit keeps the outer canvas still while a long artboard can scroll in Inspect', {
+  skip: !process.env.XD_MCP_BROWSER_TEST,
+}, async t => {
+  const { home, source, agc } = await fixture(t);
+  Object.assign(agc.artboards.board, { width: 1920, height: 2235, viewportHeight: 1080 });
+  await writeFile(join(source, 'artboard.json'), JSON.stringify(agc));
+  const output = await xdTools.export_xd.call(home, { source });
+  await withPreview(output.html, {}, async page => {
+    await page.click('#specs-toggle');
+    const geometry = await page.evaluate(`(async () => {
+      const stage = document.querySelector('#stage');
+      const viewport = document.querySelector('.board-viewport');
+      const canvas = document.querySelector('#canvas');
+      const frames = [];
+      for (let i = 0; i < 12; i++) {
+        await new Promise(requestAnimationFrame);
+        frames.push([stage.clientWidth, stage.clientHeight, canvas.style.getPropertyValue('--xd-zoom')].join(':'));
+      }
+      const bounds = canvas.getBoundingClientRect();
+      const area = stage.getBoundingClientRect();
+      viewport.scrollTop = 50;
+      return { frames, fits: bounds.right <= area.left + stage.clientWidth + 0.5 &&
+        bounds.bottom <= area.top + stage.clientHeight + 0.5, scrolls: viewport.scrollTop > 0 };
+    })()`, z.object({ frames: z.array(z.string()), fits: z.boolean(), scrolls: z.boolean() }));
+    assert.equal(new Set(geometry.frames).size, 1, geometry.frames.join(', '));
+    assert.equal(geometry.fits, true);
+    assert.equal(geometry.scrolls, true);
+    await page.click('#zoom-in');
+    const manual = await page.evaluate(`getComputedStyle(document.querySelector('#stage')).overflow`, z.string());
+    assert.equal(manual, 'auto');
+  });
+});
+
 const designBox = (selector: string) => `(()=>{const e=document.querySelector(${JSON.stringify(selector)}),a=document.querySelector('#artboard'),z=a.currentCSSZoom||1,b=e.getBoundingClientRect(),o=a.getBoundingClientRect();return {x:(b.left-o.left)/z,y:(b.top-o.top)/z,width:b.width/z,height:b.height/z}})()`;
 const instanceSelector = '[data-xd-id="pad-instance"]';
 const instanceState = `document.querySelector('${instanceSelector}').dataset.xdState`;

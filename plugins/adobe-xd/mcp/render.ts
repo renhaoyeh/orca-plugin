@@ -399,7 +399,7 @@ function render(n: XDNode, offset?: Point): HTMLDivElement {
   if (!u.states?.length) attachNavigation(el, n);
   return el;
 }
-function setupPreviewViewer(bounds: { width: number; height: number; viewportHeight?: number }, reference?: string): void {
+function setupPreviewViewer(bounds: { width: number; height: number; viewportHeight?: number }, reference?: string): () => void {
   const stage = element<HTMLDivElement>('#stage');
   enableCanvasPan(stage);
   const canvas = element<HTMLDivElement>('#canvas');
@@ -413,6 +413,8 @@ function setupPreviewViewer(bounds: { width: number; height: number; viewportHei
   const previewViewport = element<HTMLDivElement>('.board-viewport');
   const referenceViewport = element<HTMLDivElement>('#reference-pane .board-viewport');
   const height = Math.min(bounds.height, bounds.viewportHeight || bounds.height);
+  const scrolls = height < bounds.height;
+  canvas.toggleAttribute('data-xd-scrollable-board', scrolls);
   if (reference) {
     original.addEventListener('load', () => {
       const size = element<HTMLParagraphElement>('#reference-size');
@@ -428,11 +430,16 @@ function setupPreviewViewer(bounds: { width: number; height: number; viewportHei
   let zoom = 1;
   function renderZoom() {
     const split = canvas.dataset.view === 'split';
-    const availableWidth = Math.max(1, stage.clientWidth - (split ? 48 : 32));
+    const fitting = manualZoom === undefined;
+    stage.toggleAttribute('data-xd-fit', fitting);
+    // The inner vertical scrollbar takes space beside the scaled artboard.
+    const gutter = scrolls ? previewViewport.offsetWidth - previewViewport.clientWidth : 0;
+    const referenceGutter = split && scrolls ? referenceViewport.offsetWidth - referenceViewport.clientWidth : 0;
+    const availableWidth = Math.max(1, stage.clientWidth - (split ? 48 : 32) - gutter - referenceGutter);
     const availableHeight = Math.max(1, stage.clientHeight - (split ? 58 : 32));
     zoom = manualZoom ?? Math.min(1, availableWidth / (bounds.width * (split ? 2 : 1)), availableHeight / height);
     canvas.style.setProperty('--xd-zoom', String(zoom));
-    if (height < bounds.height) canvas.style.setProperty('--xd-board-viewport', height * zoom + 'px');
+    if (scrolls) canvas.style.setProperty('--xd-board-viewport', height * zoom + 'px');
     const percent = Math.round(zoom * 100) + '%';
     zoomFit.textContent = manualZoom === undefined ? 'Fit' : percent;
     zoomFit.title = 'Fit to window · ' + percent;
@@ -520,6 +527,7 @@ function setupPreviewViewer(bounds: { width: number; height: number; viewportHei
   });
   new ResizeObserver(renderZoom).observe(stage);
   renderZoom();
+  return renderZoom;
 }
 
 async function initializePreview(): Promise<void> {
@@ -533,14 +541,14 @@ async function initializePreview(): Promise<void> {
  fontWarnings.hidden = !previewFonts.warnings.length;
 const art=agc.children[0];if(!art)throw Error('XD artboard is missing.');const bounds=agc.artboards[art.id];if(!bounds)throw Error('XD artboard bounds are missing.');const host=element<HTMLDivElement>('#artboard');
 host.style.width=bounds.width+'px';host.style.height=bounds.height+'px';host.style.background=color(art.style?.fill?.color);
-setupPreviewViewer(bounds, images.reference);
+const renderZoom = setupPreviewViewer(bounds, images.reference);
 const origin=document.createElement('div');Object.assign(origin.style,{position:'absolute',transform:`translate(${-bounds.x}px,${-bounds.y}px)`});host.append(origin);
 children(art).forEach(c=>origin.append(render(c)));
 measurePendingBaselines(origin);
 enableSpecs(host, specs ?? {}, {
   show(el, state) { const control = controls.find(c => c.el === el); if (control?.byState.has(state)) control.draw(state); },
   restore(el) { const control = controls.find(c => c.el === el); control?.draw(control.persistent); },
-});
+}, renderZoom);
 persistViewInUrl();
 element<HTMLDivElement>('#status').textContent=`${bounds.name} \u00B7 ${bounds.width} \u00D7 ${bounds.height} \u00B7 ${stats.components} stateful components \u00B7 ${stats.hover} hover bindings \u00B7 ${stats.tap} click bindings`;
 window.xdPreview={stats:JSON.parse(JSON.stringify(stats)),controls};

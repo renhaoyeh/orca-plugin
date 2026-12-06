@@ -35,6 +35,7 @@ html[data-xd-native] .screen-switch{display:none}
 #status,#reference-size,#font-warnings{line-height:1.5;margin:0 0 8px}
 #font-warnings{padding-left:18px;color:#895407}
 #stage{display:flex;overflow:auto;height:100%;box-sizing:border-box;min-width:0;min-height:0}
+#stage[data-xd-fit]{overflow:hidden}
 #stage[data-pan=ready]{cursor:grab}
 #stage[data-pan=dragging]{cursor:grabbing}
 #stage[data-pan] #canvas{user-select:none}
@@ -54,6 +55,7 @@ html[data-xd-native] .screen-switch{display:none}
 .pane{flex:none;min-width:0}
 .pane-label{display:none;margin:0 0 8px;color:var(--muted);font-size:12px}
 .board-viewport{overflow:auto;max-height:var(--xd-board-viewport,none);overscroll-behavior:contain;box-shadow:0 6px 20px #25334a26;background:var(--chrome)}
+#canvas[data-xd-scrollable-board] .board-viewport{scrollbar-gutter:stable}
 #artboard,.reference-artboard{position:relative;overflow:hidden;zoom:var(--xd-zoom,1);-webkit-user-select:none;user-select:none}
 .xd-node{pointer-events:none}
 .state-content{position:absolute;inset:0}
@@ -114,6 +116,7 @@ html[data-xd-native] .viewer{display:block;height:auto}
 html[data-xd-native] .workspace{display:block}
 html[data-xd-native] .viewer-rail{display:none}
 html[data-xd-native] #stage,html[data-xd-native] .board-viewport{display:block;height:auto;max-height:none;overflow:visible}
+html[data-xd-native] #canvas[data-xd-scrollable-board] .board-viewport{scrollbar-gutter:auto}
 html[data-xd-native] #canvas{display:block;margin:0}
 html[data-xd-native] #artboard{zoom:1}
 @media(max-width:700px){
