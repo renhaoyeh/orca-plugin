@@ -259,7 +259,7 @@ let closeBridge: (() => Promise<void>) | undefined
 export default async function activate(orca: OrcaWorkerApi) {
   closeBridge = await createWorker(undefined, undefined, undefined, async read => {
     try { const { startMcpBridge } = await import('../mcp/bridge.mjs'); return await startMcpBridge(read) }
-    catch (cause) { const reason = 'code' in record(cause) ? String(record(cause).code) : 'bridge startup failed'; orca.log(`Asana MCP could not start (${reason}). Check MCP dependencies and reload the plugin.`); return async () => {} }
+    catch (cause) { const failure = record(cause); const reason = 'code' in failure ? String(failure.code) : 'bridge startup failed'; orca.log(`Asana MCP could not start (${reason}). Check MCP dependencies and reload the plugin.`); return async () => {} }
   })(orca)
 }
 export async function deactivate() { await closeBridge?.() }
