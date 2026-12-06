@@ -19,10 +19,12 @@ try {
   await build({ entryPoints: [join(pluginRoot, 'src', 'worker.ts')], outfile: join(stage, 'worker.mjs'),
     bundle: true, platform: 'node', format: 'esm', target: 'node22', legalComments: 'inline' });
   const plugin = join(stage, 'orca-plugin');
+  await mkdir(join(plugin, 'assets'), { recursive: true });
   await mkdir(join(plugin, 'src'), { recursive: true });
   await mkdir(join(plugin, 'mcp', 'dist'), { recursive: true });
   await Promise.all([
     copyFile(join(pluginRoot, 'orca-plugin.json'), join(plugin, 'orca-plugin.json')),
+    copyFile(join(pluginRoot, 'assets', 'adobe-xd.png'), join(plugin, 'assets', 'adobe-xd.png')),
     ...['panel.html', 'panel.css', 'panel.ts', 'selection.ts', 'popup-menu.ts'].map(file =>
       copyFile(join(pluginRoot, 'src', file), join(plugin, 'src', file))),
     copyFile(join(stage, 'worker.mjs'), join(plugin, 'mcp', 'dist', 'worker.mjs')),
