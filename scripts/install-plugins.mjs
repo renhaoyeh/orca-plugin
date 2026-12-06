@@ -6,8 +6,9 @@ const windows = process.platform === 'win32'
 const orca = windows
   ? (process.env.ORCA_CLI_COMMAND || 'orca.exe').replace(/\borca\.cmd$/i, 'orca.exe')
   : process.env.ORCA_CLI_COMMAND || 'orca'
-const plugins = ['git-identity', 'agent-usage', 'global-instructions', 'asana', 'mantisbt', 'adobe-xd']
+const plugins = ['agent-usage', 'global-instructions', 'asana', 'mantisbt', 'git-identity']
 if (process.platform === 'darwin') plugins.push('xcode-storage')
+plugins.push('adobe-xd')
 
 function npm(args) {
   const options = { cwd, stdio: 'inherit' }
