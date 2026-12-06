@@ -214,7 +214,8 @@ export default async function activate(orca: OrcaWorkerApi) {
       const { startMcpBridge } = await import('../mcp/bridge.mjs')
       return await startMcpBridge(api, currentIssue)
     } catch (cause) {
-      const reason = 'code' in record(cause) ? String(record(cause).code) : 'bridge startup failed'
+      const failure = record(cause)
+      const reason = 'code' in failure ? String(failure.code) : 'bridge startup failed'
       orca.log(`MantisBT MCP could not start (${reason}). Check the MCP dependencies and reload the plugin.`)
       return async () => {}
     }

@@ -54,7 +54,6 @@ export function mantisClient(config: Connection, request: Fetch = fetch) {
           !/^[A-Za-z0-9+/]+={0,2}$/.test(file.content)) throw Error('Image unavailable.')
       return `data:${imageMime(file)};base64,${file.content}`
     },
-    validate: () => source.validateConnection(config, request),
     async projectFields(gid: string) {
       const item = await projectRecord(id(gid))
       return (item.custom_fields || []).map(entry => {

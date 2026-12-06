@@ -1,5 +1,5 @@
 import { isRecord, record } from './json.ts'
-import { parseConfig, parseFiles, parseIssues, parseProjects, parseUser } from './schema.ts'
+import { parseConfig, parseFiles, parseIssues, parseProjects } from './schema.ts'
 import type { ResourceId } from './schema.ts'
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>
@@ -87,8 +87,6 @@ const id = (value: unknown) => encodeURIComponent(String(value));
 const query = (options: Query) => Object.entries(options).filter(([, value]) => value != null)
   .map(([key, value]) => `${id(key)}=${id(value)}`).join('&');
 
-export const getUser = (connection: Connection, user: ResourceId = 'me', request: Fetch = fetch) =>
-  mantisRequest(connection, `/users/${id(user)}`, parseUser, request);
 export const listProjects = (connection: Connection, request: Fetch = fetch) =>
   mantisRequest(connection, '/projects', parseProjects, request);
 export const getProject = (connection: Connection, project: ResourceId, request: Fetch = fetch) =>

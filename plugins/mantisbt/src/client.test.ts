@@ -6,15 +6,12 @@ const config = () => ({ url: `https://mantis-${++serial}.example.test`, token: '
 const json = (body: unknown) => new Response(JSON.stringify(body))
 const row = (id = 42, status = 45, project = 12) => ({ id, summary: `Issue ${id}`, project: { id: project, name: 'Project' }, status: { id: status, name: 'assigned', label: 'Assigned', color: '#c2dfff' }, priority: { id: 50, name: 'high' }, severity: { name: 'major' }, category: { name: 'Login' }, handler: { name: 'demo', real_name: 'Demo User' }, reporter: { name: 'reporter' }, resolution: { name: 'open' }, reproducibility: { name: 'always' }, view_state: { name: 'private' }, tags: [{ name: 'regression' }], custom_fields: [{ field: { id: 7, name: 'Release date' }, value: '1704067200' }] })
 const auxiliary = (url: URL) => url.pathname.endsWith('/config') ? { configs: [{ option: 'bug_resolved_status_threshold', value: 50 }] } : { projects: [{ id: 12, name: 'Project', custom_fields: [{ field: { id: 7, name: 'Release date' }, type: { name: 'date' } }] }] }
-test('original Mantis validation accepts flat users/me and project search flattens/deduplicates nested subprojects', async () => {
+test('project search flattens and deduplicates nested subprojects', async () => {
   let projectReads = 0
   const api = mantisClient(config(), async value => {
-    const url = new URL(value)
-    if (url.pathname.endsWith('/users/me')) return json({ id: 7, name: 'demo' })
     projectReads++
     return json({ projects: [{ id: 12, name: 'Main', subProjects: [{ id: 13, name: 'Child' }] }, { id: 13, name: 'Child' }] })
   })
-  await api.validate()
   assert.equal((await api.projects()).items.length, 2)
   const result = await api.projects(null, 'Main Child')
   assert.equal(result.items[0].id, '13'); assert.equal(result.items[0].workspaceName, 'Main')

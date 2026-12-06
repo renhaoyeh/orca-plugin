@@ -14,12 +14,6 @@ const fieldDefinitions = new Map<string, Promise<Field[]>>();
 const pageSize = 20;
 const id = (value: ResourceId) => encodeURIComponent(String(value));
 
-export async function validateConnection(connection: Connection, request: Fetch = fetch) {
-  const me = await mantisApi.getUser(connection, 'me', request);
-  if (!me.id) throw new Error('The server did not return a MantisBT user. Check the server URL.');
-  return me;
-}
-
 export async function searchProjects(connection: Connection, query: string, request: Fetch = fetch) {
   const key = JSON.stringify([normalizeUrl(connection.url), connection.token]);
   let cached = projectLists.get(key);

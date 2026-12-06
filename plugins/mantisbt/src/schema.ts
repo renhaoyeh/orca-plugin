@@ -43,8 +43,7 @@ const parseRef: Parse<Ref> = value => {
   return parsed === undefined ? undefined : { id: parsed, name: text(name) }
 }
 const parseStatus: Parse<Status> = value => {
-  const status = record(value)
-  return isRecord(value) ? { id: finite(status.id), name: text(status.name), label: text(status.label), color: text(status.color) } : undefined
+  return isRecord(value) ? { id: finite(value.id), name: text(value.name), label: text(value.label), color: text(value.color) } : undefined
 }
 const parseNameOnly: Parse<{ name?: string }> = value => isRecord(value) ? { name: text(value.name) } : undefined
 
@@ -122,7 +121,6 @@ export const parseProjects = (body: unknown): ProjectsResponse => {
   const { projects, project } = record(body)
   return { projects: list(projects, parseProject), project: parseProject(project) }
 }
-export const parseUser = (body: unknown): { id?: ResourceId } => ({ id: resourceId(record(body).id) })
 export const parseIssues = (body: unknown): IssuesResponse => ({ issues: list(record(body).issues, parseIssue) })
 export const parseConfig = (body: unknown): ConfigResponse => ({
   configs: list(record(body).configs, config => {
