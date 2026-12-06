@@ -55,9 +55,10 @@ export function createWorker(deps = { readIdentity, saveIdentity, openPanel }, g
     }
     orca.panels.handle('identity.save', input => withSaveTarget(input, (cwd, beforeCommit) => deps.saveIdentity(cwd, input, { beforeCommit })))
     orca.panels.handle('github.bind', input => withSaveTarget(input, async (cwd, beforeCommit) => {
-      if (input.account) {
+      const { account: requested } = input
+      if (requested) {
         const accounts = await github.listGitHubAccounts()
-        if (!accounts.some(account => account.available && account.host === input.account!.host && account.login === input.account!.login)) throw Error('GitHub account is unavailable. Refresh before binding.')
+        if (!accounts.some(account => account.available && account.host === requested.host && account.login === requested.login)) throw Error('GitHub account is unavailable. Refresh before binding.')
       }
       return push.savePushBinding(cwd, input, { beforeCommit })
     }))

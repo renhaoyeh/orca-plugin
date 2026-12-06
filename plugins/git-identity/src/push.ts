@@ -1,17 +1,18 @@
 import { runner, readIdentity, mutateRepository, type CommandOptions, type GitOptions, type Revision } from './git.ts'
 import type { PushAccount } from './protocol.ts'
+import { parsePushAccount, record } from './account.ts'
 
 type Git = ReturnType<typeof runner>
 type ConfigEntry = { key: string; values: string[] }
 type SavedBinding = PushAccount & { version: 1; previous: ConfigEntry[] }
 
 const metadataKey = 'orca.githubbinding'
-const valid = (account: PushAccount) => account && typeof account.host === 'string' && typeof account.login === 'string'
-  && /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(account.host) && /^[a-z0-9][a-z0-9_.-]*$/i.test(account.login)
+const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string')
 // Same routing as herdr-zed: evaluated by Git's shell only when credentials are requested.
 export function credentialConfig(account: PushAccount): ConfigEntry[] {
-  if (!valid(account)) throw Error('Invalid GitHub account.')
-  const { host, login } = account
+  const parsed = parsePushAccount(account)
+  if (!parsed) throw Error('Invalid GitHub account.')
+  const { host, login } = parsed
   const helper = '!f() { [ "$1" = get ] || return 0; '
     + 'protocol=; host=; while IFS= read -r line && [ -n "$line" ]; do '
     + 'case "$line" in protocol=*) protocol=${line#protocol=};; host=*) host=${line#host=};; esac; done; '
@@ -29,16 +30,28 @@ async function values(git: Git, cwd: string, file: string, key: string) {
   const raw = await git(cwd, ['config', '--file', file, '--null', '--get-all', key])
   return raw ? raw.slice(0, -1).split('\0') : []
 }
+function parseSavedBinding(value: unknown): SavedBinding | undefined {
+  const raw = record(value)
+  const account = parsePushAccount(raw)
+  if (!account || raw.version !== 1 || !Array.isArray(raw.previous)) return
+  const expected = credentialConfig(account)
+  if (raw.previous.length !== expected.length) return
+  const previous: ConfigEntry[] = []
+  for (const [index, entry] of raw.previous.entries()) {
+    const { key, values } = record(entry)
+    if (key !== expected[index].key || !isStringList(values)) return
+    previous.push({ key, values })
+  }
+  return { ...account, version: 1, previous }
+}
 async function binding(git: Git, cwd: string, file: string): Promise<SavedBinding | null> {
   const rows = await values(git, cwd, file, metadataKey)
   if (!rows.length) return null
   try {
     if (rows.length !== 1) throw Error()
-    const record: SavedBinding = JSON.parse(rows[0])
-    if (!valid(record) || record.version !== 1 || !Array.isArray(record.previous)) throw Error()
-    const expected = credentialConfig(record)
-    if (record.previous.length !== expected.length || record.previous.some((entry, i) => entry.key !== expected[i].key || !Array.isArray(entry.values) || entry.values.some(value => typeof value !== 'string'))) throw Error()
-    return record
+    const saved = parseSavedBinding(JSON.parse(rows[0]))
+    if (!saved) throw Error()
+    return saved
   } catch { throw Error('GitHub binding metadata is invalid. Inspect repository config before changing the binding.') }
 }
 async function intact(git: Git, cwd: string, file: string, account: PushAccount) {
@@ -49,11 +62,11 @@ async function intact(git: Git, cwd: string, file: string, account: PushAccount)
 }
 export async function readPushBinding(cwd: string, options: CommandOptions = {}) {
   const identity = await readIdentity(cwd, options), git = runner(options)
-  const record = await binding(git, cwd, identity.configPath)
-  return record ? { host: record.host, login: record.login, managed: await intact(git, cwd, identity.configPath, record) } : null
+  const saved = await binding(git, cwd, identity.configPath)
+  return saved ? { host: saved.host, login: saved.login, managed: await intact(git, cwd, identity.configPath, saved) } : null
 }
 export async function savePushBinding(cwd: string, input: Revision & { account: PushAccount | null }, options: GitOptions = {}) {
-  if (input.account !== null && !valid(input.account)) throw Error('Invalid GitHub account.')
+  if (input.account !== null && !parsePushAccount(input.account)) throw Error('Invalid GitHub account.')
   return mutateRepository(cwd, input, async (git, file) => {
     async function replace(entry: ConfigEntry) {
       await git(cwd, ['config', '--file', file, '--unset-all', entry.key])

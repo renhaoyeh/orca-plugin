@@ -3,6 +3,7 @@ import { promisify } from 'node:util'
 import { readFile, lstat, open, rename, unlink, chmod } from 'node:fs/promises'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { errorCode, record } from './account.ts'
 import { localEnvironment } from './local-env.ts'
 import type { Identity } from './protocol.ts'
 
@@ -12,7 +13,6 @@ export type CommandOptions = {
 }
 export type GitOptions = CommandOptions & { beforeCommit?: () => void | Promise<void>; allowOverrides?: boolean }
 export type Revision = Pick<Identity, 'repoPath' | 'revision'>
-type CommandError = Omit<NodeJS.ErrnoException, 'code'> & { stdout?: string; stderr?: string; code?: string | number }
 
 const execute = promisify(execFile)
 
@@ -29,7 +29,7 @@ export function runner(options: CommandOptions = {}) {
         env: gitEnvironment(options.env), windowsHide: true, timeout: 10000, maxBuffer: 1024 * 1024,
       })).stdout
     } catch (cause) {
-      const error = cause as CommandError
+      const error = record(cause)
       // Missing config is an ordinary unset value, not a process failure.
       if (((error.code === 1 && (args.includes('--get') || args.includes('--get-all'))) || (error.code === 5 && args.includes('--unset-all'))) && !error.stdout && !error.stderr) return ''
       throw Error('Git could not read or update this repository. Check Git installation, repository access and config locks.')
@@ -50,7 +50,7 @@ async function configFile(file: string) {
     if (!stat.isFile() || stat.isSymbolicLink()) throw Error('Repository config must be a regular file, not a symbolic link.')
     return { bytes: await readFile(file), mode: stat.mode }
   } catch (cause) {
-    if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return { bytes: Buffer.alloc(0), mode: 0o600 }
+    if (errorCode(cause) === 'ENOENT') return { bytes: Buffer.alloc(0), mode: 0o600 }
     throw cause
   }
 }
@@ -114,7 +114,7 @@ export async function mutateRepository(cwd: string, input: Revision, edit: (git:
     await rename(lock, current.configPath)
     owned = false
   } catch (cause) {
-    if ((cause as NodeJS.ErrnoException).code === 'EEXIST') throw Error('Git config is locked by another operation. Wait, then try again.')
+    if (errorCode(cause) === 'EEXIST') throw Error('Git config is locked by another operation. Wait, then try again.')
     throw cause
   } finally {
     if (owned) await unlink(lock).catch(() => {})
