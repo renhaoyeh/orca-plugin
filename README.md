@@ -44,3 +44,17 @@ npx -y -p typescript tsc -p ./plugins/git-identity
 Generated `.orca/` types and screenshots, tool caches and local secrets are ignored.
 Only source, manifests, tests and documentation belong in Git. Nothing is published
 or installed automatically from this repository.
+
+### External skills
+
+The skills in `.agents/skills/` are checked into Git, with versions recorded in
+[`skills-lock.json`](skills-lock.json). A normal clone already includes them.
+[AGENTS.md](AGENTS.md) tells agents, including Claude Code, which skills to read.
+
+Use the [skills CLI](https://github.com/vercel-labs/skills) from the repository
+root to manage these files and keep the lockfile in sync.
+
+- Restore missing skills with `npx skills install -a codex`.
+- Add a skill with `npx skills add <owner/repo> -s <skill> -a codex`, then
+  record its license in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Update project skills with `npx skills update -p`.
