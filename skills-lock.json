@@ -7,6 +7,27 @@
       "source": "cursor/plugins",
       "sourceType": "github"
     },
+    "principle-fix-root-causes": {
+      "commit": "ab87fbc2134ca71833bfb23e44ac4cb398960053",
+      "computedHash": "caa4470c10bb7e5c58fac5da77154c5536a89e4549e292f8ecff8ac61b2b4546",
+      "skillPath": "harness/pstack/claude-code/skills/principle-fix-root-causes/SKILL.md",
+      "source": "cursor/plugins",
+      "sourceType": "github"
+    },
+    "principle-minimize-reader-load": {
+      "commit": "ab87fbc2134ca71833bfb23e44ac4cb398960053",
+      "computedHash": "97f5f52cf69ce89e0fb1fc9c1e150cf2e7cb75fe6e48b1bee29d62d253bccfed",
+      "skillPath": "harness/pstack/claude-code/skills/principle-minimize-reader-load/SKILL.md",
+      "source": "cursor/plugins",
+      "sourceType": "github"
+    },
+    "principle-subtract-before-you-add": {
+      "commit": "ab87fbc2134ca71833bfb23e44ac4cb398960053",
+      "computedHash": "97e61b7e5e8fa4aa1673b1d1d3a5508f5f36cc2f888866caf68992469569171e",
+      "skillPath": "harness/pstack/claude-code/skills/principle-subtract-before-you-add/SKILL.md",
+      "source": "cursor/plugins",
+      "sourceType": "github"
+    },
     "principle-type-system-discipline": {
       "commit": "ab87fbc2134ca71833bfb23e44ac4cb398960053",
       "computedHash": "f8182ea7c103809db288517b608c868dc304dd5ccc63c0bfb5fb9f7fd9632751",

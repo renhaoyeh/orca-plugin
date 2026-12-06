@@ -7,6 +7,12 @@ Before editing any `.ts` or `.tsx` file, read and apply
 `.agents/skills/principle-type-system-discipline/SKILL.md` first and refers to
 `.agents/skills/principle-boundary-discipline/SKILL.md`. Read those too.
 
+Also apply these when writing or changing code:
+
+- `.agents/skills/principle-fix-root-causes/SKILL.md`
+- `.agents/skills/principle-subtract-before-you-add/SKILL.md`
+- `.agents/skills/principle-minimize-reader-load/SKILL.md`
+
 ## External skills
 
 Skills from other projects are managed with the [skills CLI](https://github.com/vercel-labs/skills)

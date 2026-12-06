@@ -8,6 +8,9 @@ Skills in `.agents/skills/` installed from [cursor/plugins](https://github.com/c
 - `typescript-best-practices`
 - `principle-type-system-discipline`
 - `principle-boundary-discipline`
+- `principle-fix-root-causes`
+- `principle-subtract-before-you-add`
+- `principle-minimize-reader-load`
 
 ```
 MIT License
