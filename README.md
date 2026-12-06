@@ -13,6 +13,57 @@ manifest, source, tests and README under `plugins/`.
 | [Adobe XD](plugins/adobe-xd/README.md) | Export and reopen interactive previews from public XD shares. Includes MCP tools for inspecting and exporting designs. |
 | [Xcode Storage](plugins/xcode-storage/README.md) | Review Xcode DerivedData disk usage and delete selected cache folders on macOS. |
 
+## Install from a checkout
+
+Installation from a checkout requires Orca and Node.js 22.6 or later.
+To install all supported plugins, run this from the repository root:
+
+```sh
+node scripts/install-plugins.mjs
+```
+
+The script prepares the MCP dependencies, builds Adobe XD, and installs the
+plugins available on your platform. It loads Asana and MantisBT from their
+development folders, keeps any other plugins already loaded in development mode
+in that mode, and includes Xcode Storage on macOS. When Orca requests approval,
+review its access report and confirm in the same terminal.
+
+### Install individual plugins
+
+```sh
+orca plugin install ./plugins/git-identity --json
+orca plugin install ./plugins/agent-usage --json
+orca plugin install ./plugins/global-instructions --json
+```
+
+On macOS, install Xcode Storage with:
+
+```sh
+orca plugin install ./plugins/xcode-storage --json
+```
+
+Install the MCP dependencies for Asana and MantisBT, then load each plugin
+from its development folder:
+
+```sh
+npm ci --prefix plugins/asana/mcp
+orca plugin dev load ./plugins/asana --json
+
+npm ci --prefix plugins/mantisbt/mcp
+orca plugin dev load ./plugins/mantisbt --json
+```
+
+Build and install Adobe XD:
+
+```sh
+npm ci --prefix plugins/adobe-xd/mcp
+npm run build --prefix plugins/adobe-xd/mcp
+orca plugin install ./plugins/adobe-xd/mcp/dist/orca-plugin --json
+```
+
+When Orca requests approval, review the access report and rerun the command it
+prints with `--approve` and the generated fingerprint.
+
 On macOS, Git Identity, Asana, MantisBT, Agent Usage and Adobe XD can locate
 the bundled Orca CLI when the desktop worker has a limited PATH. The worker
 uses `ORCA_CLI_COMMAND` when supplied, then checks its app bundle and standard
@@ -23,8 +74,7 @@ outside those locations, make the CLI available to the worker via PATH or set
 ## Development
 
 TypeScript tests generally live alongside source in `src/`. Asana and MantisBT
-also have stdio smoke tests in `mcp/`. Adobe XD bundles its worker and MCP
-implementation before installation. See its [build and install instructions](plugins/adobe-xd/README.md).
+also have stdio smoke tests in `mcp/`.
 
 Run from the repository root:
 
