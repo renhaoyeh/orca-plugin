@@ -5,12 +5,13 @@ import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { BigIntStats } from 'node:fs'
+import { record } from './json.ts'
 import type { CacheFolder, RemovalResult } from './protocol.ts'
 
 const run = promisify(execFile)
 const rootParts = ['Library', 'Developer', 'Xcode', 'DerivedData']
 const isAbsent = (error: unknown) => {
-  const { code } = error as NodeJS.ErrnoException
+  const { code } = record(error)
   return code === 'ENOENT' || code === 'ENOTDIR'
 }
 const isFolderName = (name: unknown): name is string => typeof name === 'string' && name.length > 0 &&
@@ -39,9 +40,10 @@ function derivedDataRoot(home: string) {
 export function parseWorkspace(text: string) {
   const raw = /<key>\s*WorkspacePath\s*<\/key>\s*<string>([^<]*)<\/string>/.exec(text)?.[1]
   if (!raw) return null
-  const entities = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }
+  const entities = new Map([['lt', '<'], ['gt', '>'], ['quot', '"'], ['apos', "'"], ['amp', '&']])
   const path = raw.replace(/&(lt|gt|quot|apos|amp|#\d+|#x[a-f\d]+);/gi, (match, entity) => {
-    if (Object.hasOwn(entities, entity)) return entities[entity as keyof typeof entities]
+    const named = entities.get(entity)
+    if (named !== undefined) return named
     if (!entity.startsWith('#')) return match
     const code = entity[1].toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : Number(entity.slice(1))
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match
@@ -136,27 +138,28 @@ export async function scan(home: string, signal?: AbortSignal): Promise<CacheFol
   return folders.sort((a, b) => (b.size ?? -1) - (a.size ?? -1) || a.id.localeCompare(b.id))
 }
 
-export function remove(home: string, selected: readonly ({ id?: unknown; identity?: unknown } | null | undefined)[]): RemovalResult {
+// Selections come from the panel; each entry is checked here and a bad one is reported, not thrown.
+export function remove(home: string, selected: readonly unknown[]): RemovalResult {
   const removed = []
   const errors = []
   const seen = new Set()
   for (const item of selected) {
-    const id = item?.id
+    const { id, identity } = record(item)
     try {
-      if (!isFolderName(id) || typeof item?.identity !== 'string') throw new Error('Invalid folder selection.')
+      if (!isFolderName(id) || typeof identity !== 'string') throw new Error('Invalid folder selection.')
       if (seen.has(id)) continue
       seen.add(id)
       const root = derivedDataRoot(home)
       const path = join(root, id)
       // Recheck the directory and its identity immediately before removing it.
       // Recursive rm unlinks symlinks inside the folder instead of following them.
-      if (identityOf(directoryInfo(path)) !== item.identity) {
+      if (identityOf(directoryInfo(path)) !== identity) {
         throw new Error('Folder changed since the scan. Refresh and select it again.')
       }
       rmSync(path, { recursive: true })
       removed.push(id)
     } catch (error) {
-      const message = isAbsent(error) ? 'Folder is no longer available.' : (error as Error).message
+      const message = isAbsent(error) ? 'Folder is no longer available.' : error instanceof Error ? error.message : String(error)
       errors.push(typeof id === 'string' ? id + ': ' + message : message)
     }
   }
