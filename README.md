@@ -3,15 +3,32 @@
 Personal plugins for Orca on Windows and macOS. Each plugin has its own
 manifest, source, tests and README under `plugins/`.
 
+## Agent management
+
+| Plugin | Description |
+| --- | --- |
+| [Agent Usage](plugins/agent-usage/README.md) | Account usage, reset times and optional automatic Codex account switching. |
+| [Global Instructions](plugins/global-instructions/README.md) | Set up shared instructions for Codex and Claude Code and review template updates. |
+
+## Work tracking
+
+| Plugin | Description |
+| --- | --- |
+| [Asana](plugins/asana/README.md) | Personal access token connection, project picker, read-only tasks and inline details/comments. |
+| [MantisBT](plugins/mantisbt/README.md) | API token connection, project picker, read-only issues and inline details/comments. |
+
+## Development utilities
+
 | Plugin | Description |
 | --- | --- |
 | [Git Identity](plugins/git-identity/README.md) | Repository Git identity editing, gh account discovery and per-repo push-account binding. |
-| [MantisBT](plugins/mantisbt/README.md) | API token connection, project picker, read-only issues and inline details/comments. |
-| [Asana](plugins/asana/README.md) | Personal access token connection, project picker, read-only tasks and inline details/comments. |
-| [Agent Usage](plugins/agent-usage/README.md) | Account usage, reset times and optional automatic Codex account switching. |
-| [Global Instructions](plugins/global-instructions/README.md) | Set up shared instructions for Codex and Claude Code and review template updates. |
-| [Adobe XD](plugins/adobe-xd/README.md) | Export and reopen interactive previews from public XD shares. Includes MCP tools for inspecting and exporting designs. |
 | [Xcode Storage](plugins/xcode-storage/README.md) | Review Xcode DerivedData disk usage and delete selected cache folders on macOS. |
+
+## Design inspection
+
+| Plugin | Description |
+| --- | --- |
+| [Adobe XD](plugins/adobe-xd/README.md) | Export and reopen interactive previews from public XD shares. Includes MCP tools for inspecting and exporting designs. |
 
 ## Install from a checkout
 
