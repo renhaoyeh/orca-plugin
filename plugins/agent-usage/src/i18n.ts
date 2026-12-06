@@ -1,4 +1,5 @@
 const messages: Record<string, [string, string]> = {
+  'Template changes (+ added, − removed)': ['範本變更（+ 新增，− 刪除）', '模板变更（+ 新增，− 删除）'],
   'View instructions': ['查看指令', '查看指令'],
   'Close': ['關閉', '关闭'],
   'Current shared file': ['目前的共用檔', '当前的共享文件'],

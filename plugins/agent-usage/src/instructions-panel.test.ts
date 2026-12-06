@@ -1,6 +1,6 @@
 import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from './panel'
-import { updateWorkflowPreset, orcaWorkflowPreset } from './instructions-preset'
+import { updateWorkflowPreset, orcaWorkflowPreset, workflowUpdateDiff } from './instructions-preset'
 import { type InstructionsView } from './protocol'
 
 const common = '# Shared rules'
@@ -63,7 +63,7 @@ test('Global instructions saves one read-only preview and connects only the sele
     assert.equal(mounted.find({ type: 'Button', text: 'Preview' }), null)
     await mounted.press({ text: 'Update from template' })
     assert.equal(mounted.find({ type: 'Textarea' }), null)
-    assert.equal(mounted.find({ type: 'CodeView' })?.props.code, updateWorkflowPreset(common))
+    assert.equal(mounted.find({ type: 'CodeView' })?.props.code, workflowUpdateDiff(common, updateWorkflowPreset(common)))
     assert.ok(mounted.find({ text: commonPath }))
     assert.equal(mounted.find({ type: 'Button', text: 'Save instructions' })?.props.variant, 'solid')
     assert.equal(mounted.find({ type: 'Button', text: 'Save instructions' })?.props.tone, 'accent')
@@ -124,10 +124,12 @@ test('Connect asks for confirmation if a legacy Claude file would be removed', a
   }
 })
 
-test('workflow preset appends to the draft, stays unsaved until Save, and cannot be inserted twice', async () => {
-  const original = '# Keep these rules\n'
+test('workflow preview shows the changed lines and saves the complete template', async () => {
+  const original = orcaWorkflowPreset
+  const oldLine = 'Run focused tests and inspect visual changes at the relevant size.'
+  const edited = original.replace(oldLine, 'Run every test.')
   const calls: string[] = []
-  let current = view(original)
+  let current = view(edited)
   const evaluation = { code: 'disabled' as const, checkedAt: 0, lastAttemptAt: 0, lastSwitchAt: 0 }
   const mounted = await mount(panel, { locale: 'en-US', host: mockHost({ requests: {
     'usage.read': () => ({ rows: [], balance: { settings: { enabled: false, accountIds: [] }, accounts: [], currentAccountId: '', next: evaluation, evaluation } }),
@@ -145,7 +147,10 @@ test('workflow preset appends to the draft, stays unsaved until Save, and cannot
     const insert = () => mounted.find({ type: 'Button', text: 'Update from template' })!
     assert.equal(insert().props.variant, 'solid')
     await mounted.press(insert())
-    assert.equal(mounted.find({ type: 'CodeView' })?.props.code, updateWorkflowPreset(original))
+    const oldRule = edited.split('\n').find(line => line.includes('Run every test.'))
+    const newRule = original.split('\n').find(line => line.includes(oldLine))
+    assert.ok(mounted.find({ text: 'Template changes (+ added, − removed)' }))
+    assert.equal(mounted.find({ type: 'CodeView' })?.props.code, `- ${oldRule}\n+ ${newRule}`)
     assert.equal(mounted.find({ type: 'Textarea' }), null)
     assert.deepEqual(calls, [])
     assert.equal(insert(), null)
@@ -177,7 +182,10 @@ test('workflow preset replaces the complete CRLF workflow while preserving other
     assert.equal(mounted.find({ type: 'Button', text: 'Insert Orca workflow' }), null)
     await mounted.press({ text: 'Update from template' })
     const added = before + orcaWorkflowPreset.replaceAll('\n', '\r\n') + '\r\n' + after
-    assert.equal(mounted.find({ type: 'CodeView' })?.props.code, added)
+    const diff = mounted.find({ type: 'CodeView' })?.props.code
+    assert.equal(diff, workflowUpdateDiff(crlf, added))
+    assert.match(diff ?? '', /- Existing workflow details/)
+    assert.equal(diff?.includes('Keep these too.'), false)
     assert.equal(/(?<!\r)\n/.test(added), false)
     assert.equal(mounted.find({ type: 'Button', text: 'Update from template' }), null)
     assert.deepEqual(mounted.errors, [])
@@ -259,10 +267,10 @@ test('refresh rebuilds an out-of-date read-only preview with external changes in
     failRead = true
     await mounted.press({ text: 'Refresh instructions' })
     assert.equal(mounted.find({ type: 'Button', text: 'Save instructions' })?.props.disabled, true)
-    assert.equal(mounted.find({ type: 'CodeView' })?.props.code, updateWorkflowPreset(initial))
+    assert.equal(mounted.find({ type: 'CodeView' })?.props.code, workflowUpdateDiff(initial, updateWorkflowPreset(initial)))
     failRead = false
     await mounted.press({ text: 'Refresh instructions' })
-    assert.equal(mounted.find({ type: 'CodeView' })?.props.code, updateWorkflowPreset(disk))
+    assert.equal(mounted.find({ type: 'CodeView' })?.props.code, workflowUpdateDiff(disk, updateWorkflowPreset(disk)))
     await mounted.press({ text: 'Save instructions' })
     assert.equal(current.common, updateWorkflowPreset(disk))
     await mounted.press(mounted.findAll({ type: 'Button', text: 'Connect' })[0])

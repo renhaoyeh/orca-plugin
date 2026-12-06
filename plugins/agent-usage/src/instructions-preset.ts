@@ -85,3 +85,43 @@ export function updateWorkflowPreset(text: string): string {
   if (existing.replaceAll('\r\n', '\n').trimEnd() === orcaWorkflowPreset.trimEnd()) return text
   return text.slice(0, from) + preset + (boundary < text.length ? eol : '') + text.slice(boundary)
 }
+
+export function workflowUpdateDiff(current: string, updated: string): string {
+  const before = current.split(/\r?\n/)
+  const after = updated.split(/\r?\n/)
+  let start = 0
+  while (start < before.length && start < after.length && before[start] === after[start]) start++
+  let oldEnd = before.length
+  let newEnd = after.length
+  while (oldEnd > start && newEnd > start && before[oldEnd - 1] === after[newEnd - 1]) {
+    oldEnd--
+    newEnd--
+  }
+  const removed = before.slice(start, oldEnd)
+  const added = after.slice(start, newEnd)
+  // With the shared prefix and suffix trimmed, the new side is bounded by the starter template.
+  const width = added.length + 1
+  const matches = new Uint32Array((removed.length + 1) * width)
+  for (let i = removed.length - 1; i >= 0; i--) {
+    for (let j = added.length - 1; j >= 0; j--) {
+      const cell = i * width + j
+      matches[cell] = removed[i] === added[j] ? 1 + matches[cell + width + 1]
+        : Math.max(matches[cell + width], matches[cell + 1])
+    }
+  }
+  const changes: string[] = []
+  let i = 0
+  let j = 0
+  while (i < removed.length || j < added.length) {
+    const cell = i * width + j
+    if (i < removed.length && j < added.length && removed[i] === added[j]) {
+      i++
+      j++
+    } else if (i < removed.length && (j === added.length || matches[cell + width] >= matches[cell + 1])) {
+      changes.push('- ' + removed[i++])
+    } else {
+      changes.push('+ ' + added[j++])
+    }
+  }
+  return changes.join('\n')
+}

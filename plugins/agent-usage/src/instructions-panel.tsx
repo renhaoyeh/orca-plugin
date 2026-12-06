@@ -1,7 +1,7 @@
 import { atom, read, set, plugin, Badge, Box, Button, Callout, Code, CodeView, Heading, Row, Stack, Text } from 'orca'
 import { type InstructionPreview, type InstructionTarget, type InstructionsView } from './protocol'
 import { ProviderIcon } from './provider-icon'
-import { updateWorkflowPreset } from './instructions-preset'
+import { updateWorkflowPreset, workflowUpdateDiff } from './instructions-preset'
 
 const view = atom<InstructionsView | null>(null)
 const pending = atom(false)
@@ -61,6 +61,7 @@ export function InstructionsPanel({ t, signal }: Props) {
   const workflowDraft = updateWorkflowPreset(text)
   const workflowAction = text.trim() ? 'Update from template' : 'Use starter template'
   const canMerge = !!current && workflowDraft !== text
+  const showDiff = canMerge && !!text.trim()
   const needsRefresh = stale || !!problem && (!current || problem === 'This instruction file cannot be connected. Refresh and try again.' || problem === 'Could not read instructions.')
   const canApply = !!text.trim() && !isReviewing && !needsRefresh
 
@@ -116,8 +117,8 @@ export function InstructionsPanel({ t, signal }: Props) {
       {current && <Code block>{current.commonPath}</Code>}
       {isReviewing
         ? <Stack gap="xs">
-          <Text size="sm" muted>{t(canMerge ? 'This preview uses the template from the orca-plugin project.' : 'Current shared file')}</Text>
-          <CodeView code={workflowDraft} wrap maxHeight="none" />
+          <Text size="sm" muted>{t(showDiff ? 'Template changes (+ added, − removed)' : canMerge ? 'This preview uses the template from the orca-plugin project.' : 'Current shared file')}</Text>
+          <CodeView code={showDiff ? workflowUpdateDiff(text, workflowDraft) : workflowDraft} language={showDiff ? 'diff' : undefined} wrap maxHeight="none" />
         </Stack>
         : current && canMerge && !!text.trim() && <Text size="sm" muted>{t('A template update is available. Review it before saving.')}</Text>}
       {current && !text.trim() && current.targets.some(target => target.state === 'unconnected' || target.state === 'migration') &&
