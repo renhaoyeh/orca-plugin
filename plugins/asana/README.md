@@ -103,7 +103,8 @@ and `activity_limit` to request 0–30 of each. Truncation flags mark shortened 
 
 The tools use the encrypted Asana connection already saved by the plugin. The new
 list and GID-based reads can access projects and tasks visible to that connection.
-Agents must be in a recognized Orca workspace on the same host. When multiple
+Agents must be in a recognized Orca workspace on the same host. On macOS, the
+worker resolves local directory aliases when matching the Agent's working directory. When multiple
 workspaces share a folder, the launch-provided workspace identity disambiguates them.
 Requires Orca 1.4.276+ and Node.js 22+. Install MCP dependencies with
 `npm ci --prefix plugins/asana/mcp` before loading the plugin.

@@ -92,7 +92,8 @@ and verification reports are available alongside the images.
 
 Exports are created in the local Orca app data directory (`%LOCALAPPDATA%\Orca\Adobe XD\exports` on Windows, or
 `~/.local/share/orca/adobe-xd/exports` elsewhere). Each export has a
-fresh directory and uses a restrictive CSP. A single-screen export embeds its images. No source
+fresh directory and uses a restrictive CSP. When the app data location uses a
+directory alias, export results and saved history use the same resolved paths. A single-screen export embeds its images. No source
 snapshot is modified. Adobe share URL tokens are used only for requests and
 are not included in tool results or exported HTML. Missing images are listed
 as warnings. Preview output uses fixed coordinates and does not run source

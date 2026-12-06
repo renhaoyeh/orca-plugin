@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, writeFile, realpath, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, writeFile, realpath, rm } from 'node:fs/promises';
 import { join, relative, isAbsolute, parse, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -55,11 +55,25 @@ export async function checkedExportFile(directory: string, path: string): Promis
   return target;
 }
 
+export async function checkedExportRoot(home: string): Promise<string> {
+  const root = exportRoot(await realpath(home));
+  if (!(await lstat(root)).isDirectory() || await realpath(root) !== root) {
+    throw Error('The XD exports folder must be inside the Orca Adobe XD data folder.');
+  }
+  return root;
+}
+
 export async function checkedExport(home: string, directory: string) {
-  const root = await realpath(exportRoot(home));
+  const root = await checkedExportRoot(home);
   let target: string;
-  try { target = await checkedExportFile(root, relative(root, directory)); }
-  catch { throw Error('Use a directory returned by export_xd in the local Orca app data directory.'); }
+  try {
+    if (!isAbsolute(directory)) throw Error('Expected an absolute export directory.');
+    // Accept an older export path spelled beneath the configured home alias.
+    const fromAlias = relative(exportRoot(home), directory);
+    const candidate = !isAbsolute(fromAlias) && fromAlias !== '..' && !fromAlias.startsWith('..' + sep)
+      ? fromAlias : relative(root, directory);
+    target = await checkedExportFile(root, candidate);
+  } catch { throw Error('Use a directory returned by export_xd in the local Orca app data directory.'); }
   const marker = exportManifestSchema.safeParse(JSON.parse(await readFile(await checkedExportFile(target, 'export.json'), 'utf8')));
   if (!marker.success) throw Error('This is not an XD export or its manifest is invalid.');
   return { directory: target, manifest: marker.data };
@@ -197,7 +211,7 @@ ${swatches ? `<ul id="specs-swatches">${swatches}</ul><p id="palette-status" rol
 
 async function newExport(home: string) {
   await mkdir(exportRoot(home), { recursive: true });
-  return mkdtemp(join(exportRoot(home), 'xd-'));
+  return mkdtemp(join(await checkedExportRoot(home), 'xd-'));
 }
 
 function exportResult(directory: string, screens: Screen[], warnings: Warning[]) {

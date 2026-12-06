@@ -1,8 +1,8 @@
-import { lstat, mkdtemp, open, readdir, realpath, rename, rm, rmdir } from 'node:fs/promises';
+import { lstat, mkdtemp, open, readdir, rename, rm, rmdir } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { checkedExport, checkedExportFile, exportRoot } from './export.ts';
+import { checkedExport, checkedExportFile, checkedExportRoot } from './export.ts';
 
 const savedId = z.string().regex(/^xd-[a-zA-Z0-9]{6}$/);
 export const savedPreviewInput = z.object({ id: savedId });
@@ -10,14 +10,6 @@ export const openPreviewInput = savedPreviewInput.extend({ target: z.enum(['orca
 export type OpenPreviewInput = z.input<typeof openPreviewInput>;
 export const removePreviewsInput = z.strictObject({ ids: z.array(savedId).min(1), confirmed: z.literal(true) });
 export type RemovePreviewsInput = z.input<typeof removePreviewsInput>;
-
-async function checkedExportRoot(home: string): Promise<string> {
-  const root = exportRoot(await realpath(home));
-  if (!(await lstat(root)).isDirectory() || await realpath(root) !== root) {
-    throw Error('The XD exports folder must be inside the Orca Adobe XD data folder.');
-  }
-  return root;
-}
 
 async function checkedPreviewPage(directory: string, page: string): Promise<string> {
   const expected = join(directory, page);

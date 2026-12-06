@@ -12,3 +12,11 @@ test('restores omitted worker profile paths so gh and Git see the same local acc
   assert.equal(localEnvironment({ ...source, APPDATA: 'custom', GH_CONFIG_DIR: 'chosen' }, 'win32').APPDATA, 'custom')
   assert.equal(localEnvironment({ ...source, GH_CONFIG_DIR: 'chosen' }, 'win32').GH_CONFIG_DIR, 'chosen')
 })
+
+test('macOS worker sees the normal user config and package-manager bins with a GUI PATH', () => {
+  const env = localEnvironment({ PATH: '/usr/bin:/bin', GH_CONFIG_DIR: '/custom/gh' }, 'darwin')
+  assert.ok(env.HOME)
+  assert.equal(env.PATH, '/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin')
+  assert.equal(env.GH_CONFIG_DIR, '/custom/gh')
+  assert.equal(localEnvironment({ HOME: '/custom/home' }, 'darwin').HOME, '/custom/home')
+})

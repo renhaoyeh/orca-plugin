@@ -1,3 +1,4 @@
+import { stat } from 'node:fs/promises'
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { IdentityState } from './protocol'
 import { readIdentity, saveIdentity } from './git.ts'
@@ -14,7 +15,12 @@ export function createWorker(deps = { readIdentity, saveIdentity, openPanel }, g
       if (!context?.workspaceId) throw Error('Open a local Git workspace first.')
       const list = await orca.host.call('workspace.list', {})
       const row = list.workspaces.find(item => item.id === context.workspaceId)
-      if (!row || (row.hostId && row.hostId !== 'local') || !/^[a-z]:[\\/]/i.test(row.path)) throw Error('Only local Windows Git workspaces are supported.')
+      if (list.truncated || !row || (row.hostId && row.hostId !== 'local')) throw Error('Open a local Git workspace first.')
+      const absolute = process.platform === 'win32' ? /^[a-z]:[\\/]/i.test(row.path)
+        : process.platform === 'darwin' && /^\/(?!\/)/.test(row.path)
+      if (!absolute || row.path.includes('\0') || !(await stat(row.path).catch(() => null))?.isDirectory()) {
+        throw Error('Open a local Git workspace with a valid directory on macOS or Windows.')
+      }
       return row
     }
     async function refresh(): Promise<IdentityState> {

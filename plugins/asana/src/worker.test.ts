@@ -1,3 +1,6 @@
+import { mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createWorker, type McpRead } from './worker'
 import { detail as exampleDetail } from './fixtures'
@@ -148,6 +151,24 @@ test('MCP selection isolates same-repository workspaces and serves a background 
   assert.equal(new Set(Object.keys(harness.storage).filter(key => key.startsWith('current-task.v1.'))).size, 2)
 })
 
+test('macOS MCP matches a physical cwd to an aliased workspace and still requires an unambiguous identity', async () => {
+  if (process.platform !== 'darwin') return
+  const directory = await mkdtemp(join(tmpdir(), 'asana-cwd-'))
+  try {
+    const alias = join(directory, 'workspace')
+    const cwd = await realpath(directory)
+    await symlink(cwd, alias, 'dir')
+    const harness = await mcpHarness(alias)
+    const scope = JSON.stringify(['local', alias])
+    await harness.handlers['tasks.selection.save']({ workspaceId: 'ws-a', scope, project: '12', id: '42' })
+    assert.equal((await harness.handlers.readTask({ cwd, workspaceId: 'ws-a' })).id, '42')
+    await assert.rejects(harness.handlers.readTask({ cwd }), /unambiguous/)
+    await assert.rejects(harness.handlers.readTask({ cwd: tmpdir(), workspaceId: 'ws-a' }), /does not match/)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 test('MCP rejects a selection change while Asana detail is loading', async () => {
   let release!: (value: typeof exampleDetail) => void
   const harness = await mcpHarness('C:/repo', () => ({ ...fake, detail: () => new Promise<typeof exampleDetail>(resolve => { release = resolve }) }))
@@ -227,10 +248,11 @@ test('get_current_task reads a current task and subtasks through asanaClient fix
     assert.equal(authorization, 'Bearer test-only-token')
     return request(url)
   })
-  const harness = await mcpHarness('C:/Code/orca-plugin', clientFactory)
-  const scope = JSON.stringify(['local', 'C:/Code/orca-plugin'])
+  const workspacePath = process.platform === 'win32' ? 'C:/Code/orca-plugin' : '/code/orca-plugin'
+  const harness = await mcpHarness(workspacePath, clientFactory)
+  const scope = JSON.stringify(['local', workspacePath])
   await harness.handlers['tasks.selection.save']({ workspaceId: 'ws-a', scope, project: '12', id: '42' })
-  const task = await harness.handlers.readTask({ cwd: 'c:/code/ORCA-PLUGIN', workspaceId: 'ws-a' })
+  const task = await harness.handlers.readTask({ cwd: process.platform === 'win32' ? 'c:/code/ORCA-PLUGIN' : workspacePath, workspaceId: 'ws-a' })
   assert.equal(task.title, 'Fixture task')
   assert.equal(task.description, 'Local fixture notes')
   assert.equal(task.comments.length, 30)

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { accessSync, constants, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -71,6 +71,15 @@ function shareSource(input: unknown): string {
 
 function localCli(): string {
   if (process.env.ORCA_CLI_COMMAND) return process.env.ORCA_CLI_COMMAND;
+  if (process.platform === 'darwin') {
+    // GUI workers can have no Orca on PATH. Prefer their own app bundle when recognizable.
+    const contents = /^(.*\.app\/Contents)\/(?:MacOS\/Orca|Helpers\/Orca Agents\.app\/Contents\/MacOS\/Orca Agents)$/.exec(process.execPath)?.[1]
+    for (const base of [contents, '/Applications/Orca.app/Contents', join(homedir(), 'Applications', 'Orca.app', 'Contents')]) {
+      if (!base) continue
+      const cli = join(base, 'Resources', 'bin', 'orca')
+      try { accessSync(cli, constants.X_OK); return cli } catch {}
+    }
+  }
   if (process.platform !== 'win32') return process.platform === 'linux' ? 'orca-ide' : 'orca';
   const installed = join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'),
     'Programs', 'orca', 'resources', 'bin', 'orca.exe');

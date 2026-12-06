@@ -1,3 +1,5 @@
+import { realpath } from 'node:fs/promises'
+import { isAbsolute } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { ConnectionState, FieldOption, Issue, IssueDetail, Page, Project } from './protocol'
 import { storageKey } from './storage-key.ts'
@@ -9,7 +11,11 @@ import { requestCache } from './request-cache'
 import { mantisClient } from './client.ts'
 import { connection, normalizeServer } from './transport.ts'
 export type McpCaller = { cwd: string; workspaceId?: string }
-function normalizedPath(value: string) {
+async function normalizedPath(value: string) {
+  if (process.platform === 'darwin') {
+    // process.cwd() is physical, while Orca may retain /var or a workspace alias.
+    return isAbsolute(value) ? realpath(value).catch(() => value.replace(/\/+$/, '') || '/') : value
+  }
   const path = value.replace(/\\/g, '/').replace(/\/+$/, '') || '/'
   return process.platform === 'win32' ? path.toLowerCase() : path
 }
@@ -18,8 +24,9 @@ async function workspaceScope(orca: OrcaWorkerApi, caller?: McpCaller) {
   if (!caller && !context?.workspaceId) return 'source:mantisbt'
   const list = await orca.host.call('workspace.list', {})
   if (list.truncated) throw Error('Workspace list is incomplete. Cannot safely bind a MantisBT project.')
-  const localMatches = caller ? list.workspaces.filter(row =>
-    (!row.hostId || row.hostId === 'local') && normalizedPath(row.path) === normalizedPath(caller.cwd)) : []
+  const cwd = caller ? await normalizedPath(caller.cwd) : null
+  const local = caller ? list.workspaces.filter(row => !row.hostId || row.hostId === 'local') : []
+  const localMatches = (await Promise.all(local.map(async row => (await normalizedPath(row.path)) === cwd ? row : null))).filter(row => row !== null)
   const row = caller
     ? localMatches.find(row => row.id === caller.workspaceId) ?? (localMatches.length === 1 ? localMatches[0] : undefined)
     : list.workspaces.find(row => row.id === context?.workspaceId)

@@ -6,11 +6,18 @@ have Node MCP entry points and a stdio smoke test in `mcp/`.
 
 | Plugin | Description |
 | --- | --- |
-| [Git Identity](plugins/git-identity/README.md) | Repository Git identity editing, gh account discovery and per-repo push-account binding. Windows prototype. |
+| [Git Identity](plugins/git-identity/README.md) | Repository Git identity editing, gh account discovery and per-repo push-account binding. macOS and Windows. |
 | [MantisBT](plugins/mantisbt/README.md) | API token connection, project picker, read-only issues and inline details/comments. |
 | [Asana](plugins/asana/README.md) | Personal access token connection, project picker, read-only tasks and inline details/comments. |
 | [Agent Usage](plugins/agent-usage/README.md) | Per-account remaining allowance and reset times in one sidebar. |
 | [Xcode Storage](plugins/xcode-storage/README.md) | Review Xcode DerivedData disk usage and delete selected cache folders on macOS. |
+
+On macOS, Git Identity, Asana, MantisBT, Agent Usage and Adobe XD can locate
+the bundled Orca CLI when the desktop worker has a limited PATH. The worker
+uses `ORCA_CLI_COMMAND` when supplied, then checks its app bundle and standard
+Orca.app locations before falling back to PATH. For a custom installation
+outside those locations, make the CLI available to the worker via PATH or set
+`ORCA_CLI_COMMAND` in its environment.
 
 ## Development
 

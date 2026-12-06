@@ -1,3 +1,5 @@
+import { realpath } from 'node:fs/promises'
+import { isAbsolute } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { ConnectionState, Issue, IssueDetail, Page, Project } from './protocol'
 import { requestCache } from './request-cache'
@@ -9,7 +11,11 @@ import { parseBindings } from './schema.ts'
 function scopePath(value: string) {
   return value.replace(/\\/g, '/').replace(/\/+$/, '') || '/'
 }
-function cwdPath(value: string) {
+async function cwdPath(value: string) {
+  if (process.platform === 'darwin') {
+    // process.cwd() is physical, while Orca may retain /var or a workspace alias.
+    return isAbsolute(value) ? realpath(value).catch(() => value.replace(/\/+$/, '') || '/') : value
+  }
   const path = scopePath(value)
   return globalThis.process?.platform === 'win32' ? path.toLowerCase() : path
 }
@@ -211,9 +217,13 @@ export function createWorker(
       return startBridge(async (caller, request) => {
         const { workspaces, truncated } = await orca.host.call('workspace.list', {})
         if (truncated) throw Error('Workspace list is incomplete. Cannot safely read Asana from this Agent.')
-        const matches = workspaces.filter(row => (!row.hostId || row.hostId === 'local') && cwdPath(row.path) === cwdPath(caller.cwd))
-        if (caller.workspaceId !== undefined && !workspaces.some(row => row.id === caller.workspaceId && (!row.hostId || row.hostId === 'local') && cwdPath(row.path) === cwdPath(caller.cwd))) throw Error('The specified Orca workspace does not match this Agent directory.')
-        const workspace = caller.workspaceId !== undefined ? workspaces.find(row => row.id === caller.workspaceId) : matches.length === 1 ? matches[0] : undefined
+        const cwd = await cwdPath(caller.cwd)
+        const local = workspaces.filter(row => !row.hostId || row.hostId === 'local')
+        const matches = (await Promise.all(local.map(async row => (await cwdPath(row.path)) === cwd ? row : null))).filter(row => row !== null)
+        const workspace = caller.workspaceId !== undefined
+          ? matches.find(row => row.id === caller.workspaceId)
+          : matches.length === 1 ? matches[0] : undefined
+        if (caller.workspaceId !== undefined && !workspace) throw Error('The specified Orca workspace does not match this Agent directory.')
         if (!workspace) throw Error('Open this Agent in an unambiguous Orca workspace on the same host to read Asana.')
         if (request.method !== 'current') {
           const config = await saved()

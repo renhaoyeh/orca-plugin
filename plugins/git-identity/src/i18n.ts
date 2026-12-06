@@ -26,7 +26,7 @@ const messages = new Map([
   ['Unavailable', { 'zh-TW': '無法使用', 'zh-CN': '不可用' }],
   ['(unset)', { 'zh-TW': '（未設定）', 'zh-CN': '（未设置）' }],
   ['Open a local Git workspace first.', { 'zh-TW': '請先開啟本機 Git 工作區。', 'zh-CN': '请先打开本地 Git 工作区。' }],
-  ['Only local Windows Git workspaces are supported.', { 'zh-TW': '僅支援本機 Windows Git 工作區。', 'zh-CN': '仅支持本地 Windows Git 工作区。' }],
+  ['Open a local Git workspace with a valid directory on macOS or Windows.', { 'zh-TW': '請在 macOS 或 Windows 上開啟具有有效目錄的本機 Git 工作區。', 'zh-CN': '请在 macOS 或 Windows 上打开具有有效目录的本地 Git 工作区。' }],
   ['GitHub account is not available. Refresh the account list.', { 'zh-TW': '無法使用此 GitHub 帳號，請重新整理帳號清單。', 'zh-CN': '无法使用此 GitHub 账号，请刷新账号列表。' }],
   ['A save is already in progress. Please wait.', { 'zh-TW': '正在儲存，請稍候。', 'zh-CN': '正在保存，请稍候。' }],
   ['Workspace changed. Refresh before saving.', { 'zh-TW': '工作區已切換，請重新整理後再儲存。', 'zh-CN': '工作区已切换，请刷新后再保存。' }],

@@ -4,7 +4,7 @@ import { identity } from './fixtures'
 const routing = { readPushBinding: async () => null, savePushBinding: async () => identity }
 const results = {
   'workspace.readContext': { workspaceId: 'w', branch: 'main', displayName: 'Demo', terminals: [] },
-  'workspace.list': { workspaces: [{ id: 'w', kind: 'folder', name: 'Demo', path: 'C:\\demo', branch: null, hostId: 'local' }], truncated: false },
+  'workspace.list': { workspaces: [{ id: 'w', kind: 'folder', name: 'Demo', path: process.cwd(), branch: null, hostId: 'local' }], truncated: false },
 }
 test('the command opens only the panel, without writing Git config', async () => {
   let opens = 0, saves = 0
@@ -25,6 +25,23 @@ test('remote workspaces never execute local Git', async () => {
   const worker = await mountWorker({ default: createWorker({ readIdentity: async () => { reads++; return identity }, saveIdentity: async () => identity, openPanel: async () => {} }) }, { host })
   const state = await worker.request('identity.read')
   assert.equal(state.identity, null); assert.equal(reads, 0)
-  assert.ok(state.problem.includes('local Windows'))
+  assert.ok(state.problem.includes('local Git workspace'))
   await worker.deactivate()
+})
+
+test('invalid local workspace paths never execute local Git', async () => {
+  for (const path of ['relative/repo', 'https://example.test/repo', 'file:///tmp/repo', '//remote/share']) {
+    const host = mockHost({ capabilities: ['workspace:read'], results: { ...results, 'workspace.list': {
+      workspaces: [{ ...results['workspace.list'].workspaces[0], path }], truncated: false,
+    } } })
+    let reads = 0
+    const worker = await mountWorker({ default: createWorker({
+      readIdentity: async () => { reads++; return identity },
+      saveIdentity: async () => identity,
+      openPanel: async () => {},
+    }) }, { host })
+    assert.equal((await worker.request('identity.read')).identity, null)
+    assert.equal(reads, 0)
+    await worker.deactivate()
+  }
 })

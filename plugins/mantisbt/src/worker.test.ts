@@ -1,3 +1,6 @@
+import { mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createWorker } from './worker'
 import { detail } from './fixtures'
@@ -42,6 +45,36 @@ test('MCP current issue shares the sidebar selection and credentials for the cal
   assert.equal(await current(caller), null)
   await worker.deactivate()
 })
+test('macOS MCP matches a physical cwd to the local workspace alias', async () => {
+  if (process.platform !== 'darwin') return
+  const directory = await mkdtemp(join(tmpdir(), 'mantis-cwd-'))
+  try {
+    const alias = join(directory, 'workspace')
+    const cwd = await realpath(directory)
+    await symlink(cwd, alias, 'dir')
+    const host = mockHost({ capabilities, results: {
+      'workspace.list': { workspaces: [
+        { id: 'local', path: alias, hostId: 'local', kind: 'worktree', name: 'Local', branch: 'main' },
+        { id: 'remote', path: cwd, hostId: 'ssh:remote', kind: 'worktree', name: 'Remote', branch: 'main' },
+      ], truncated: false },
+      'project.list': { projects: [], truncated: false },
+    } })
+    let current: (caller: { cwd: string }) => Promise<unknown> = async () => { throw Error('Bridge not started') }
+    const worker = await mountWorker({ default: createWorker(() => fake, undefined, undefined, async (_api, currentIssue) => {
+      current = currentIssue
+      return async () => {}
+    }) }, { host })
+    try {
+      assert.equal(await current({ cwd }), null)
+      await assert.rejects(current({ cwd: tmpdir() }), /Open this Agent/)
+    } finally {
+      await worker.deactivate()
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 test('issue selection is scoped to workspace, server and project and latest navigation wins', async () => {
   const host = mockHost({ capabilities, secrets: { 'connection.v1': JSON.stringify(input) } })
   const worker = await mountWorker({ default: createWorker(() => fake, async () => 'repo-a') }, { host })

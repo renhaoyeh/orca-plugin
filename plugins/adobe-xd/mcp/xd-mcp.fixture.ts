@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { access, cp, mkdtemp, mkdir, readFile, writeFile, rm, readdir, symlink } from 'node:fs/promises';
+import { access, cp, mkdtemp, mkdir, readFile, writeFile, rm, readdir, realpath, symlink } from 'node:fs/promises';
 import { basename, delimiter, isAbsolute, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -266,6 +266,20 @@ test('XD history lists completed previews and removes only the selected export',
   await access(source);
 });
 
+test('XD export and saved history agree when the configured home is an alias', async t => {
+  const { home, source } = await fixture(t);
+  const realHome = join(home, 'data');
+  const alias = join(home, 'alias');
+  await mkdir(realHome);
+  await symlink(realHome, alias, 'junction');
+  const exported = await xdTools.export_xd.call(alias, { source });
+  const id = basename(exported.directory);
+  assert.equal(exported.directory, join(await realpath(realHome), 'exports', id));
+  assert.equal((await checkedExport(alias, join(alias, 'exports', id))).directory, exported.directory);
+  assert.equal((await savedPreview(alias, id)).html, exported.html);
+  assert.deepEqual((await listSavedPreviews(alias)).map(entry => entry.id), [id]);
+});
+
 test('XD history rejects an exports junction before looking up or removing a preview', async t => {
   const { home, source } = await fixture(t);
   const unrelatedHome = join(home, 'outside');
@@ -273,6 +287,8 @@ test('XD history rejects an exports junction before looking up or removing a pre
   await mkdir(managedHome);
   const existing = await xdTools.export_xd.call(unrelatedHome, { source });
   await symlink(join(unrelatedHome, 'exports'), join(managedHome, 'exports'), 'junction');
+  await assert.rejects(xdTools.export_xd.call(managedHome, { source }), /exports folder must be inside/);
+  await assert.rejects(checkedExport(managedHome, existing.directory), /exports folder must be inside/);
   await assert.rejects(listSavedPreviews(managedHome), /exports folder must be inside/);
   await assert.rejects(removeSavedPreview(managedHome, basename(existing.directory)), /exports folder must be inside/);
   await access(existing.html);

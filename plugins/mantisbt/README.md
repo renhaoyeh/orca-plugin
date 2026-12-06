@@ -116,8 +116,9 @@ npm ci --prefix plugins/mantisbt/mcp
 With MCP servers enabled on the host, reload and approve the development plugin.
 Orca lists `mantisbt` under **Settings → MCP servers → From plugins**. Leave it
 enabled for the desired Agent and workspace, and run it per Agent so that its
-working directory identifies the workspace. On Windows the Agent must run on the
-same Windows host as the sidebar. The bridge listens on loopback and requires a
+working directory identifies the workspace. The Agent must run on the same host
+as the sidebar. On macOS, the worker resolves local directory aliases when
+matching the Agent's working directory. The bridge listens on loopback and requires a
 random local key. The launch hook only supplies the workspace ID for terminal Agents.
 
 Start a new Codex or Claude chat in that workspace, check `/mcp`, then ask

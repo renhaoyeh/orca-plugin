@@ -1,8 +1,8 @@
 # Git Identity
 
-A Windows Orca plugin for inspecting and editing a repository's commit author,
-importing a public profile from a `gh` account, and explicitly saving an author or
-push binding. Open the Git Identity panel from its command or panel entry.
+Inspect and edit a repository's commit author, import a public profile from a
+`gh` account, and save an author or push binding in Orca on macOS and Windows.
+Open the Git Identity panel from its command or panel entry.
 
 ## Development
 
@@ -14,8 +14,8 @@ orca plugin test ./plugins/git-identity --json
 orca plugin check ./plugins/git-identity --json
 ```
 
-Review approval before enabling. Requires Orca 1.4.248+, Git 2.31+ and a recent GitHub
-CLI on PATH, and a local Windows working tree. No npm dependencies or build step.
+Review approval before enabling. Requires Orca 1.4.274+, Git 2.31+, a recent GitHub
+CLI, and a local Git working tree. No npm dependencies or build step.
 The UI is currently English. `orca plugin types . --json` generates `.orca/types/`
 for optional checking with a separately installed TypeScript (`tsc -p .`).
 
@@ -92,8 +92,11 @@ Runs a trusted Node worker with the user's OS access. Its sole host capability i
 outside host capability enforcement. Repository config is written only when the user
 switches the account, saves the author, or removes a binding. No terminal, agent, secret-storage or
 plugin-storage capabilities are needed. The official `orca plugin open` CLI opens the
-panel. Standard Windows HOME/APPDATA locations are restored when Orca omits them, so
-Git and gh see the regular local user's configuration.
+panel. The worker restores missing macOS HOME or Windows profile paths so Git and
+gh can use the local user's configuration. On macOS the worker searches its
+existing PATH first and then the usual Homebrew and MacPorts bin directories.
+The Git credential helper later runs with the environment of the Git process
+that invokes it, which must also be able to find gh.
 
 Account discovery/profile reads require network and use gh-managed credentials; only
 public account metadata is requested. Git's installed helper retrieves a token later
