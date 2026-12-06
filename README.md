@@ -47,16 +47,11 @@ review its access report and confirm in the same terminal.
 
 ### Install individual plugins
 
+Install Agent Usage and Global Instructions:
+
 ```sh
-orca plugin install ./plugins/git-identity --json
 orca plugin install ./plugins/agent-usage --json
 orca plugin install ./plugins/global-instructions --json
-```
-
-On macOS, install Xcode Storage with:
-
-```sh
-orca plugin install ./plugins/xcode-storage --json
 ```
 
 Install the MCP dependencies for Asana and MantisBT, then load each plugin
@@ -68,6 +63,18 @@ orca plugin dev load ./plugins/asana --json
 
 npm ci --prefix plugins/mantisbt/mcp
 orca plugin dev load ./plugins/mantisbt --json
+```
+
+Install Git Identity:
+
+```sh
+orca plugin install ./plugins/git-identity --json
+```
+
+On macOS, install Xcode Storage:
+
+```sh
+orca plugin install ./plugins/xcode-storage --json
 ```
 
 Build and install Adobe XD:
