@@ -13,9 +13,9 @@ choose **Open MantisBT in Editor** from the command palette. The launcher uses t
 `.orca/MantisBT` launcher in the current local workspace, so the main tab reads
 **MantisBT**. Existing `.mantisbt-view` launchers still open in the MantisBT
 editor. The main launcher contains no credentials or issue data. The sidebar
-and editor use the same issue detail layout. The sidebar shows the connection
-form until configured. With a saved connection and no selected issue, it shows
-the **Open MantisBT in editor** button.
+and editor use the same issue detail layout. The sidebar shows the
+**Open MantisBT in editor** button whenever no issue is selected. The editor
+opens connection settings on first use.
 
 ## Flow
 

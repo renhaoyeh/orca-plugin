@@ -171,15 +171,18 @@ test('a reopened sidebar restores the current issue and closing it returns to wa
   waiting.dispose()
 })
 
-test('the sidebar requires connection setup before showing its editor launcher', async () => {
+test('the sidebar offers its editor launcher before and after connection setup', async () => {
   const model = createModel({
     'connection.read': () => ({ configured: false, url: '' }),
     'connection.save': () => connected,
   }, { editor: false })
   await model.reload()
-  assert.equal(model.state.settings, true)
+  assert.equal(model.state.settings, false)
   model.toggleSettings()
   assert.equal(model.state.settings, true)
+  model.toggleSettings()
+  assert.equal(model.state.settings, false)
+  model.toggleSettings()
   model.editServer(connected.url)
   model.editToken('test-only-token')
   await model.saveToken()

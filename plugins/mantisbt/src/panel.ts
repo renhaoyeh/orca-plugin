@@ -1259,7 +1259,7 @@ function render() {
   const hadInspector = !inspectorPane.hidden
   refresh.hidden = !state.config?.configured || state.settings || state.fieldEditor || next === 'waiting'
   refresh.disabled = state.busy
-  settings.disabled = state.busy || state.fieldEditor || (state.settings && !state.config?.configured)
+  settings.disabled = state.busy || state.fieldEditor || (Boolean(editorDocument) && state.settings && !state.config?.configured)
   settings.setAttribute('aria-pressed', String(state.settings))
   error.hidden = !state.problem || state.settings
   error.textContent = error.hidden ? '' : translateError(state.problem, locale)

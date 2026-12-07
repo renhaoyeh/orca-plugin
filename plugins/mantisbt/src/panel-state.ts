@@ -344,7 +344,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
       closeProjectPicker()
       cache.clear()
       patch({
-        config: saved, server: saved.url, settings: !saved.configured, token: '', status: '', project: saved.binding ?? null,
+        config: saved, server: saved.url, settings: editor && !saved.configured, token: '', status: '', project: saved.binding ?? null,
         tab: saved.tab ?? 'mine',
         detailId: '', detail: null, issues: [], next: null, query: '', children: [], history: [], collapsedSections: new Set(),
         filters: {}, fieldEditor: false, fieldLayout: {}, fieldCatalog: null,
@@ -372,8 +372,8 @@ export function createPanelState(request: Request, changed: () => void, { editor
       patch({ settings: true, problem: '' })
       return
     }
-    if (!state.config?.configured) return
-    patch({ settings: false, server: state.config.url, token: '', status: '', problem: '' })
+    if (editor && !state.config?.configured) return
+    patch({ settings: false, server: state.config?.url ?? '', token: '', status: '', problem: '' })
     const reloadContent = connectionChanged
     connectionChanged = false
     if (workspaceChanged) return reload()
