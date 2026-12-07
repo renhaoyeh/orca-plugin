@@ -15,7 +15,8 @@
 }
 
 :root[data-editor] .connection {
-  max-width: 520px;
+  margin-inline: auto;
+  padding-block-start: clamp(20px, 4vw, 40px);
 }
 
 :root {
@@ -87,15 +88,15 @@ svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColo
 .brand { gap: 8px; font-weight: 650; }
 .brand-mark { width: 19px; height: 19px; object-fit: contain; }
 .icon-button { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; color: var(--muted); }
-.icon-button:not(:disabled):hover, .icon-button[aria-pressed="true"] { background: var(--quiet-hover); color: var(--text); }
-.icon-button:disabled { opacity: .5; }
+.icon-button:not(:disabled, [aria-disabled="true"]):hover, .icon-button[aria-pressed="true"] { background: var(--quiet-hover); color: var(--text); }
+.icon-button:disabled, .settings-toggle[aria-disabled="true"] { opacity: .5; }
+.settings-toggle[aria-disabled="true"] { cursor: default; }
 .error { margin: 8px 12px; padding: 8px 10px; border-radius: 6px; color: var(--danger); background: var(--danger-soft); overflow-wrap: anywhere; }
 
 .panel-heading, .project-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .panel-heading { gap: 12px; }
 .panel-heading > .brand, .project-chooser { flex: none; }
 .project-chooser[aria-disabled="true"] { cursor: default; }
-.icon-button.project-chooser[aria-disabled="true"]:hover { background: transparent; color: var(--muted); }
 .project-chooser[aria-expanded="true"] { background: var(--quiet-hover); color: var(--text); }
 .project-chooser[aria-expanded="true"] > svg { transform: rotate(180deg); }
 .editor-project-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 19px; }
@@ -351,11 +352,21 @@ button.section-toggle:is(:hover, :focus-visible) > svg { background: var(--quiet
 .comment-author strong { font-weight: 650; }
 .comment-author time { font-size: 11px; }
 
-.connection { display: grid; gap: 8px; padding: 16px; }
-.connection h1 { margin-bottom: 6px; }
-.token-input { min-width: 0; min-height: 34px; border: 1px solid var(--input-line); padding: 5px 8px; border-radius: 6px; background: var(--surface); }
-.disconnect { justify-self: start; border: 1px solid var(--line); border-radius: 6px; margin-top: 7px; padding: 5px 9px; color: var(--danger); }
-.disconnect:hover { background: var(--danger-soft); }
+.connection { display: grid; gap: 16px; max-width: 560px; padding: 20px 16px; }
+.connection-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.connection-state { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 12px; }
+.connection-state::before { content: ''; width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor; }
+.connection-state[data-configured] { background: var(--success-soft); color: var(--success); }
+.connection-form { border: 1px solid var(--line); border-radius: 8px; background: var(--detail-surface); }
+.connection-field { display: grid; gap: 8px; padding: 16px; }
+.connection-field label { font-weight: 550; }
+.token-input { min-width: 0; min-height: 36px; border: 1px solid var(--input-line); padding: 5px 8px; border-radius: 6px; background: var(--surface); }
+.connection-message { font-size: 12px; overflow-wrap: anywhere; }
+.connection-problem { color: var(--danger); }
+.connection-actions { display: flex; justify-content: flex-end; padding: 10px 16px; border-top: 1px solid var(--line); }
+.disconnect { min-height: 32px; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; color: var(--danger); }
+.disconnect:not(:disabled):hover { background: var(--danger-soft); }
+.disconnect:disabled { opacity: .55; }
 
 .skeleton { padding-inline: 12px; }
 .pagination-loading { border-top: 1px solid var(--line); }

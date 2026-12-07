@@ -113,6 +113,7 @@ Reuse the plugin's localized labels, including `Mine`, `All`, and `Open in Asana
 - **Task row.** Lead with a completion indicator and task name. Align assignee and due date with the rest of the section. Use a separate chevron for expanding subtasks, with a count beside the title when available. Indent children under their parent. Opening a row keeps the list in place.
 - **Task inspector.** Keep the close control visible and show a parent link above a subtask's title. Place assignee, due date, and project near the title. Group secondary fields, then let the description and subtasks use the full reading width. Show attachments and activity beneath the task content.
 - **Project navigation.** Use a consistent icon size, a quiet hover, and a clear current-project state. Align the edge of the search field with the project rows.
+- **Connection settings.** Keep the form centered in the editor and fit it to the sidebar width. Show whether a token is saved beside the page title. Put save feedback under the token field and give Disconnect its own footer.
 
 ## Do's and Don'ts
 

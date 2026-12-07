@@ -119,7 +119,10 @@ logo.src = '../assets/asana.png'
 logo.alt = ''
 const brand = element('div', 'brand', logo, 'Asana')
 const refresh = iconButton('refresh', t('Refresh'), () => model.refresh())
-const settings = iconButton('settings', t('Connection settings'), () => model.toggleSettings())
+const settings = iconButton('settings', t('Connection settings'), () => {
+  if (!state.busy) return model.toggleSettings()
+})
+settings.classList.add('settings-toggle')
 const openError = element('div', 'error')
 openError.setAttribute('role', 'alert')
 openError.hidden = true
@@ -949,6 +952,8 @@ function taskDetail(target = main, inspector = false) {
 }
 
 function connectionSettings() {
+  const saved = element('span', 'connection-state')
+  const heading = element('header', 'connection-heading', element('h1', '', t('Connection settings')), saved)
   const input = element('input', 'token-input')
   input.type = 'password'
   input.id = 'asana-token'
@@ -957,18 +962,31 @@ function connectionSettings() {
   input.addEventListener('input', () => model.editToken(input.value))
   const label = element('label', '', t('Personal access token'))
   label.htmlFor = input.id
-  const status = element('p', 'muted')
+  const status = element('p', 'connection-message muted')
+  status.id = 'asana-token-status'
   status.setAttribute('role', 'status')
+  const problem = element('p', 'connection-message connection-problem')
+  problem.id = 'asana-token-problem'
+  problem.setAttribute('role', 'alert')
   const disconnect = button('disconnect', () => model.disconnect(), t('Disconnect'))
-  const form = element('form', 'connection', element('h1', '', t('Connection settings')), label, input, status, disconnect)
+  const actions = element('div', 'connection-actions', disconnect)
+  const field = element('div', 'connection-field', label, input, element('div', '', status, problem))
+  const form = element('form', 'connection-form', field, actions)
   form.addEventListener('submit', event => { event.preventDefault(); void model.saveToken() })
-  main.append(form)
+  main.append(element('section', 'connection', heading, form))
   return () => {
-    input.placeholder = t(state.config?.configured ? 'Replace saved token' : 'Paste your token')
+    const configured = Boolean(state.config?.configured)
+    saved.textContent = t(configured ? 'Token saved' : 'No token saved')
+    saved.toggleAttribute('data-configured', configured)
+    input.placeholder = t(configured ? 'Replace saved token' : 'Paste your token')
     if (input.value !== state.token) input.value = state.token
     input.readOnly = state.busy
-    status.textContent = t(state.busy ? 'Saving…' : state.status || 'Changes save automatically.')
-    disconnect.hidden = !state.config?.configured
+    const errorMessage = state.problem ? translateError(state.problem, locale) : ''
+    const saveMessage = errorMessage ? '' : t(state.busy ? 'Saving…' : state.status || 'Changes save automatically.')
+    if (problem.textContent !== errorMessage) problem.textContent = errorMessage
+    if (status.textContent !== saveMessage) status.textContent = saveMessage
+    input.setAttribute('aria-describedby', errorMessage ? problem.id : status.id)
+    actions.hidden = !configured
     disconnect.disabled = state.busy
   }
 }
@@ -1008,10 +1026,16 @@ function render() {
   editorWorkspace.toggleAttribute('data-task-inspector', inspecting)
   refresh.hidden = !state.config?.configured || state.settings || next === 'waiting'
   refresh.disabled = state.busy
-  settings.disabled = state.busy || Boolean(editorDocument && state.settings && !state.config?.configured)
-  settings.setAttribute('aria-pressed', String(state.settings))
-  error.hidden = !state.problem
-  error.textContent = state.problem ? translateError(state.problem, locale) : ''
+  settings.hidden = Boolean(editorDocument && state.settings && !state.config?.configured)
+  settings.setAttribute('aria-disabled', String(state.busy))
+  if (state.settings !== (screen === 'settings')) {
+    const label = t(state.settings ? 'Close connection settings' : 'Connection settings')
+    settings.title = label
+    settings.setAttribute('aria-label', label)
+    settings.replaceChildren(icon(state.settings ? 'close' : 'settings'))
+  }
+  error.hidden = !state.problem || state.settings
+  error.textContent = error.hidden ? '' : translateError(state.problem, locale)
   const previous = screen
   const active = document.activeElement
   const focus = active instanceof HTMLElement ? active.dataset.focus : undefined
