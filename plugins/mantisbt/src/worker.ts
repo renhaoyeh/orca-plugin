@@ -11,6 +11,7 @@ import { installedAgents, launchAgent, runOrcaCli } from './agent-launch.ts'
 import { requestCache } from './request-cache'
 import { mantisClient } from './client.ts'
 import { connection, normalizeServer } from './transport.ts'
+import { registerEditorSidebar } from './editor-sidebar.ts'
 export type McpCaller = { cwd: string; workspaceId?: string }
 function validRevision(value: unknown): value is string { return typeof value === 'string' && /^[\w-]{1,64}$/.test(value) }
 function serverFingerprint(url: string) { return createHash('sha256').update(url).digest('hex') }
@@ -60,7 +61,7 @@ export type MantisClient = {
 export function createWorker(
   makeClient: (config: ReturnType<typeof connection>) => MantisClient = mantisClient,
   readScope = workspaceScope,
-  runCli: (args: string[]) => Promise<unknown> = runOrcaCli,
+  runCli: typeof runOrcaCli = runOrcaCli,
   startBridge?: (api: () => Promise<MantisClient>, currentIssue: (caller: McpCaller) => Promise<IssueDetail | null>) => Promise<() => Promise<void>>,
 ) {
   return async function activate(orca: OrcaWorkerApi) {
@@ -117,7 +118,6 @@ export function createWorker(
       const editorSource = config && serverFingerprint(config.url)
       return { configured: !!config, url: config?.url ?? '', workspaceId, ...(editorSource ? { editorSource } : {}), scope: key, binding: bindings[key] || null, tab }
     }
-    orca.panels.handle('connection.read', () => state())
     async function openEditor({ workspaceId, issue, signal }: { workspaceId?: string; issue?: EditorIssue; signal?: AbortSignal } = {}) {
       const targetId = workspaceId ?? (await orca.host.call('workspace.readContext', {}))?.workspaceId
       if (!targetId) throw Error('Open a local workspace before opening this in the editor.')
@@ -239,7 +239,7 @@ export function createWorker(
       return readIssueSelection(value)
     }
     orca.panels.handle('issues.selection.read', readSelection)
-    orca.panels.handle('issues.selection.save', async raw => {
+    async function saveIssueSelection(raw: unknown, shouldWrite = () => true) {
       const { scope, project, id, revision, expectedId, expectedRevision } = record(raw)
       if (typeof scope !== 'string' || typeof project !== 'string'
         || (id !== null && !validIssueId(id)) || (expectedId !== undefined && !validIssueId(expectedId))
@@ -253,6 +253,7 @@ export function createWorker(
           const current = readIssueSelection((await orca.host.call('storage.get', { key })).value)
           if (current.id !== expectedId || current.revision !== expectedRevision) return
         }
+        if (!shouldWrite()) return
         const value = id && revision ? { id, revision } : id
         await orca.host.call('storage.set', { key, value })
       })
@@ -260,7 +261,9 @@ export function createWorker(
       try { await write }
       finally { if (selectionWrites.get(key) === write) selectionWrites.delete(key) }
       return { ok: true as const }
-    })
+    }
+    orca.panels.handle('issues.selection.save', raw => saveIssueSelection(raw))
+    registerEditorSidebar(orca, runCli, state, saveIssueSelection)
     orca.panels.handle('issues.subtasks', ({ id, source }) => subtasks.load(JSON.stringify([id, source]), async () => (await api(source)).subtasks(id)))
     orca.panels.handle('issues.detail', ({ id, source }) => details.load(JSON.stringify([id, source]), async () => (await api(source)).detail(id), detail => !detail.commentsError))
     orca.panels.handle('images.preview', async ({ issueId, fileId, source }) => (await api(source)).image(issueId, fileId))

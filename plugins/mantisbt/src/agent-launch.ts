@@ -25,17 +25,18 @@ function cliPath() {
   return process.platform === 'linux' ? 'orca-ide' : 'orca'
 }
 
-export function runOrcaCli(args: string[]): Promise<unknown> {
+export function runOrcaCli(args: string[], signal?: AbortSignal): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
       !/^ORCA_(ENVIRONMENT|PAIRING_CODE|REMOTE_PAIRING_CODE)$/i.test(key)))
     if (process.platform === 'win32' && !env.ORCA_USER_DATA_PATH) {
       env.ORCA_USER_DATA_PATH = join(env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'orca')
     }
-    execFile(cliPath(), args, { env, windowsHide: true, timeout: 60_000, maxBuffer: 1024 * 1024 }, (error, stdout) => {
+    execFile(cliPath(), args, { env, signal, windowsHide: true, timeout: 60_000, maxBuffer: 1024 * 1024 }, (error, stdout) => {
       let response: RecordValue = {}
       try { response = record(JSON.parse(stdout)) } catch {}
       if (!error && response.ok === true) return resolve(response.result)
+      if (args[0] !== 'agent') return reject(new Error('Could not open the MantisBT sidebar.'))
       const code = String(record(response.error).code ?? error?.code ?? 'invalid-response')
       console.warn('Orca Agent action did not complete:', /^[\w-]+$/.test(code) ? code : 'unknown')
       const message = args[1] === 'launch'

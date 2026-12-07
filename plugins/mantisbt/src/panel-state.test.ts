@@ -169,6 +169,38 @@ test('a reopened sidebar restores the current issue and returning to the list cl
   reopenedList.dispose()
 })
 
+test('a mounted sidebar follows the latest editor selection and keeps its stored revision', async () => {
+  const workspaceId = 'ws-1'
+  const context = { workspaceId, scope: bound.scope, project: project.id }
+  let selected = { id: '43', revision: 'editor-first' }
+  let release: (() => void) | undefined
+  const model = createModel({
+    'connection.read': () => ({ ...bound, workspaceId }),
+    'issues.selection.read': () => selected,
+    'issues.detail': async ({ id }) => {
+      if (id === '44') await new Promise<void>(resolve => { release = resolve })
+      return { ...detail, id, subtasks: 0 }
+    },
+  })
+  await model.reload()
+  assert.equal(model.state.detailId, '43')
+  selected = { id: '44', revision: 'editor-next' }
+  const first = model.followSidebarIssue({ ...context, id: selected.id })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.ok(release)
+  selected = { id: '45', revision: 'editor-latest' }
+  await model.followSidebarIssue({ ...context, id: selected.id })
+  await model.followSidebarIssue({ ...context, id: '46', workspaceId: 'other' })
+  release()
+  await first
+  assert.equal(model.state.detail?.id, '45')
+  assert.equal(model.recorded.some(({ name }) => name === 'issues.selection.save'), false)
+  await model.back(true)
+  assert.deepEqual(model.recorded.find(({ name }) => name === 'issues.selection.save')?.input,
+    { project: project.id, scope: bound.scope, id: null, expectedId: '45', expectedRevision: 'editor-latest' })
+  model.dispose()
+})
+
 test('editor list selections start a new issue history and changing projects clears the original selection', async () => {
   const otherProject = { id: '99', name: 'Other project' }
   const model = createModel({

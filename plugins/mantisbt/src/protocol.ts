@@ -14,6 +14,7 @@ export type PriorityColor = { value: string; color: string }
 export type FieldLayout = Partial<Record<FieldSurface, FieldPreference[]>> & { priorityColors?: PriorityColor[] }
 type FieldProject = { project: string; url: string }
 type IssueSelection = { project: string; scope: string }
+export type SidebarIssue = IssueSelection & { id: string; workspaceId: string }
 export type EditorIssue = { id: string; project: string; source: string }
 export function validIssueId(value: unknown): value is string { return typeof value === 'string' && /^\d+$/.test(value) }
 export function readEditorIssue(text: string): EditorIssue | undefined {
@@ -22,7 +23,11 @@ export function readEditorIssue(text: string): EditorIssue | undefined {
   if (validIssueId(id) && validIssueId(project) && typeof source === 'string' && /^[a-f0-9]{64}$/.test(source)) return { id, project, source }
 }
 declare module 'orca' {
+  interface PluginPanelEvents {
+    'sidebar.issueSelected': SidebarIssue
+  }
   interface PluginRequests {
+    'view.openSidebar': { input: SidebarIssue; output: { opened: boolean } }
     'view.openEditor': { input: (IssueSelection & { id: string; workspaceId: string }) | undefined; output: { opened: true } }
     'connection.read': { output: ConnectionState }
     'connection.save': { input: { url: string; token: string }; output: ConnectionState }

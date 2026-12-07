@@ -4,10 +4,10 @@ Read-only MantisBT browser in Orca's right sidebar and editor area. Its light pa
 widget headers, issue table, and activities use herdr-zed's MantisBT styling
 adapted for the sidebar width. Requires Orca 1.4.276+.
 
-Click **MantisBT** in the status bar to open the issue list. Selecting an issue
-opens its fields and activity on the right. Drag the divider or focus it and
-use the arrow keys to resize the details pane. The editor restores its width
-when reopened. A narrow editor shows the details in place of the list. You can also
+Click **MantisBT** in the status bar to open the issue list in the editor. Selecting
+an issue opens Orca's right sidebar with its fields and activity. If the sidebar
+is unavailable, the editor shows the details in its own resizable pane, or in
+place of the list on a narrow editor. You can also
 choose **Open MantisBT in Editor** from the command palette. The launcher uses the
 `workspace:write` grant to open a reusable
 `.orca/MantisBT` launcher in the current local workspace, so the main tab reads

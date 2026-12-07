@@ -1,6 +1,6 @@
 import type {} from 'orca/frame'
 import { readEditorIssue, type EditorIssue } from './protocol'
-import type { FieldLayout, FieldSurface, Issue, IssueDetail } from './protocol'
+import type { FieldLayout, FieldSurface, Issue, IssueDetail, SidebarIssue } from './protocol'
 import { fieldOptions, isPmPriority, pmPriorityOptions, priorityColor, priorityKey, priorityLabel } from './fields'
 import { localeOf, translate, translateError } from './i18n'
 import { statusColor, issueNumber, priorityTone, fieldTone, dueTone, dateLabel } from './presentation'
@@ -164,6 +164,8 @@ const model = createPanelState(frame.plugin.request.bind(frame.plugin), schedule
   editor: Boolean(editorDocument), projectSearchChanged: scheduleProjectSearchRender,
 })
 const { state } = model
+let sidebarIssue: SidebarIssue | undefined
+let issueClick = 0
 const logo = element('img', 'brand-mark')
 logo.src = '../assets/mantisbt.png'
 logo.alt = ''
@@ -191,6 +193,25 @@ async function openInEditor(control: HTMLButtonElement, id?: string) {
 }
 function navigateIssue(control: HTMLButtonElement, id: string) {
   return linkedIssue?.id === state.detailId ? openInEditor(control, id) : model.openTask(id)
+}
+
+async function selectSidebarIssue(id: string) {
+  const click = ++issueClick
+  const { scope, workspaceId } = state.config ?? {}
+  const project = state.project?.id
+  if (!scope || !workspaceId || !project) return model.openTask(id, { fromList: true })
+  const sameView = () => click === issueClick && state.config?.workspaceId === workspaceId
+    && state.config.scope === scope && state.project?.id === project
+  try {
+    const { opened } = await frame.plugin.request('view.openSidebar', { id, project, scope, workspaceId })
+    if (opened) {
+      if (sameView() && state.detailId) await model.back(true)
+      return
+    }
+  } catch {
+    // Hosts without a native sidebar can still show the issue inside the editor.
+  }
+  if (sameView()) return model.openTask(id, { fromList: true })
 }
 const bar = element('header', 'panel-bar', brand, element('div', 'actions', refresh, settings))
 const error = element('div', 'error')
@@ -313,12 +334,15 @@ document.querySelector('#app')!.append(bar, openError, error, editorWorkspace ??
 function taskRow(issue: Issue, fromList = false) {
   const row = button('task-row', () => {
     if (fromList) listTask = issue.id
-    if (fromList && editorDocument && !linkedIssue) return model.openTask(issue.id, { fromList: true })
+    if (fromList && editorDocument && !linkedIssue) return selectSidebarIssue(issue.id)
     return navigateIssue(row, issue.id)
   })
   row.dataset.focus = `task-${issue.id}`
   row.disabled = state.busy
-  if (fromList && editorDocument && !linkedIssue && state.detailId === issue.id) row.setAttribute('aria-current', 'true')
+  const selectedIssue = sidebarIssue?.workspaceId === state.config?.workspaceId && sidebarIssue?.scope === state.config?.scope
+    && sidebarIssue?.project === state.project?.id ? sidebarIssue?.id : undefined
+  const activeIssue = state.detailId || selectedIssue
+  if (fromList && editorDocument && !linkedIssue && activeIssue === issue.id) row.setAttribute('aria-current', 'true')
   const summary = element('span', 'task-summary', issue.title)
   const metadata = element('span', 'row-meta')
   const identity = element('span', 'issue-identity')
@@ -1290,6 +1314,13 @@ function render() {
 }
 
 const workspace = frame.on('workspace.changed', ({ context }) => model.onWorkspace(context?.workspaceId || null))
+const issueSelection = frame.plugin.on('sidebar.issueSelected', issue => {
+  if (!editorDocument) void model.followSidebarIssue(issue)
+  else if (!linkedIssue) {
+    sidebarIssue = issue
+    scheduleRender()
+  }
+})
 document.addEventListener('click', event => {
   if (screen === 'tasks' && state.picker && event.target instanceof Element && !event.target.closest('.project-header')) {
     model.closeProjectPicker()
@@ -1317,7 +1348,12 @@ document.addEventListener('keydown', event => {
     model.back()
   }
 })
-window.addEventListener('pagehide', () => { workspace.dispose(); model.dispose(); paginationResize.disconnect() }, { once: true })
+window.addEventListener('pagehide', () => {
+  issueSelection.dispose()
+  workspace.dispose()
+  model.dispose()
+  paginationResize.disconnect()
+}, { once: true })
 if (editorDocument) {
   void editorDocument.get().then(({ content }) => {
     linkedIssue = content.kind === 'text' ? readEditorIssue(content.text) : undefined

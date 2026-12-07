@@ -1,5 +1,5 @@
 import type { PluginRequestArgs, PluginRequestOutput, PluginRequests } from 'orca/host'
-import type { ConnectionState, EditorIssue, FieldLayout, FieldOption, Project, Issue, IssueDetail, Page } from './protocol'
+import type { ConnectionState, EditorIssue, FieldLayout, FieldOption, Project, Issue, IssueDetail, Page, SidebarIssue } from './protocol'
 
 export const filterFields = {
   reporter: 'Reporter', assignee: 'Assignee', status: 'Status', category: 'Category', priority: 'Priority', severity: 'Severity',
@@ -31,6 +31,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
   let searchTimer: ReturnType<typeof setTimeout> | undefined
   let projectSearchVersion = 0
   let workspaceChanged = false
+  let pendingSidebarIssue: SidebarIssue | undefined
   let connectionChanged = false
   let stopFetching = false
   const pageKey = (project: string) => JSON.stringify([project, state.tab])
@@ -52,7 +53,10 @@ export function createPanelState(request: Request, changed: () => void, { editor
     } finally {
       if (current()) {
         patch({ busy: false })
+        const issue = pendingSidebarIssue
+        pendingSidebarIssue = undefined
         if (workspaceChanged && !state.settings) await reload()
+        else if (issue) await followSidebarIssue(issue)
       }
     }
   }
@@ -163,6 +167,26 @@ export function createPanelState(request: Request, changed: () => void, { editor
       if (current()) patch({ problem: reason.message })
     }
     if (layout.status === 'rejected') throw layout.reason
+  }
+
+  function followSidebarIssue(issue: SidebarIssue) {
+    const { workspaceId, scope, project } = issue
+    if (editor || workspaceChanged || (workspace !== undefined && workspace !== workspaceId)) return
+    if (state.busy) {
+      pendingSidebarIssue = issue
+      return
+    }
+    if (state.config?.workspaceId !== workspaceId) return
+    if (state.config?.scope !== scope || state.project?.id !== project) return reload()
+    return run(async current => {
+      const selection = await request('issues.selection.read', { scope, project })
+      if (!current() || !selection.id || pendingSidebarIssue || workspaceChanged) return
+      selectionRevision = selection.revision
+      if (state.detail?.id === selection.id && !state.settings && !state.fieldEditor) return
+      closeProjectPicker()
+      patch({ detailId: selection.id, detail: null, children: [], history: [], settings: false, fieldEditor: false, token: '', status: '' })
+      await loadDetail(current, selection.id)
+    })
   }
 
   function openFields() {
@@ -379,7 +403,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
   }
 
   return {
-    state, reload, onWorkspace, chooseProject, closeProjectPicker, bindProject, searchProjects, selectTab, openTask, back,
+    state, reload, onWorkspace, chooseProject, closeProjectPicker, bindProject, searchProjects, selectTab, openTask, followSidebarIssue, back,
     toggleSettings, editServer, editToken, saveToken, disconnect,
     setQuery: (query: string) => patch({ query }),
     toggleFilters: () => patch({ filtersOpen: !state.filtersOpen }),
@@ -421,6 +445,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
     stopFetchAll: () => { stopFetching = true },
     dispose() {
       cancelProjectSearch()
+      pendingSidebarIssue = undefined
       state.server = state.config?.url ?? ''
       state.token = ''
       generation++
