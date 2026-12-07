@@ -8,7 +8,6 @@ import { createPanelState, filterFields, filterValue, type FilterKey } from './p
 
 const icons = {
   refresh: 'M16 7a6 6 0 1 0 .5 5M16 3v4h-4',
-  editor: 'M3 4h14v12H3zM3 7h14M7 7v9',
   settings: 'M3 5h14M3 10h14M3 15h14M7 3v4m6 1v4m-5 1v4',
   search: 'M13.5 13.5 17 17M15 8.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z',
   folder: 'M2 6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1Z',
@@ -172,7 +171,6 @@ const settings = iconButton('settings', t('Connection settings'), () => model.to
 const openError = element('div', 'error')
 openError.setAttribute('role', 'alert')
 openError.hidden = true
-const openEditor = iconButton('editor', t('Open in editor'), () => openInEditor(openEditor))
 async function openInEditor(control: HTMLButtonElement, id?: string) {
   if (control.disabled) return
   const { project, config } = state
@@ -192,7 +190,7 @@ async function openInEditor(control: HTMLButtonElement, id?: string) {
 function navigateIssue(control: HTMLButtonElement, id: string) {
   return linkedIssue?.id === state.detailId ? openInEditor(control, id) : model.openTask(id)
 }
-const bar = element('header', 'panel-bar', brand, element('div', 'actions', ...(!editorDocument ? [openEditor] : []), refresh, settings))
+const bar = element('header', 'panel-bar', brand, element('div', 'actions', refresh, settings))
 const error = element('div', 'error')
 error.setAttribute('role', 'alert')
 const main = element('main', 'panel-main')
@@ -911,9 +909,6 @@ function taskDetail(pane = main) {
   const external = iconButton('external', t('Open original'), () => {
     if (state.detail?.url) openOriginal(state.detail.url)
   })
-  const openIssueEditor = iconButton('editor', t('Open issue in editor'), () => {
-    if (state.detail) void openInEditor(openIssueEditor, state.detail.id)
-  })
   const fields = iconButton('settings', t('Field display'), () => {
     fieldSurface = 'detail'
     return model.openFields()
@@ -922,7 +917,7 @@ function taskDetail(pane = main) {
   const handoff = agentHandoff()
   const body = element('div', 'detail-body')
   pane.append(element('div', 'detail-toolbar', back, toolbarHeading,
-    element('div', 'actions', ...(!editorDocument ? [openIssueEditor] : []), handoff.open, list, fields, external)), body, handoff.dialog)
+    element('div', 'actions', handoff.open, list, fields, external)), body, handoff.dialog)
   let renderedIssueKey = ''
   let renderedContent: {
     detail: typeof state.detail
@@ -944,7 +939,6 @@ function taskDetail(pane = main) {
     toolbarTitle.textContent = state.detail?.title ?? ''
     toolbarTitle.title = state.detail?.title ?? ''
     list.hidden = !state.history.length
-    openIssueEditor.hidden = !state.detail || !state.project || !state.config?.workspaceId || !state.config.scope
     external.hidden = !state.detail?.url
     fields.disabled = state.busy || !state.project
     handoff.update(state.detail)
