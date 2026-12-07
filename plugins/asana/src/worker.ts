@@ -8,6 +8,7 @@ import { connection } from './transport.ts'
 import { installedAgents, launchAgent, runOrcaCli } from './agent-launch.ts'
 import { record } from './json.ts'
 import { parseBindings } from './schema.ts'
+import { connectEditorSidebar } from './editor-sidebar.ts'
 function scopePath(value: string) {
   return value.replace(/\\/g, '/').replace(/\/+$/, '') || '/'
 }
@@ -86,7 +87,7 @@ function parseLaunch(input: unknown) {
 export function createWorker(
   makeClient: (config: ReturnType<typeof connection>) => AsanaClient = asanaClient,
   readScope = workspaceScope,
-  runCli: (args: string[]) => Promise<unknown> = runOrcaCli,
+  runCli: (args: string[], signal?: AbortSignal) => Promise<unknown> = runOrcaCli,
   startBridge?: (read: McpRead) => Promise<() => Promise<void>>,
 ) {
   return async function activate(orca: OrcaWorkerApi) {
@@ -135,8 +136,12 @@ export function createWorker(
       const bindings = await readBindings()
       const tab = (await orca.host.call('storage.get', { key: 'tab' })).value === 'all' ? 'all' : 'mine'
       const showSubtasks = (await orca.host.call('storage.get', { key: 'showSubtasks.v1' })).value !== false
-      return { configured: !!config, url: config?.url ?? '', workspaceId: context?.workspaceId || null, scope, binding: bindings[scope] || null, tab, showSubtasks }
+      const workspaceId = context?.workspaceId || null
+      const editorSidebar = workspaceId ? readEditorSidebar(workspaceId) : null
+      return { configured: !!config, url: config?.url ?? '', workspaceId, scope, binding: bindings[scope] || null, tab, showSubtasks,
+        ...(editorSidebar ? { editorSidebar } : {}) }
     }
+    const readEditorSidebar = connectEditorSidebar(orca, state, runCli)
     orca.panels.handle('connection.read', state)
     async function openEditor({ workspaceId, task, signal }: { workspaceId?: string; task?: EditorTask; signal?: AbortSignal } = {}) {
       const targetId = workspaceId ?? (await orca.host.call('workspace.readContext', {}))?.workspaceId

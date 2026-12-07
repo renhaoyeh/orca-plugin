@@ -6,22 +6,22 @@ task details, and loading placeholders.
 
 ## Open Asana
 
-Select **Asana** in Orca's right sidebar. The panel restores the active workspace's
-Asana project binding and shows the task list. Select a task to read its details
-in the same panel. Use **Open in Asana** in the task toolbar to open its web page.
-Click **Asana** in the status bar to open a full-width editor tab with projects on
-the left and the selected project's tasks beside it. Opening a task shows its
-details beside the list on the right. Use the chevron next to a parent task to
-expand its subtasks in the list. Drag the column dividers or focus one and use
-the arrow keys to resize the Projects and task details columns. Asana restores
-both widths when you open an editor tab. On narrow screens, the details take the
-place of the list until you close them. You can also
-choose **Open in editor** in the sidebar header or **Open Asana in Editor** from
-the command palette.
+Select **Asana** in Orca's right sidebar. Click **Open Asana in editor** to open
+the active workspace's Asana tab. You can also click **Asana** in the status bar.
+The editor shows projects on the left and the selected project's tasks beside it.
+Selecting a task opens its details in Orca's right sidebar and keeps the list
+in place. Use **Open in Asana** in the task toolbar to open its web page.
+Closing the details returns the sidebar to its editor button. The same button
+is shown when the active workspace has no task selected in its editor.
+Use the chevron next to a parent task to expand its
+subtasks in the list. Drag the Projects divider or use its arrow keys to resize it.
+If Orca's sidebar cannot be opened, the editor uses its own task details pane.
+Asana restores both editor column widths when you open the editor again. You can
+also choose **Open Asana in Editor** from the command palette.
 The launcher uses the `workspace:write` grant to open a reusable
 `.orca/Asana.asana-view` launcher in the current local workspace. The launcher
-contains no credentials or task data. In the sidebar, **Full description, attachments,
-and activity** expands the rest of the task. **Open task in editor** opens that task in a separate
+contains no credentials or task data. The sidebar and editor share the task detail layout.
+In the sidebar, **Open task in editor** opens that task in a separate
 editor tab using a local launcher with only the task and project IDs.
 
 ## Core behavior

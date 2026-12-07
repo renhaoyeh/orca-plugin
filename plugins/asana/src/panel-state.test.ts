@@ -18,6 +18,98 @@ function createModel(overrides: MockRequests = {}, onChange = () => {}, options?
 const project = projects.items[0]
 const bound = { ...connected, binding: project }
 
+test('the sidebar waits with or without an editor and only loads selected task details', async () => {
+  const waiting = { workspaceId: connected.workspaceId, task: null }
+  let release: (value: typeof detail) => void = () => {}
+  const delayed = new Promise<typeof detail>(resolve => { release = resolve })
+  const selected = { ...waiting, task: { id: detail.id, project: project.id } }
+  let configured = false
+  const model = createModel({
+    'connection.read': () => ({ ...bound, configured, editorSidebar: selected }),
+  }, undefined, { editorSidebarOnly: true })
+  await model.reload()
+  assert.equal(model.state.settings, false)
+  assert.equal(model.state.detailId, '')
+  configured = true
+  await model.followEditor(selected)
+  assert.equal(model.state.detail?.id, detail.id)
+  assert.equal(model.recorded.some(({ name }) => name === 'issues.list' || name === 'projects.list'), false)
+  model.dispose()
+  const connectedSidebar = createModel({
+    'connection.read': () => ({ ...bound, editorSidebar: waiting }),
+    'issues.detail': ({ id }) => id === detail.id ? delayed : { ...detail, id, subtasks: 0 },
+  }, undefined, { editorSidebarOnly: true })
+  const { state, recorded } = connectedSidebar
+  await connectedSidebar.reload()
+  assert.deepEqual(state.editorSidebar, waiting)
+  const older = connectedSidebar.followEditor({ ...waiting, task: { id: detail.id, project: project.id } })
+  await connectedSidebar.followEditor({ ...waiting, task: { id: '43', project: project.id } })
+  release(detail)
+  await older
+  assert.equal(state.detail?.id, '43')
+  assert.equal(state.history.length, 0)
+  await connectedSidebar.followEditor(waiting)
+  await connectedSidebar.followEditor(null)
+  assert.equal(state.detail, null)
+  assert.equal(state.editorSidebar, null)
+  assert.equal(recorded.some(({ name }) => name === 'issues.list' || name === 'projects.list'), false)
+})
+
+test('switching away from an Asana editor hides its in-flight task and leaves the next workspace idle', async () => {
+  const workspaceA = connected.workspaceId
+  const workspaceB = 'workspace-b'
+  const task = { workspaceId: workspaceA, task: { id: detail.id, project: project.id } }
+  let active = workspaceA
+  let release: (value: typeof detail) => void = () => {}
+  const pending = new Promise<typeof detail>(resolve => { release = resolve })
+  const model = createModel({
+    'connection.read': () => ({ ...bound, workspaceId: active, ...(active === workspaceA ? { editorSidebar: { ...task, task: null } } : {}) }),
+    'issues.detail': () => pending,
+  }, undefined, { editorSidebarOnly: true })
+  await model.reload()
+  const loadingTask = model.followEditor(task)
+  active = workspaceB
+  const switched = model.onWorkspace(workspaceB)
+  assert.equal(model.state.detailId, '')
+  await switched
+  release(detail)
+  await loadingTask
+  assert.equal(model.state.config?.workspaceId, workspaceB)
+  assert.equal(Boolean(model.state.detail), false)
+  assert.equal(model.recorded.some(({ name }) => name === 'issues.list'), false)
+  active = workspaceA
+  await model.onWorkspace(workspaceA)
+  await model.followEditor(task)
+  assert.equal(model.state.detail?.id, detail.id)
+  await model.followEditor(null)
+  active = workspaceB
+  await model.onWorkspace(workspaceB)
+  assert.equal(model.state.detailId, '')
+  assert.equal(model.recorded.some(({ name }) => name === 'issues.list' || name === 'projects.list'), false)
+})
+
+test('switching back before the other workspace loads restores only the current task', async () => {
+  const workspaceA = connected.workspaceId
+  const workspaceB = 'workspace-b'
+  const selected = { workspaceId: workspaceA, task: { id: detail.id, project: project.id } }
+  let workspaceId = workspaceA
+  let finishSwitch: (connection: ConnectionState) => void = () => {}
+  const pending = new Promise<ConnectionState>(resolve => { finishSwitch = resolve })
+  const model = createModel({
+    'connection.read': () => workspaceId === workspaceB ? pending : { ...bound, editorSidebar: selected },
+  }, undefined, { editorSidebarOnly: true })
+  await model.reload()
+  workspaceId = workspaceB
+  const switching = model.onWorkspace(workspaceB)
+  assert.equal(model.state.detailId, '')
+  workspaceId = workspaceA
+  await model.onWorkspace(workspaceA)
+  finishSwitch({ ...bound, workspaceId: workspaceB })
+  await switching
+  assert.equal(model.state.config?.workspaceId, workspaceA)
+  assert.equal(model.state.detail?.id, detail.id)
+})
+
 test('editor project navigation preserves the task list until another project is chosen', async () => {
   const other = { ...project, id: '99', name: 'Another project' }
   const model = createModel({

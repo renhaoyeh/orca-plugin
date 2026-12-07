@@ -1,9 +1,14 @@
 import type { PluginRequestArgs, PluginRequestOutput, PluginRequests } from 'orca/host'
-import type { ConnectionState, EditorTask, Project, Issue, IssueDetail, Page } from './protocol'
+import type { ConnectionState, EditorSidebar, EditorTask, Project, Issue, IssueDetail, Page } from './protocol'
 
 type Request = <K extends keyof PluginRequests>(name: K, ...args: PluginRequestArgs<K>) => Promise<PluginRequestOutput<K>>
 
-export function createPanelState(request: Request, changed: () => void, { projectsAlongsideTasks = false } = {}) {
+function sameSidebar(left: EditorSidebar | null, right: EditorSidebar | null) {
+  return left?.workspaceId === right?.workspaceId && left?.task?.id === right?.task?.id
+    && left?.task?.project === right?.task?.project
+}
+
+export function createPanelState(request: Request, changed: () => void, { projectsAlongsideTasks = false, editorSidebarOnly = false } = {}) {
   const state = {
     config: null as ConnectionState | null, settings: false, busy: false, problem: '', paginationFailed: false, status: '',
     token: '', projects: [] as Project[], project: null as Project | null, picker: true,
@@ -11,6 +16,7 @@ export function createPanelState(request: Request, changed: () => void, { projec
     issues: [] as Issue[], next: null as string | null, query: '', tab: 'mine' as 'mine' | 'all',
     showSubtasks: true, subtasks: new Map<string, Issue[]>(), subtasksLoading: new Set<string>(), subtasksErrors: new Map<string, string>(),
     detailId: '', detail: null as IssueDetail | null, children: [] as Issue[],
+    editorSidebar: null as EditorSidebar | null,
     history: [] as { detail: IssueDetail; children: Issue[] }[],
     collapsedSections: new Set<string>(),
   }
@@ -22,6 +28,7 @@ export function createPanelState(request: Request, changed: () => void, { projec
   let pendingSearch = false
   let pendingSave = false
   let workspaceChanged = false
+  let sidebarDestination: { workspaceId: string | null } | undefined
   let openedFromEditorLink = false
   let bindingProject = false
   let editorTask: EditorTask | undefined
@@ -278,7 +285,7 @@ export function createPanelState(request: Request, changed: () => void, { projec
       detailId: previous?.detail.id ?? '', detail: previous?.detail ?? null, children: previous?.children ?? [],
     })
     if (workspaceChanged) void reload()
-    else if (wasInDetail && !previous && state.project && !cache.has(JSON.stringify([state.project.id, state.tab]))) void run(loadIssues)
+    else if (wasInDetail && !previous && !editorSidebarOnly && !state.editorSidebar && state.project && !cache.has(JSON.stringify([state.project.id, state.tab]))) void run(loadIssues)
   }
 
   async function saveToken() {
@@ -297,7 +304,7 @@ export function createPanelState(request: Request, changed: () => void, { projec
       patch({
         config: saved, token: '', status: 'Saved', settings, project: saved.binding ?? null,
         picker: !saved.binding, projects: [], projectQuery: '', projectProblem: '', projectLoading: false,
-        issues: [], next: null, paginationFailed: false, detailId: '', detail: null, children: [], history: [],
+        issues: [], next: null, paginationFailed: false, detailId: '', detail: null, children: [], history: [], editorSidebar: null,
       })
       if (!settings) await loadCurrent(current)
     })
@@ -316,6 +323,7 @@ export function createPanelState(request: Request, changed: () => void, { projec
       for (const result of results) if (result.status === 'rejected') throw result.reason
       return
     }
+    if (editorSidebarOnly || state.editorSidebar) return
     if (projectsAlongsideTasks) searchEditorProjects()
     else if (state.picker) return loadProjects(current)
     return loadIssues(current)
@@ -330,11 +338,13 @@ export function createPanelState(request: Request, changed: () => void, { projec
       const preferencePendingAtStart = preferencePending
       const saved = await request('connection.read')
       if (!current()) return
+      const editorSidebar = projectsAlongsideTasks || !saved.configured ? null : saved.editorSidebar ?? null
       const preservePreference = preferencePendingAtStart || preferenceWrite !== preferenceVersion
       const showSubtasks = preservePreference ? state.showSubtasks : saved.showSubtasks !== false
       if (!preservePreference) savedShowSubtasks = showSubtasks
-      if (!task && state.config?.scope === saved.scope && state.config?.configured === saved.configured
-        && state.project?.id === saved.binding?.id && state.tab === (saved.tab ?? 'mine')) {
+      if (!sidebarDestination && !task && state.config?.scope === saved.scope && state.config?.configured === saved.configured
+        && state.project?.id === saved.binding?.id && state.tab === (saved.tab ?? 'mine')
+        && sameSidebar(state.editorSidebar, editorSidebar)) {
         const workspaceId = state.config?.workspaceId
         patch({ config: saved, showSubtasks })
         // A task already selected in the destination workspace takes precedence.
@@ -347,31 +357,59 @@ export function createPanelState(request: Request, changed: () => void, { projec
         ? await request('project.read', { id: task.project })
         : saved.binding ?? null
       if (!current()) return
-      const detailId = task && saved.configured && task.project === project?.id ? task.id : ''
-      openedFromEditorLink = Boolean(detailId)
+      const requested = task ?? editorSidebar?.task
+      const detailId = requested && saved.configured && requested.project === project?.id ? requested.id : ''
+      openedFromEditorLink = Boolean(task && detailId)
+      sidebarDestination = undefined
       patch({
-        config: saved, settings: !saved.configured, token: '', status: '', project,
+        config: saved, settings: !saved.configured && !editorSidebarOnly, token: '', status: '', project,
         tab: saved.tab ?? 'mine', showSubtasks, picker: !project, projects: [], projectQuery: '', projectProblem: '', projectLoading: false,
-        detailId, detail: null, issues: [], next: null, paginationFailed: false, query: '', children: [], history: [], collapsedSections: new Set(),
+        detailId, detail: null, editorSidebar, issues: [], next: null, paginationFailed: false, query: '', children: [], history: [], collapsedSections: new Set(),
       })
+      if (detailId && editorSidebar) persistSelection(detailId)
       if (saved.configured) await loadCurrent(current)
       if (task && !detailId && current()) patch({ problem: 'The task belongs to another Asana project.' })
     })
   }
 
+  function followEditor(editorSidebar: EditorSidebar | null) {
+    if (sameSidebar(state.editorSidebar, editorSidebar) || workspaceChanged || sidebarDestination
+      || (editorSidebar && editorSidebar.workspaceId !== state.config?.workspaceId)) return
+    const task = editorSidebar?.task
+    if (!task && state.detailId) persistSelection(null, state.detailId)
+    generation++
+    if (task && (!state.config?.configured || task.project !== state.project?.id)) {
+      patch({ busy: false })
+      return reload()
+    }
+    patch({ editorSidebar, detailId: task?.id ?? '', detail: null, children: [], history: [], busy: false,
+      problem: '', ...(task ? { settings: false } : {}) })
+    if (task) persistSelection(task.id)
+    if (state.config?.configured && !state.settings) return run(loadCurrent)
+  }
+
   function onWorkspace(id: string | null) {
-    if (state.config?.workspaceId === id) return
+    if (sidebarDestination ? sidebarDestination.workspaceId === id : state.config?.workspaceId === id) return
+    if (editorSidebarOnly && state.config && !state.settings) {
+      const destination = { workspaceId: id }
+      sidebarDestination = destination
+      generation++
+      patch({ editorSidebar: null, detailId: '', detail: null, history: [], children: [], busy: false })
+      return reload().finally(() => {
+        if (sidebarDestination === destination) sidebarDestination = undefined
+      })
+    }
     if (state.config) workspaceChanged = true
-    if (workspaceChanged && !state.settings) void reload()
+    if (workspaceChanged && !state.settings) return reload()
   }
 
   function toggleSettings() {
     if (!state.settings) { patch({ settings: true, problem: '' }); return }
-    if (!state.config?.configured) return
+    if (!state.config?.configured && !editorSidebarOnly) return
     patch({ settings: false })
     if (state.token.trim()) return saveToken()
     if (workspaceChanged) return reload()
-    if (!state.status) return
+    if (!state.status && (state.detailId || state.editorSidebar || state.issues.length || state.projects.length)) return
     return run(loadCurrent)
   }
 
@@ -386,13 +424,13 @@ export function createPanelState(request: Request, changed: () => void, { projec
       cache.clear()
       patch({
         config: saved, token: '', status: 'Token cleared', project: null, projects: [], issues: [], next: null,
-        detailId: '', detail: null, children: [], history: [], query: '', projectQuery: '', projectProblem: '', projectLoading: false, paginationFailed: false, picker: true,
+        detailId: '', detail: null, children: [], history: [], editorSidebar: null, query: '', projectQuery: '', projectProblem: '', projectLoading: false, paginationFailed: false, picker: true,
       })
     })
   }
 
   return {
-    state, reload, onWorkspace, chooseProject, bindProject, searchProjects, selectTab, openTask, back,
+    state, reload, onWorkspace, chooseProject, bindProject, searchProjects, selectTab, openTask, back, followEditor,
     toggleSettings, editToken, saveToken, disconnect,
     setQuery: (query: string) => patch({ query }),
     loadSubtasks,

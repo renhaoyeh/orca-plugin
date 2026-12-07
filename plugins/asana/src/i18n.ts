@@ -1,6 +1,9 @@
 const messages = new Map([
+  ['Open Asana in editor', { 'zh-TW': '在中間開啟 Asana', 'zh-CN': '在中间打开 Asana' }],
   ['Open task in editor', { 'zh-TW': '\u5728\u4e2d\u9593\u958b\u555f\u4efb\u52d9', 'zh-CN': '\u5728\u4e2d\u95f4\u6253\u5f00\u4efb\u52a1' }],
-  ['Full description, attachments, and activity', { 'zh-TW': '\u5b8c\u6574\u8aaa\u660e\u3001\u9644\u4ef6\u8207\u6d3b\u52d5', 'zh-CN': '\u5b8c\u6574\u8bf4\u660e\u3001\u9644\u4ef6\u4e0e\u6d3b\u52a8' }],
+  ['Additional details', { 'zh-TW': '其他欄位', 'zh-CN': '其他字段' }],
+  ['Completed', { 'zh-TW': '已完成', 'zh-CN': '已完成' }],
+  ['Incomplete', { 'zh-TW': '未完成', 'zh-CN': '未完成' }],
   ['The task belongs to another Asana project.', { 'zh-TW': '\u6b64\u4efb\u52d9\u5c6c\u65bc\u53e6\u4e00\u500b\u0020\u0041\u0073\u0061\u006e\u0061\u0020\u5c08\u6848\u3002', 'zh-CN': '\u6b64\u4efb\u52a1\u5c5e\u4e8e\u53e6\u4e00\u4e2a\u0020\u0041\u0073\u0061\u006e\u0061\u0020\u9879\u76ee\u3002' }],
   ['Workspace or project changed. Reopen the task.', { 'zh-TW': '\u5de5\u4f5c\u5340\u6216\u5c08\u6848\u5df2\u8b8a\u66f4\uff0c\u8acb\u91cd\u65b0\u958b\u555f\u4efb\u52d9\u3002', 'zh-CN': '\u5de5\u4f5c\u533a\u6216\u9879\u76ee\u5df2\u66f4\u6539\uff0c\u8bf7\u91cd\u65b0\u6253\u5f00\u4efb\u52a1\u3002' }],
   ['Open in editor', { 'zh-TW': '\u5728\u7de8\u8f2f\u5668\u958b\u555f', 'zh-CN': '\u5728\u7f16\u8f91\u5668\u6253\u5f00' }],

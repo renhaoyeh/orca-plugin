@@ -2,6 +2,7 @@ import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/pro
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import type { PanelRequestContext } from 'orca/worker'
 import { createWorker, type McpRead } from './worker'
 import { detail as exampleDetail } from './fixtures'
 import { asanaClient } from './client.ts'
@@ -173,10 +174,11 @@ test('Show subtasks defaults on and persists its own saved preference', async ()
   await worker.deactivate()
 })
 
-async function mcpHarness(path: string, makeClient: typeof asanaClient | ((kind: 'asana', config: any) => any) = () => ({ ...fake, detail: async (id: string) => ({ ...exampleDetail, id }) })) {
+async function mcpHarness(path: string, makeClient: typeof asanaClient | ((kind: 'asana', config: any) => any) = () => ({ ...fake, detail: async (id: string) => ({ ...exampleDetail, id }) }),
+  runCli?: (args: string[], signal?: AbortSignal) => Promise<unknown>) {
   const scope = JSON.stringify(['local', path])
   const storage: Record<string, any> = { 'bindings.v1': { [scope]: { id: '12', name: 'Fixture project' } } }
-  const handlers: Record<string, (input?: any) => Promise<any> | any> = {}
+  const handlers: Record<string, (input?: any, context?: PanelRequestContext) => Promise<any> | any> = {}
   const workspaces = [
     { id: 'ws-a', path, hostId: 'local', projectId: 'repo', kind: 'worktree', name: 'A', branch: 'main' },
     { id: 'ws-b', path, hostId: 'local', projectId: 'repo', kind: 'worktree', name: 'B', branch: 'main' },
@@ -188,7 +190,7 @@ async function mcpHarness(path: string, makeClient: typeof asanaClient | ((kind:
     grantedCapabilities: capabilities,
     hooks: { on: () => ({ dispose() {} }) },
     commands: { register: () => ({ dispose() {} }) },
-    panels: { handle: (name: string, handler: (input?: any) => unknown) => { handlers[name] = handler as any } },
+    panels: { handle: (name: string, handler: (input?: any, context?: PanelRequestContext) => unknown) => { handlers[name] = handler }, post() {} },
     log: () => {},
     host: { call: async (method: string, args: any = {}) => {
       if (method === 'workspace.readContext') {
@@ -206,7 +208,7 @@ async function mcpHarness(path: string, makeClient: typeof asanaClient | ((kind:
     } },
   }
   let readMcp!: McpRead
-  await createWorker(makeClient as any, async () => scope, undefined, async read => {
+  await createWorker(makeClient as any, async () => scope, runCli, async read => {
     readMcp = read
     handlers.readTask = caller => read(caller, { method: 'current' })
     return async () => {}
@@ -218,6 +220,92 @@ async function mcpHarness(path: string, makeClient: typeof asanaClient | ((kind:
     return release
   } }
 }
+
+test('editor presence and task routing follow the active workspace and close with the editor', async () => {
+  const calls: string[][] = []
+  const harness = await mcpHarness('C:/repo', undefined, async args => {
+    calls.push(args)
+    return args[1] === 'list' ? { plugins: [{ pluginKey: 'local.asana' }] } : {}
+  })
+  const { handlers } = harness
+  const lifetime = new AbortController()
+  const editor: PanelRequestContext = { panel: { id: 'editor', surface: 'editor', contributionId: 'workspace-view' }, signal: lifetime.signal }
+  const sidebar: PanelRequestContext = { panel: { id: 'sidebar', surface: 'panel', contributionId: 'issues' }, signal: new AbortController().signal }
+  const workspace = { workspaceId: 'ws-a' }
+  const origin = { ...workspace, project: '12' }
+  const read = () => handlers['sidebar.read'](workspace)
+  const watching = handlers['sidebar.watchEditor'](origin, editor)
+  assert.deepEqual(await read(), { ...workspace, task: null })
+  assert.deepEqual(await handlers['sidebar.select']({ ...origin, id: '42' }, editor), { opened: true })
+  assert.deepEqual(calls.map(args => args.slice(0, 5)), [
+    ['plugin', 'list', '--environment', 'local', '--json'],
+    ['plugin', 'open', 'local.asana', '--panel', 'issues'],
+  ])
+  assert.deepEqual((await handlers['connection.read']()).editorSidebar, { ...workspace, task: { id: '42', project: '12' } })
+  const renewal = new AbortController()
+  const renewedEditor = { ...editor, signal: renewal.signal }
+  const renewed = handlers['sidebar.watchEditor'](origin, renewedEditor)
+  lifetime.abort()
+  await watching
+  assert.equal((await read()).task.id, '42')
+  const otherEditor = new AbortController()
+  const alsoWatching = handlers['sidebar.watchEditor'](origin, { panel: { ...editor.panel, id: 'other-editor' }, signal: otherEditor.signal })
+  assert.equal((await read()).task.id, '42')
+  harness.focus('ws-b')
+  assert.deepEqual(await handlers['sidebar.select']({ ...origin, id: '43' }, renewedEditor), { opened: false })
+  assert.equal((await handlers['connection.read']()).editorSidebar, undefined)
+  harness.focus('ws-a')
+  assert.deepEqual(await handlers['sidebar.select']({ ...origin, id: '43' }, renewedEditor), { opened: true })
+  await handlers['sidebar.clear']({ ...origin, id: '42' }, sidebar)
+  assert.equal((await read()).task.id, '43')
+  await handlers['sidebar.clear']({ ...origin, id: '43' }, sidebar)
+  assert.deepEqual(await read(), { ...workspace, task: null })
+  renewal.abort()
+  await renewed
+  assert.deepEqual(await read(), { ...workspace, task: null })
+  otherEditor.abort()
+  await alsoWatching
+  assert.equal(await read(), null)
+})
+
+test('a pending reveal stays in its source workspace and restores the selection when the editor returns', async () => {
+  const calls: string[][] = []
+  let releaseList: () => void = () => {}
+  let started: () => void = () => {}
+  const listing = new Promise<void>(resolve => { started = resolve })
+  const delayedList = new Promise<void>(resolve => { releaseList = resolve })
+  const harness = await mcpHarness('C:/repo', undefined, async args => {
+    calls.push(args)
+    if (args[1] === 'list') {
+      started()
+      await delayedList
+      return { plugins: [{ pluginKey: 'local.asana' }] }
+    }
+    return {}
+  })
+  const { handlers } = harness
+  const lifetime = new AbortController()
+  const panel: PanelRequestContext['panel'] = { id: 'editor', surface: 'editor', contributionId: 'workspace-view' }
+  const editor = { panel, signal: lifetime.signal }
+  const origin = { workspaceId: 'ws-a', project: '12' }
+  const watching = handlers['sidebar.watchEditor'](origin, editor)
+  const selected = handlers['sidebar.select']({ ...origin, id: '42' }, editor)
+  await listing
+  harness.focus('ws-b')
+  lifetime.abort()
+  releaseList()
+  await watching
+  assert.deepEqual(await selected, { opened: true })
+  assert.deepEqual(calls.map(args => args[1]), ['list'])
+  assert.equal(await handlers['sidebar.read']({ workspaceId: 'ws-b' }), null)
+  assert.equal(await handlers['sidebar.read']({ workspaceId: 'ws-a' }), null)
+  harness.focus('ws-a')
+  const returning = new AbortController()
+  const resumed = handlers['sidebar.watchEditor'](origin, { panel: { ...panel, id: 'returning' }, signal: returning.signal })
+  assert.deepEqual((await handlers['connection.read']()).editorSidebar, { workspaceId: 'ws-a', task: { id: '42', project: '12' } })
+  returning.abort()
+  await resumed
+})
 
 test('MCP selection isolates same-repository workspaces and serves a background caller', async () => {
   const harness = await mcpHarness('C:/repo')
