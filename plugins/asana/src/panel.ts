@@ -82,10 +82,10 @@ function searchField(label: string, onInput: (value: string) => void, onSubmit?:
   return { input, form }
 }
 
-function skeleton(view: 'tasks' | 'detail' | 'projects', count = 3) {
+function skeleton(view: 'tasks' | 'detail' | 'projects' | 'subtasks', count = 3) {
   const shape = element('div', `skeleton skeleton--${view}`)
   shape.setAttribute('role', 'status')
-  shape.setAttribute('aria-label', t('Loading'))
+  shape.setAttribute('aria-label', t(view === 'subtasks' ? 'Loading subtasks…' : 'Loading'))
   for (let row = 0; row < count; row++) {
     shape.append(element('div', 'skeleton-row', element('span', 'skeleton-mark'), element('span', 'skeleton-bar'), element('span', 'skeleton-bar')))
   }
@@ -480,7 +480,9 @@ function taskTable() {
             list.append(item)
             if (showChildren && node.issue.subtasks && !state.subtasks.has(node.issue.id)) {
               if (state.subtasksLoading.has(node.issue.id)) {
-                list.append(element('li', 'subtask-message muted', t('Loading subtasks…')))
+                const placeholder = element('li', 'editor-task-line task-subtask', skeleton('subtasks', Math.min(node.issue.subtasks, 2)))
+                placeholder.style.setProperty('--subtask-depth', String(Math.min(depth + 1, 3)))
+                list.append(placeholder)
               } else if (state.subtasksErrors.has(node.issue.id)) {
                 const retry = button('subtask-retry', () => {
                   const pending = model.retrySubtasks(node.issue.id)
@@ -698,7 +700,7 @@ function details(entry: IssueDetail) {
       child.disabled = state.busy
       return element('li', '', child)
     }))
-    const children = state.children.length ? list : state.busy ? skeleton('tasks', 2) : element('p', 'muted', state.problem ? '' : t('No open subtasks.'))
+    const children = state.children.length ? list : state.busy ? skeleton('subtasks', Math.min(entry.subtasks, 2)) : element('p', 'muted', state.problem ? '' : t('No open subtasks.'))
     content.append(element('section', 'detail-section detail-subtasks', element('h2', '', t('Subtasks')), children))
   }
   const attachments = entry.images?.filter(image => !inlineIds.has(image.id))

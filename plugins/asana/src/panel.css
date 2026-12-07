@@ -407,6 +407,14 @@ button.section-toggle:hover { background: var(--hover); }
 .editor-task-line > .task-row { --task-inset: calc(var(--task-gutter) + var(--tree-offset)); padding-inline-start: var(--task-gutter); }
 .editor-task-line .task-summary { padding-inline-start: calc(var(--tree-offset) + 19px); }
 .editor-task-line > .icon-button { position: absolute; z-index: 1; inset-block-start: 4px; inset-inline-start: calc(var(--task-gutter) + var(--tree-offset) - 24px); width: 20px; height: 28px; }
+.editor-task-line > .skeleton--subtasks { padding-inline: calc(var(--task-gutter) + var(--tree-offset) - 3px) var(--task-gutter); }
+.editor-task-line .skeleton-row {
+  grid-template-columns: 16px minmax(0, 1fr) 44px;
+  gap: 6px;
+  min-height: 36px;
+  border-block-start: 1px solid var(--line);
+  border-block-end: 0;
+}
 .editor-workspace[data-task-inspector] > main { display: none; }
 :root[data-editor] .task-inspector {
   min-width: 0;
