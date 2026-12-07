@@ -123,7 +123,7 @@ test('shares reads across views and invalidates them on refresh or token changes
   await worker.deactivate()
 })
 
-test('Asana token autosave uses encrypted secrets; metadata never returns a token', async () => {
+test('Asana token storage uses encrypted secrets; metadata never returns a token', async () => {
   const host = mockHost({ capabilities })
   const worker = await mountWorker({ default: createWorker(() => fake, async () => 'repo-a') }, { host })
   const saved = await worker.request('connection.save', input)

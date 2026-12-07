@@ -24,11 +24,10 @@ contains no credentials or task data. The sidebar and editor share the task deta
 
 ## Core behavior
 
-- Personal access token edits save automatically after 650 ms without further edits;
-  Enter saves immediately. Closing the panel flushes an idle pending draft. Like the
-  original Asana source, saving a nonempty token does not itself perform an API login
-  check; subsequent reads report authentication/access errors. Failed encrypted saves
-  never fall back to plaintext or erase the prior token.
+- To update your personal access token, enter it in Connection settings and click
+  **Save token** or press Enter. Closing settings discards an unsaved entry. The
+  next Asana read checks authentication and reports access errors. If saving
+  fails, the previous token stays in encrypted storage.
 - Project search calls Asana workspace typeahead, as in the original implementation.
   It is not a filter of a previously loaded first page. Results show workspace names.
 - Selecting a project saves a binding for the current Orca repository/folder and host.

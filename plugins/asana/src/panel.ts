@@ -969,7 +969,9 @@ function connectionSettings() {
   problem.id = 'asana-token-problem'
   problem.setAttribute('role', 'alert')
   const disconnect = button('disconnect', () => model.disconnect(), t('Disconnect'))
-  const actions = element('div', 'connection-actions', disconnect)
+  const save = element('button', 'connection-save', t('Save token'))
+  save.type = 'submit'
+  const actions = element('div', 'connection-actions', disconnect, save)
   const field = element('div', 'connection-field', label, input, element('div', '', status, problem))
   const form = element('form', 'connection-form', field, actions)
   form.addEventListener('submit', event => { event.preventDefault(); void model.saveToken() })
@@ -981,12 +983,14 @@ function connectionSettings() {
     input.placeholder = t(configured ? 'Replace saved token' : 'Paste your token')
     if (input.value !== state.token) input.value = state.token
     input.readOnly = state.busy
+    const draft = Boolean(state.token.trim())
     const errorMessage = state.problem ? translateError(state.problem, locale) : ''
-    const saveMessage = errorMessage ? '' : t(state.busy ? 'Saving…' : state.status || 'Changes save automatically.')
+    const saveMessage = errorMessage ? '' : t(state.busy ? 'Working…' : state.status || (draft ? 'Unsaved changes' : 'Orca stores the token encrypted.'))
     if (problem.textContent !== errorMessage) problem.textContent = errorMessage
     if (status.textContent !== saveMessage) status.textContent = saveMessage
     input.setAttribute('aria-describedby', errorMessage ? problem.id : status.id)
-    actions.hidden = !configured
+    save.disabled = state.busy || !draft
+    disconnect.hidden = !configured
     disconnect.disabled = state.busy
   }
 }

@@ -207,6 +207,21 @@ test('saving a token opens project search and waits for an explicit binding', as
   model.dispose()
 })
 
+test('closing settings or disposing the panel discards an unsaved token', async () => {
+  const model = createModel({ 'connection.read': () => bound, 'connection.save': () => bound })
+  await model.reload()
+  model.toggleSettings()
+  model.editToken('test-only-draft')
+  await model.toggleSettings()
+  assert.equal(model.state.settings, false)
+  assert.equal(model.state.token, '')
+  model.toggleSettings()
+  model.editToken('test-only-draft')
+  model.dispose()
+  assert.equal(model.state.token, '')
+  assert.equal(model.recorded.some(({ name }) => name === 'connection.save'), false)
+})
+
 test('restores the binding and remembers the list while navigating an open task', async () => {
   const model = createModel({
     'connection.read': () => bound,

@@ -24,9 +24,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
   let generation = 0
   let searchTimer: ReturnType<typeof setTimeout> | undefined
   let projectSearchVersion = 0
-  let saveTimer: ReturnType<typeof setTimeout> | undefined
   let pendingSearch = false
-  let pendingSave = false
   let workspaceChanged = false
   let sidebarDestination: { workspaceId: string | null } | undefined
   let openedFromEditorLink = false
@@ -135,7 +133,6 @@ export function createPanelState(request: Request, changed: () => void, { editor
       if (current()) {
         patch({ busy: false })
         if (workspaceChanged && !state.settings) await reload()
-        else if (pendingSave) { pendingSave = false; await saveToken() }
         else if (pendingSearch && canSearchProjects()) {
           pendingSearch = false
           await run(loadProjects)
@@ -307,9 +304,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
   }
 
   async function saveToken() {
-    clearTimeout(saveTimer)
     if (!state.token.trim()) return
-    if (state.busy) { pendingSave = true; return }
     await run(async current => {
       const oldConfig = state.config
       const saved = await request('connection.save', { url: '', token: state.token })
@@ -329,9 +324,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
   }
 
   function editToken(value: string) {
-    patch({ token: value, status: '' })
-    clearTimeout(saveTimer)
-    if (value.trim()) saveTimer = setTimeout(() => { void saveToken() }, 650)
+    patch({ token: value, status: '', problem: '' })
   }
 
   async function loadCurrent(current: () => boolean) {
@@ -403,7 +396,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
       return reload()
     }
     patch({ editorSidebar, detailId: task?.id ?? '', detail: null, children: [], history: [], busy: false,
-      problem: '', ...(task ? { settings: false } : {}) })
+      problem: '', ...(task && state.settings ? { settings: false, token: '', status: '' } : {}) })
     if (task) persistSelection(task.id)
     if (state.config?.configured && !state.settings) return run(loadCurrent)
   }
@@ -426,8 +419,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
   function toggleSettings() {
     if (!state.settings) { patch({ settings: true, problem: '' }); return }
     if (!state.config?.configured && !editorSidebarOnly) return
-    patch({ settings: false })
-    if (state.token.trim()) return saveToken()
+    patch({ settings: false, token: '', problem: '' })
     if (workspaceChanged) return reload()
     if (!state.status && (state.detailId || state.editorSidebar || state.issues.length || state.projects.length)) return
     return run(loadCurrent)
@@ -437,7 +429,6 @@ export function createPanelState(request: Request, changed: () => void, { editor
     clearSubtaskState()
     return run(async current => {
       if (state.detailId) persistSelection(null, state.detailId)
-      clearTimeout(saveTimer)
       const saved = await request('connection.remove')
       if (!current()) return
       cancelProjectSearch()
@@ -490,10 +481,8 @@ export function createPanelState(request: Request, changed: () => void, { editor
     }),
     dispose() {
       cancelProjectSearch()
-      clearTimeout(saveTimer)
-      pendingSave = false
       clearSubtaskState()
-      if (state.token.trim() && !state.busy) void request('connection.save', { url: '', token: state.token }).catch(() => {})
+      state.token = ''
       generation++
     },
   }
