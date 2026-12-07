@@ -5,18 +5,76 @@ import { record } from './json'
 import type { ConnectionState } from './protocol'
 import { connected, requests, projects, detail, issues } from './fixtures'
 
-function createModel(overrides: MockRequests = {}, onChange = () => {}) {
+function createModel(overrides: MockRequests = {}, onChange = () => {}, options?: Parameters<typeof createPanelState>[2]) {
   const handlers: MockRequests = { ...requests, ...overrides }
   const recorded: { name: string; input: unknown }[] = []
   const request = (async (name: keyof typeof handlers, input?: unknown) => {
     recorded.push({ name, input })
     return (handlers[name] as (input: unknown) => unknown)(input)
   }) as PluginBridgeApi['request']
-  return { ...createPanelState(request, onChange), recorded }
+  return { ...createPanelState(request, onChange, options), recorded }
 }
 
 const project = projects.items[0]
 const bound = { ...connected, binding: project }
+
+test('editor project navigation preserves the task list until another project is chosen', async () => {
+  const other = { ...project, id: '99', name: 'Another project' }
+  const model = createModel({
+    'connection.read': () => ({ ...bound, showSubtasks: false }),
+    'projects.list': ({ query }) => {
+      if (query === 'offline') throw Error('Project search unavailable.')
+      return { items: query ? [other] : [project, other], next: null }
+    },
+    'project.bind': () => other,
+    'issues.list': ({ project: id, cursor }) => {
+      if (cursor) throw Error('Task pagination unavailable.')
+      return id === project.id ? { items: issues.items, next: 'more' } : { items: [], next: null }
+    },
+  }, undefined, { projectsAlongsideTasks: true })
+  await model.reload()
+  assert.deepEqual(model.state.projects, [project, other])
+  assert.deepEqual(model.state.issues, issues.items)
+  assert.equal(model.recorded.some(({ name }) => name === 'issues.subtasks'), false)
+  await model.loadSubtasks(detail.id)
+  assert.ok(model.state.subtasks.has(detail.id))
+  await model.selectTab('all')
+  await model.more()
+  assert.equal(model.state.paginationFailed, true)
+  model.searchProjects('offline', true)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(model.state.projectProblem, 'Project search unavailable.')
+  assert.equal(model.state.problem, 'Task pagination unavailable.')
+  assert.deepEqual(model.state.issues, issues.items)
+  model.searchProjects(other.name, true)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(model.state.projects, [other])
+  assert.equal(model.state.picker, false)
+  assert.equal(model.state.project?.id, project.id)
+  await model.openTask(detail.id)
+  const refreshStart = model.recorded.length
+  await model.refresh()
+  assert.ok(model.recorded.slice(refreshStart).some(({ name }) => name === 'issues.list'))
+  assert.ok(model.recorded.slice(refreshStart).some(({ name }) => name === 'issues.detail'))
+  assert.equal(model.state.detailId, detail.id)
+  await model.bindProject(project)
+  assert.equal(model.state.detailId, '')
+  assert.deepEqual(model.state.issues, issues.items)
+  await model.openTask(detail.id)
+  const switchStart = model.recorded.length
+  await model.bindProject(other)
+  assert.equal(model.state.project?.id, other.id)
+  assert.equal(model.state.detailId, '')
+  assert.equal(model.state.detail, null)
+  assert.equal(model.state.paginationFailed, false)
+  assert.deepEqual(model.state.issues, [])
+  const [clear, bind] = model.recorded.slice(switchStart)
+  assert.equal(clear.name, 'tasks.selection.save')
+  assert.equal(record(clear.input).expectedId, detail.id)
+  assert.equal(typeof record(clear.input).expectedRevision, 'string')
+  assert.equal(bind.name, 'project.bind')
+  model.dispose()
+})
 
 test('saving a token opens project search and waits for an explicit binding', async () => {
   const model = createModel({

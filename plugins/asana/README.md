@@ -9,12 +9,20 @@ task details, and loading placeholders.
 Select **Asana** in Orca's right sidebar. The panel restores the active workspace's
 Asana project binding and shows the task list. Select a task to read its details
 in the same panel. Use **Open in Asana** in the task toolbar to open its web page.
-Click **Asana** in the status bar to open a full-width editor tab. You can also
+Click **Asana** in the status bar to open a full-width editor tab with projects on
+the left and the selected project's tasks beside it. Opening a task shows its
+details beside the list on the right. Use the chevron next to a parent task to
+expand its subtasks in the list. Drag the column dividers or focus one and use
+the arrow keys to resize the Projects and task details columns. Asana restores
+both widths when you open an editor tab. On narrow screens, the details take the
+place of the list until you close them. You can also
 choose **Open in editor** in the sidebar header or **Open Asana in Editor** from
 the command palette.
 The launcher uses the `workspace:write` grant to open a reusable
 `.orca/Asana.asana-view` launcher in the current local workspace. The launcher
-contains no credentials or task data.
+contains no credentials or task data. In the sidebar, **Full description, attachments,
+and activity** expands the rest of the task. **Open task in editor** opens that task in a separate
+editor tab using a local launcher with only the task and project IDs.
 
 ## Core behavior
 
@@ -75,7 +83,7 @@ Custom-field and due-date colors use accessible palettes for each theme.
 Requires Orca 1.4.259+ and its trusted Node worker. Host capabilities:
 
 - `secrets:own`: this plugin's encrypted token (`connection.v1`), never returned to the panel.
-- `storage:own`: nonsecret repository/project bindings and Mine/All preference.
+- `storage:own`: nonsecret repository/project bindings, Mine/All preference, and editor column widths.
 - `workspace:read`: identify the active repository/folder/host, not read project files.
 - `agent:launch`: list installed Agents and launch a new Agent in the current workspace
   only after the person reviews the prompt and clicks Launch.

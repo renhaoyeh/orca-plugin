@@ -1,3 +1,5 @@
+import { record } from './json.ts'
+
 export type Project = { id: string; name: string; workspaceId?: string; workspaceName?: string }
 export type ConnectionState = { configured: boolean; url: string; workspaceId: string | null; scope?: string; binding?: Project | null; tab?: 'mine' | 'all'; showSubtasks?: boolean }
 export type Issue = { id: string; title: string; status: string; assignee: string; url: string; section?: string; due?: string; subtasks?: number; assigneeId?: string; customFields?: { id: string; name: string; type: string; displayValue: string; color?: string }[]; parent?: { id: string; title: string } | null }
@@ -8,13 +10,20 @@ export type IssueDetail = Issue & {
   activitiesError?: string; activitiesTruncated?: boolean; commentsTruncated?: boolean; truncated: boolean
 }
 export type Page<T> = { items: T[]; next: string | null }
+export type EditorTask = { id: string; project: string }
+export function validId(value: unknown): value is string { return typeof value === 'string' && /^[1-9]\d{0,15}$/.test(value) }
+export function readEditorTask(text: string): EditorTask | undefined {
+  const { id, project } = record(JSON.parse(text))
+  if (validId(id) && validId(project)) return { id, project }
+}
 declare module 'orca' {
   interface PluginRequests {
-    'view.openEditor': { output: { opened: true } }
+    'view.openEditor': { input: (EditorTask & { workspaceId: string; fromLinkedTask?: true }) | undefined; output: { opened: true } }
     'connection.read': { output: ConnectionState }
     'connection.save': { input: { url: string; token: string }; output: ConnectionState }
     'connection.remove': { output: ConnectionState }
     'data.refresh': { output: { ok: true } }
+    'project.read': { input: { id: string }; output: Project }
     'project.bind': { input: { scope: string; id: string }; output: Project }
     'tasks.selection.save': { input: { workspaceId: string; scope: string; project: string; id: string | null; revision?: string; expectedId?: string | null; expectedRevision?: string }; output: { ok: true } }
     'view.save': { input: { tab: 'mine' | 'all' }; output: { ok: true } }

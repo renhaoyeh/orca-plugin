@@ -1,7 +1,7 @@
-import { lstat, mkdir, realpath, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
-import type { ConnectionState, Issue, IssueDetail, Page, Project } from './protocol'
+import { validId, type ConnectionState, type EditorTask, type Issue, type IssueDetail, type Page, type Project } from './protocol'
 import { requestCache } from './request-cache'
 import { asanaClient } from './client.ts'
 import { connection } from './transport.ts'
@@ -63,7 +63,6 @@ async function mcpSelectionKey(workspaceId: string, scope: string, project: stri
   return `current-task.v1.${hash}`
 }
 function selectionQueueKey(workspaceId: string, scope: string, project: string) { return `${workspaceId}\0${scope}\0${project}` }
-function validId(value: unknown): value is string { return typeof value === 'string' && /^[1-9]\d{0,15}$/.test(value) }
 function validRevision(value: unknown): value is string { return typeof value === 'string' && /^[\w-]{1,64}$/.test(value) }
 function readTaskSelection(value: unknown) {
   const { id, revision } = record(value)
@@ -139,7 +138,7 @@ export function createWorker(
       return { configured: !!config, url: config?.url ?? '', workspaceId: context?.workspaceId || null, scope, binding: bindings[scope] || null, tab, showSubtasks }
     }
     orca.panels.handle('connection.read', state)
-    async function openEditor(workspaceId?: string, signal?: AbortSignal) {
+    async function openEditor({ workspaceId, task, signal }: { workspaceId?: string; task?: EditorTask; signal?: AbortSignal } = {}) {
       const targetId = workspaceId ?? (await orca.host.call('workspace.readContext', {}))?.workspaceId
       if (!targetId) throw Error('Open a local workspace before opening this in the editor.')
       const { workspaces } = await orca.host.call('workspace.list', {})
@@ -153,16 +152,31 @@ export function createWorker(
         if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
       })
       if (!(await lstat(directory)).isDirectory()) throw Error('The workspace .orca path must be a directory.')
-      const file = '.orca/Asana.asana-view'
+      const file = task ? `.orca/Asana Task ${task.id} (${task.project}).asana-view` : '.orca/Asana.asana-view'
       const launcher = join(workspace.path, file)
-      await writeFile(launcher, '{}\n', { flag: 'wx' }).catch(async error => {
+      const content = `${JSON.stringify(task ?? {})}\n`
+      await writeFile(launcher, content, { flag: 'wx' }).catch(async error => {
         if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
-        if (!(await lstat(launcher)).isFile()) throw Error('The editor launcher must be a regular file.')
+        const entry = await lstat(launcher)
+        if (!entry.isFile()) throw Error('The editor launcher must be a regular file.')
+        if (task && (entry.size !== Buffer.byteLength(content) || await readFile(launcher, 'utf8') !== content)) {
+          throw Error('The editor launcher no longer matches this task.')
+        }
       })
       signal?.throwIfAborted()
       return orca.host.call('editor.open', { workspaceId: workspace.id, path: file })
     }
-    orca.panels.handle('view.openEditor', (_input, { signal }) => openEditor(undefined, signal))
+    orca.panels.handle('view.openEditor', async (input, { signal }) => {
+      if (input == null) return openEditor({ signal })
+      const { id, project, workspaceId, fromLinkedTask } = record(input)
+      if (!validId(id) || !validId(project) || typeof workspaceId !== 'string') throw Error('Invalid Asana task selection.')
+      const current = await state()
+      if (current.workspaceId !== workspaceId || (current.binding?.id !== project && fromLinkedTask !== true)) {
+        throw Error('Workspace or project changed. Reopen the task.')
+      }
+      if (current.binding?.id !== project) await (await api()).projectInfo(project)
+      return openEditor({ workspaceId, task: { id, project }, signal })
+    })
     orca.commands.register('issues.open-in-editor', async input => {
       if (input == null) {
         await openEditor()
@@ -171,7 +185,7 @@ export function createWorker(
       if (typeof input !== 'object' || !('workspaceId' in input) || typeof input.workspaceId !== 'string') {
         throw Error('No workspace was selected for opening the editor.')
       }
-      await openEditor(input.workspaceId)
+      await openEditor({ workspaceId: input.workspaceId })
     })
     orca.panels.handle('data.refresh', () => { clearRequests(); return { ok: true as const } })
     orca.panels.handle('connection.save', async input => {
@@ -191,6 +205,11 @@ export function createWorker(
       saving = true
       try { await orca.host.call('secrets.delete', { key: 'connection.v1' }); clearRequests(); return await state() }
       finally { saving = false }
+    })
+    orca.panels.handle('project.read', async input => {
+      const { id } = record(input)
+      if (!validId(id)) throw Error('Invalid Asana project ID.')
+      return (await api()).projectInfo(id)
     })
     orca.panels.handle('project.bind', async input => {
       if (saving) throw Error('Settings are being saved. Please wait.')

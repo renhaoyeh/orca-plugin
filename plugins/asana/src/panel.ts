@@ -1,5 +1,5 @@
 import type {} from 'orca/frame'
-import type { Issue, IssueDetail } from './protocol'
+import { readEditorTask, type EditorTask, type Issue, type IssueDetail } from './protocol'
 import { activityLabel, activityRowPresentation, mergeTaskTimeline } from './activity'
 import { localeOf, translate, translateError } from './i18n'
 import { sectionTone, fieldTone, dueTone, dateLabel, activityDateLabel, validTimestamp } from './presentation'
@@ -52,6 +52,7 @@ function button(className: string, action: Action, ...children: (Node | string)[
 
 const frame = window.orca
 const editorDocument = frame.document
+let linkedTask: EditorTask | undefined
 document.documentElement.toggleAttribute('data-editor', Boolean(editorDocument))
 const locale = localeOf(frame.locale)
 document.documentElement.lang = frame.locale || locale
@@ -106,7 +107,7 @@ function avatar(name: string, key = name, photo = '') {
   return badge
 }
 
-const model = createPanelState(frame.plugin.request.bind(frame.plugin), scheduleRender)
+const model = createPanelState(frame.plugin.request.bind(frame.plugin), scheduleRender, { projectsAlongsideTasks: Boolean(editorDocument) })
 const { state } = model
 const logo = element('img', 'brand-mark')
 logo.src = '../assets/asana.png'
@@ -117,28 +118,155 @@ const settings = iconButton('settings', t('Connection settings'), () => model.to
 const openError = element('div', 'error')
 openError.setAttribute('role', 'alert')
 openError.hidden = true
-const openEditor = iconButton('editor', t('Open in editor'), openInEditor)
-async function openInEditor() {
-  if (openEditor.disabled) return
-  openEditor.disabled = true
+const openEditor = iconButton('editor', t('Open in editor'), () => openInEditor(openEditor))
+async function openInEditor(control: HTMLButtonElement, id?: string) {
+  if (control.disabled) return
+  const { project, config } = state
+  if (id && (!project || !config?.workspaceId)) return
+  control.disabled = true
   openError.hidden = true
   try {
-    await frame.plugin.request('view.openEditor')
+    const task = id && project && config?.workspaceId
+      ? { id, project: project.id, workspaceId: config.workspaceId, ...(linkedTask?.project === project.id ? { fromLinkedTask: true as const } : {}) }
+      : undefined
+    await frame.plugin.request('view.openEditor', task)
   } catch (error) {
     openError.textContent = error instanceof Error ? t(error.message) : t('Could not open the editor.')
     openError.hidden = false
   } finally {
-    openEditor.disabled = false
+    control.disabled = false
   }
+}
+function navigateTask(control: HTMLButtonElement, id: string) {
+  return linkedTask?.id === state.detailId ? openInEditor(control, id) : model.openTask(id)
 }
 const bar = element('header', 'panel-bar', brand, element('div', 'actions', ...(!editorDocument ? [openEditor] : []), refresh, settings))
 const error = element('div', 'error')
 error.setAttribute('role', 'alert')
 const main = element('main', 'panel-main')
+const taskInspector = element('aside', 'panel-main task-inspector')
+taskInspector.setAttribute('aria-label', t('Task details'))
+taskInspector.dataset.screen = 'detail'
+taskInspector.hidden = true
+const projectNav = element('nav', 'editor-projects', element('h2', '', t('Projects')))
+projectNav.setAttribute('aria-label', t('Projects'))
+projectNav.hidden = true
+const updateProjectNav = editorDocument ? projectSearch(projectNav, true) : undefined
+const editorWorkspace = editorDocument ? element('div', 'editor-workspace') : main
+if (editorDocument) {
+  projectNav.id = 'asana-projects'
+  taskInspector.id = 'asana-task-details'
+  editorWorkspace.append(projectNav, columnSplitter('projects', projectNav, taskInspector, t('Resize projects')),
+    main, columnSplitter('inspector', taskInspector, projectNav, t('Resize task details')), taskInspector)
+}
+
+function columnSplitter(column: 'projects' | 'inspector', pane: HTMLElement, opposite: HTMLElement, label: string) {
+  const handle = element('div', `column-splitter column-splitter--${column}`)
+  handle.tabIndex = 0
+  handle.title = label
+  handle.setAttribute('role', 'separator')
+  handle.setAttribute('aria-orientation', 'vertical')
+  handle.setAttribute('aria-controls', pane.id)
+  handle.setAttribute('aria-label', label)
+  const direction = column === 'projects' ? 1 : -1
+  const storageKey = `editor.columnWidth.${column}.v1`
+  const widthProperty = `--${column}-width`
+  let adjusted = false
+  let drag: {
+    pointerId: number
+    x: number
+    width: number
+    initialPreference?: string
+    latestWidth?: number
+  } | undefined
+
+  function applyWidth(width: number) {
+    editorWorkspace.style.setProperty(widthProperty, `${width}px`)
+  }
+
+  void frame.storage.get(storageKey).then(width => {
+    if (adjusted || typeof width !== 'number' || !Number.isSafeInteger(width) || width <= 0) return
+    applyWidth(width)
+    if (drag) drag.width = pane.offsetWidth
+  }).catch(error => console.warn('Could not load Asana column width', error))
+
+  function saveWidth(width: number) {
+    void frame.storage.set(storageKey, width)
+      .catch(error => console.warn('Could not save Asana column width', error))
+  }
+
+  function limits() {
+    const styles = getComputedStyle(editorWorkspace)
+    const minimum = Number.parseFloat(styles.getPropertyValue(`--${column}-min`))
+    const listMinimum = Number.parseFloat(styles.getPropertyValue('--task-list-min'))
+    const reserved = main.offsetWidth && opposite.offsetWidth ? opposite.offsetWidth + handle.offsetWidth : 0
+    const maximum = Math.max(minimum, editorWorkspace.clientWidth - reserved - handle.offsetWidth - listMinimum)
+    return { minimum, maximum }
+  }
+
+  function clampWidth(width: number) {
+    const { minimum, maximum } = limits()
+    return Math.round(Math.max(minimum, Math.min(maximum, width)))
+  }
+
+  const sizes = new ResizeObserver(() => {
+    if (!handle.offsetWidth) return
+    const { minimum, maximum } = limits()
+    handle.setAttribute('aria-valuemin', String(minimum))
+    handle.setAttribute('aria-valuemax', String(maximum))
+    handle.setAttribute('aria-valuenow', String(pane.offsetWidth))
+  })
+  sizes.observe(editorWorkspace)
+  sizes.observe(pane)
+  sizes.observe(opposite)
+  window.addEventListener('pagehide', () => sizes.disconnect(), { once: true })
+
+  handle.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || drag) return
+    event.preventDefault()
+    handle.focus({ preventScroll: true })
+    handle.setPointerCapture(event.pointerId)
+    drag = { pointerId: event.pointerId, x: event.clientX, width: pane.offsetWidth }
+    handle.toggleAttribute('data-dragging', true)
+  })
+  handle.addEventListener('pointermove', event => {
+    if (drag?.pointerId !== event.pointerId) return
+    const size = clampWidth(drag.width + direction * (event.clientX - drag.x))
+    if (size === pane.offsetWidth) return
+    drag.initialPreference ??= editorWorkspace.style.getPropertyValue(widthProperty)
+    drag.latestWidth = size
+    adjusted = true
+    applyWidth(size)
+  })
+  handle.addEventListener('lostpointercapture', event => {
+    if (drag?.pointerId !== event.pointerId) return
+    if (drag.latestWidth !== undefined && drag.latestWidth !== drag.width) saveWidth(drag.latestWidth)
+    else if (drag.initialPreference !== undefined) editorWorkspace.style.setProperty(widthProperty, drag.initialPreference)
+    drag = undefined
+    handle.removeAttribute('data-dragging')
+  })
+  handle.addEventListener('keydown', event => {
+    const step = event.shiftKey ? 40 : 10
+    const width = pane.offsetWidth
+    let nextWidth: number
+    if (event.key === 'ArrowLeft') nextWidth = width - direction * step
+    else if (event.key === 'ArrowRight') nextWidth = width + direction * step
+    else if (event.key === 'Home') nextWidth = limits().minimum
+    else if (event.key === 'End') nextWidth = limits().maximum
+    else return
+    event.preventDefault()
+    const size = clampWidth(nextWidth)
+    if (size === width) return
+    adjusted = true
+    applyWidth(size)
+    saveWidth(size)
+  })
+  return handle
+}
 let subtaskObserver: IntersectionObserver | undefined
 let subtaskObserverGeneration = 0
 function checkPagination() {
-  if (state.busy || state.problem || screen !== 'tasks' || state.tab !== 'all' || !state.next) return
+  if (state.busy || state.problem || state.paginationFailed || screen !== 'tasks' || state.tab !== 'all' || !state.next || !main.clientHeight) return
   const remaining = main.scrollHeight - main.scrollTop - main.clientHeight
   if (remaining <= 96) void model.more()
 }
@@ -146,16 +274,17 @@ main.addEventListener('scroll', checkPagination, { passive: true })
 window.addEventListener('resize', checkPagination, { passive: true })
 const paginationResize = new ResizeObserver(checkPagination)
 paginationResize.observe(main)
-document.querySelector('#app')!.append(bar, openError, error, main)
+document.querySelector('#app')!.append(bar, openError, error, editorWorkspace)
 
 function taskRow(issue: Issue, depth = 0) {
   const isSubtask = depth > 0
   const row = button(`task-row${isSubtask ? ' task-row--subtask' : ''}`, () => {
-    if (screen === 'tasks') listTask = issue.id
-    return model.openTask(issue.id)
+    if (screen === 'tasks' && main.contains(row)) listTask = issue.id
+    return navigateTask(row, issue.id)
   })
   if (isSubtask) row.style.setProperty('--task-depth', String(Math.min(depth, 3)))
   row.dataset.focus = `task-${issue.id}`
+  if (editorDocument && issue.id === state.detailId) row.setAttribute('aria-current', 'true')
   row.disabled = state.busy
   const name = element('span', 'task-name', issue.title)
   const summary = element('span', 'task-summary', name)
@@ -179,22 +308,32 @@ function taskTable() {
   const head = element('div', 'list-head', element('span', '', t('Task name')), element('span', '', t('Assignee')), element('span', '', t('Due date')))
   const rows = element('div', 'task-groups')
   const filter = searchField(t('Filter tasks'), model.setQuery)
-  const projectLabel = element('span', 'project-name')
-  const chooser = button('project-button', () => model.chooseProject(), element('span', 'project-mark', icon('folder')), projectLabel, icon('down'))
-  chooser.title = t('Choose Asana project')
+  const projectLabel = editorDocument ? element('h1', 'editor-project-title') : element('span', 'project-name')
+  const chooser = editorDocument ? null : button('project-button', () => model.chooseProject(), element('span', 'project-mark', icon('folder')), projectLabel, icon('down'))
+  if (chooser) chooser.title = t('Choose Asana project')
   const mine = button('view-button', () => model.selectTab('mine'), t('Mine'))
   const all = button('view-button', () => model.selectTab('all'), t('All'))
-  const showSubtasks = button('view-button subtasks-toggle', () => model.toggleShowSubtasks(), t('Show subtasks'))
-  showSubtasks.setAttribute('aria-pressed', String(state.showSubtasks))
-  const viewBar = element('nav', 'view-bar', mine, all, showSubtasks)
+  const showSubtasks = editorDocument ? null : button('view-button subtasks-toggle', () => model.toggleShowSubtasks(), t('Show subtasks'))
+  const viewBar = element('nav', 'view-bar', mine, all, ...(showSubtasks ? [showSubtasks] : []))
+  const expandedTasks = new Set<string>()
+  let projectId: string | undefined
   viewBar.setAttribute('aria-label', t('Task views'))
   const more = button('more-button', () => model.more(), t('Retry'))
-  main.append(element('div', 'project-header', chooser), viewBar, element('div', 'filters', filter.form), head, rows, more)
+  if (chooser) {
+    main.append(element('div', 'project-header', chooser), viewBar, element('div', 'filters', filter.form), head, rows, more)
+  } else {
+    main.append(element('header', 'editor-task-header', projectLabel, element('div', 'editor-task-controls', viewBar, filter.form)), head, rows, more)
+  }
   return () => {
+    if (projectId !== state.project?.id) {
+      projectId = state.project?.id
+      expandedTasks.clear()
+    }
     projectLabel.textContent = state.project?.name || t('Choose Asana project')
-    chooser.disabled = mine.disabled = all.disabled = more.disabled = state.busy
-    showSubtasks.setAttribute('aria-pressed', String(state.showSubtasks))
-    showSubtasks.title = t('Show subtasks')
+    mine.disabled = all.disabled = more.disabled = state.busy
+    if (chooser) chooser.disabled = state.busy
+    showSubtasks?.setAttribute('aria-pressed', String(state.showSubtasks))
+    if (showSubtasks) showSubtasks.title = t('Show subtasks')
     mine.setAttribute('aria-pressed', String(state.tab === 'mine'))
     all.setAttribute('aria-pressed', String(state.tab === 'all'))
     if (filter.input.value !== state.query) filter.input.value = state.query
@@ -210,8 +349,11 @@ function taskTable() {
     }
     const matchesFilter = (issue: Issue) => words.every(word => [issue.title, issue.assignee, issue.section].join(' ').toLowerCase().includes(word))
     const expandedSections = new Map(Array.from(groups.keys(), section => [section, !!words.length || !state.collapsedSections.has(section)]))
-    const rowTrees = state.showSubtasks
-      ? taskRowsWithSubtasks(groups, state.subtasks, expandedSections, matchesFilter)
+    const visibleSubtasks = editorDocument
+      ? new Map([...state.subtasks].filter(([id]) => expandedTasks.has(id)))
+      : state.subtasks
+    const rowTrees = editorDocument || state.showSubtasks
+      ? taskRowsWithSubtasks(groups, visibleSubtasks, expandedSections, matchesFilter)
       : new Map(Array.from(groups, ([section, issues]) => [section, issues.map(issue => ({ issue, children: [] }))]))
     const generation = ++subtaskObserverGeneration
     subtaskObserver?.disconnect()
@@ -234,9 +376,28 @@ function taskTable() {
             const nested = depth > 0
             const item = element('li', nested ? 'task-subtask' : '')
             const parentRow = taskRow(node.issue, depth)
+            const showChildren = editorDocument ? expandedTasks.has(node.issue.id) : !nested && state.showSubtasks
+            if (editorDocument) {
+              item.classList.add('editor-task-line')
+              item.style.setProperty('--subtask-depth', String(Math.min(depth, 3)))
+              if (node.issue.subtasks) {
+                const disclosure = iconButton(showChildren ? 'down' : 'right', t(showChildren ? 'Collapse subtasks' : 'Expand subtasks'), () => {
+                  if (expandedTasks.delete(node.issue.id)) scheduleRender()
+                  else {
+                    expandedTasks.add(node.issue.id)
+                    scheduleRender()
+                    void model.loadSubtasks(node.issue.id)
+                  }
+                })
+                disclosure.dataset.focus = `subtasks-${node.issue.id}`
+                disclosure.setAttribute('aria-label', `${disclosure.title} · ${node.issue.title}`)
+                disclosure.setAttribute('aria-expanded', String(showChildren))
+                item.append(disclosure)
+              }
+            }
             item.append(parentRow)
             list.append(item)
-            if (!nested && state.showSubtasks && (node.issue.subtasks || 0) > 0 && !state.subtasks.has(node.issue.id)) {
+            if (showChildren && node.issue.subtasks && !state.subtasks.has(node.issue.id)) {
               if (state.subtasksLoading.has(node.issue.id)) {
                 list.append(element('li', 'subtask-message muted', t('Loading subtasks…')))
               } else if (state.subtasksErrors.has(node.issue.id)) {
@@ -256,9 +417,9 @@ function taskTable() {
         }
         return element('section', 'task-section', heading, list)
       }).filter((section): section is HTMLElement => !!section))
-      if (state.showSubtasks && typeof IntersectionObserver !== 'undefined') {
+      if ((editorDocument || state.showSubtasks) && typeof IntersectionObserver !== 'undefined') {
         subtaskObserver = new IntersectionObserver(entries => {
-          if (generation !== subtaskObserverGeneration || screen !== 'tasks' || !state.showSubtasks) return
+          if (generation !== subtaskObserverGeneration || screen !== 'tasks' || (!editorDocument && !state.showSubtasks)) return
           for (const entry of entries) {
             if (!entry.isIntersecting) continue
             const parent = (entry.target as HTMLElement).dataset.subtaskParent
@@ -273,26 +434,49 @@ function taskTable() {
 }
 
 function projectPicker() {
+  if (editorDocument) {
+    main.append(element('div', 'editor-empty-project', element('h1', '', t('Choose Asana project'))))
+    return () => {}
+  }
   const back = iconButton('back', t('Back to tasks'), () => model.back())
-  const search = searchField(t('Search projects'), model.searchProjects, value => model.searchProjects(value, true))
-  const projects = element('div', 'project-results')
-  main.append(element('div', 'subheader', back, element('h1', '', t('Choose Asana project'))), element('div', 'filters', search.form), projects)
+  main.append(element('div', 'subheader', back, element('h1', '', t('Choose Asana project'))))
+  const updateSearch = projectSearch(main)
   return () => {
     back.hidden = !state.project
+    updateSearch()
+  }
+}
+
+function projectSearch(target: HTMLElement, includeCurrent = false) {
+  const search = searchField(t('Search projects'), model.searchProjects, value => model.searchProjects(value, true))
+  const projects = element('div', 'project-results')
+  const filters = element('div', 'filters', search.form)
+  target.append(filters, projects)
+  return () => {
+    const linkedDetail = includeCurrent && linkedTask?.id === state.detailId && linkedTask.project === state.project?.id
+    filters.hidden = linkedDetail
     if (search.input.value !== state.projectQuery) search.input.value = state.projectQuery
-    if (state.busy && !state.projects.length) projects.replaceChildren(skeleton('projects'))
-    else if (!state.projects.length) {
-      projects.replaceChildren(...(state.problem ? [] : [element('p', 'empty', t('No matching projects.'))]))
-    } else {
-      projects.replaceChildren(...state.projects.map(project => {
+    const current = includeCurrent && !state.projectQuery.trim() ? state.project : null
+    const list = current ? [current, ...state.projects.filter(project => project.id !== current.id)] : state.projects
+    const results = linkedDetail && state.project ? [state.project] : list
+    const message = state.projectProblem ? translateError(state.projectProblem, locale) : t('No matching projects.')
+    if ((state.projectLoading || (!editorDocument && state.busy)) && !results.length) projects.replaceChildren(skeleton('projects'))
+    else {
+      const notices = state.projectProblem || (!results.length && !state.problem) ? [element('p', state.projectProblem ? 'error' : 'empty', message)] : []
+      projects.replaceChildren(...results.map(project => {
         const name = element('span', 'project-result-name', project.name)
         if (project.workspaceName) name.append(element('small', '', project.workspaceName))
-        const node = button('project-result', () => model.bindProject(project), element('span', 'project-mark', icon('folder')), name, icon('right'))
+        const node = button('project-result', () => {
+          if (state.busy) return
+          if (linkedDetail) void openInEditor(node)
+          else void model.bindProject(project)
+        }, element('span', 'project-mark', icon('folder')), name, icon('right'))
         node.dataset.focus = `project-${project.id}`
-        node.disabled = state.busy
+        if (editorDocument) node.setAttribute('aria-disabled', String(state.busy))
+        else node.disabled = state.busy
         if (project.id === state.project?.id) node.setAttribute('aria-current', 'true')
         return node
-      }))
+      }), ...notices)
     }
   }
 }
@@ -404,11 +588,12 @@ function taskDescription(entry: IssueDetail) {
   return { body: inlineIds.size ? body : fallback, inlineIds }
 }
 
-function details(entry: IssueDetail) {
+function details(entry: IssueDetail, expanded: boolean, inspector: boolean) {
   const content = element('article', 'detail-content')
   if (entry.parent) {
     const { id, title } = entry.parent
-    content.append(button('parent-task', () => model.openTask(id), icon('back'), title))
+    const parent = button('parent-task', () => navigateTask(parent, id), icon('back'), title)
+    content.append(parent)
   }
   const meta = element('dl', 'metadata')
   const field = (name: string, ...value: (Node | string)[]) => meta.append(element('dt', '', name), element('dd', '', ...value))
@@ -423,12 +608,23 @@ function details(entry: IssueDetail) {
     field(name, ['enum', 'multi_enum'].includes(type) && displayValue ? element('span', `chip tone-${fieldTone(color, displayValue)}`, value) : value)
   }
   const { body, inlineIds } = taskDescription(entry)
-  content.append(meta,
-    element('section', 'detail-section', element('h2', '', t('Description')), body))
+  const description = element('section', 'detail-section', element('h2', '', t('Description')), body)
+  if (inspector) content.append(meta, description)
+  else if (editorDocument) content.append(description)
+  else content.append(meta, element('section', 'detail-section', element('h2', '', t('Description')),
+    element('p', 'body-copy sidebar-description', entry.description || t('No description.'))))
   const attachments = entry.images?.filter(image => !inlineIds.has(image.id))
-  if (attachments?.length) content.append(imageAttachments(attachments))
+  const images = attachments?.length ? [imageAttachments(attachments)] : []
+  if (editorDocument) content.append(...images)
   if (entry.subtasks) {
-    const list = element('ul', 'task-list', ...state.children.map(task => element('li', '', taskRow(task))))
+    const list = element('ul', 'task-list', ...state.children.map(task => {
+      if (!inspector) return element('li', '', taskRow(task))
+      const child = button('inspector-subtask', () => navigateTask(child, task.id), icon('task'), element('span', '', task.title),
+        avatar(task.assignee, task.assigneeId))
+      child.dataset.focus = `inspector-task-${task.id}`
+      child.disabled = state.busy
+      return element('li', '', child)
+    }))
     const children = state.children.length ? list : state.busy ? skeleton('tasks', 2) : element('p', 'muted', state.problem ? '' : t('No open subtasks.'))
     content.append(element('section', 'detail-section detail-subtasks', element('h2', '', t('Subtasks')), children))
   }
@@ -461,7 +657,15 @@ function details(entry: IssueDetail) {
   }
   if (timeline.length && !activitiesError) activities.append(timelineList)
   if (entry.truncated || entry.activitiesTruncated) activities.append(element('p', 'muted', t('Preview shortened. Open original for the full content.')))
-  return [content, activities]
+  if (inspector) return [content, activities]
+  if (editorDocument) {
+    const properties = element('section', 'detail-properties', element('h2', '', t('Task details')), meta)
+    return [element('div', 'detail-layout', content, element('aside', 'detail-context', properties, activities))]
+  }
+  const more = element('details', 'detail-more', element('summary', '', t('Full description, attachments, and activity')),
+    ...(entry.description || entry.descriptionHtml ? [description] : []), ...images, activities)
+  more.open = expanded
+  return [content, more]
 }
 
 function handoffPrompt(entry: IssueDetail, included: Set<string>, instructions: string) {
@@ -631,18 +835,21 @@ function agentHandoff() {
   }
 }
 
-function taskDetail() {
-  const back = button('detail-back', () => model.back(), icon('back'))
+function taskDetail(target = main, inspector = false) {
+  const back = button('detail-back', () => linkedTask?.id === state.detailId ? openInEditor(back) : model.back(), icon('back'))
   const toolbarTitle = element('h1', 'detail-toolbar-title task-title')
   toolbarTitle.tabIndex = -1
-  const close = iconButton('close', t('Back to tasks'), () => model.back(true))
+  const close = iconButton('close', t(inspector ? 'Close task' : 'Back to tasks'), () => model.back(true))
+  const openTaskEditor = iconButton('editor', t('Open task in editor'), () => {
+    if (state.detail) void openInEditor(openTaskEditor, state.detail.id)
+  })
   const external = iconButton('external', t('Open in Asana'), () => {
     if (state.detail?.url) void frame.host.call('shell.openExternal', { url: state.detail.url }).catch(console.warn)
   })
   const handoff = agentHandoff()
   const body = element('div', 'detail-body')
-  main.append(element('div', 'detail-toolbar', back, toolbarTitle,
-    element('div', 'actions', handoff.open, external, close)), body, handoff.dialog)
+  target.append(element('div', 'detail-toolbar', back, toolbarTitle,
+    element('div', 'actions', ...(!editorDocument ? [openTaskEditor] : []), handoff.open, external, close)), body, handoff.dialog)
   return () => {
     const hasHistory = state.history.length > 0
     const backLabel = t(hasHistory ? 'Back' : 'Back to tasks')
@@ -651,10 +858,13 @@ function taskDetail() {
     const title = state.detail?.title ?? ''
     toolbarTitle.textContent = title
     toolbarTitle.title = title
-    close.hidden = !hasHistory
+    back.hidden = inspector && !hasHistory
+    close.hidden = !inspector && !hasHistory
+    back.disabled = close.disabled = inspector && state.busy
+    openTaskEditor.hidden = !state.detail || !state.config?.workspaceId || !state.project
     external.hidden = !state.detail?.url
     handoff.update(state.detail)
-    if (state.detail) body.replaceChildren(...details(state.detail))
+    if (state.detail) body.replaceChildren(...details(state.detail, detailTitle === state.detail.id && body.querySelector('details.detail-more[open]') !== null, inspector))
     else body.replaceChildren(...(state.busy ? [skeleton('detail', 5)] : []))
   }
 }
@@ -688,7 +898,9 @@ const screens = { tasks: taskTable, projects: projectPicker, detail: taskDetail,
 let screen: keyof typeof screens | 'loading' | undefined
 let updating = false
 let update = () => {}
+let updateInspector: (() => void) | undefined
 let detailTitle = ''
+let listProject = ''
 let listTask = ''
 let listScroll = 0
 function scheduleRender() {
@@ -701,7 +913,13 @@ function scheduleRender() {
 }
 
 function render() {
-  const next = state.settings ? 'settings' : state.detailId ? 'detail' : !state.config ? 'loading' : state.picker ? 'projects' : 'tasks'
+  const inspecting = Boolean(editorDocument && !linkedTask && !state.settings && state.detailId)
+  const wasInspecting = !taskInspector.hidden
+  const next = state.settings ? 'settings' : state.detailId && !inspecting ? 'detail' : !state.config ? 'loading' : state.picker ? 'projects' : 'tasks'
+  taskInspector.hidden = !inspecting
+  editorWorkspace.toggleAttribute('data-task-inspector', inspecting)
+  projectNav.hidden = !editorDocument || next === 'loading' || next === 'settings'
+  editorWorkspace.toggleAttribute('data-projects-visible', !projectNav.hidden)
   refresh.hidden = !state.config?.configured || state.settings
   refresh.disabled = state.busy
   settings.disabled = state.busy || (state.settings && !state.config?.configured)
@@ -719,6 +937,14 @@ function render() {
     update = next === 'loading' ? () => main.replaceChildren(...(state.busy ? [skeleton('tasks', 5)] : [])) : screens[next]()
   }
   update()
+  if (inspecting) {
+    updateInspector ??= taskDetail(taskInspector, true)
+    updateInspector()
+  } else if (wasInspecting) {
+    taskInspector.replaceChildren()
+    updateInspector = undefined
+  }
+  if (!projectNav.hidden) updateProjectNav?.()
   if (next !== previous) {
     main.scrollTop = next === 'tasks' ? listScroll : 0
     if (next === 'tasks' && listTask) {
@@ -726,14 +952,28 @@ function render() {
     } else if (next === 'projects' && previous === 'tasks') {
       main.querySelector<HTMLInputElement>('input')?.focus()
     }
-  } else if (focus) {
-    main.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true })
   }
-  if (next !== 'detail') detailTitle = ''
-  if (next === 'detail' && state.detail && state.detail.id !== detailTitle) {
-    if (previous === 'detail') main.scrollTop = 0
+  if (focus && (next === previous || focus.startsWith('project-'))) {
+    const target = editorWorkspace.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focus)}"]`)
+    const search = !projectNav.hidden && focus.startsWith('project-') ? projectNav.querySelector('input') : null
+    const restoreFocus = target ?? search
+    restoreFocus?.focus({ preventScroll: true })
+  }
+  if (next === 'tasks' && state.project?.id && state.project.id !== listProject) {
+    listProject = state.project.id
+    listTask = ''
+    listScroll = 0
+    main.scrollTop = 0
+  }
+  if (wasInspecting && !inspecting && next === 'tasks' && listTask && !focus?.startsWith('project-')) {
+    main.querySelector<HTMLElement>(`[data-focus="task-${CSS.escape(listTask)}"]`)?.focus({ preventScroll: true })
+  }
+  const detailView = inspecting ? taskInspector : next === 'detail' ? main : null
+  if (!detailView) detailTitle = ''
+  if (detailView && state.detail && state.detail.id !== detailTitle) {
+    detailView.scrollTop = 0
     detailTitle = state.detail.id
-    main.querySelector<HTMLElement>('.task-title')?.focus({ preventScroll: true })
+    detailView.querySelector<HTMLElement>('.task-title')?.focus({ preventScroll: true })
   }
   checkPagination()
 }
@@ -741,7 +981,10 @@ function render() {
 const workspace = frame.on('workspace.changed', ({ context }) => model.onWorkspace(context?.workspaceId || null))
 window.addEventListener('pagehide', () => { subtaskObserver?.disconnect(); subtaskObserver = undefined; subtaskObserverGeneration++; workspace.dispose(); model.dispose(); paginationResize.disconnect() }, { once: true })
 if (editorDocument) {
-  void editorDocument.get().then(() => model.reload()).catch(() => {
+  void editorDocument.get().then(({ content }) => {
+    linkedTask = content.kind === 'text' ? readEditorTask(content.text) : undefined
+    return model.reload(linkedTask)
+  }).catch(() => {
     openError.textContent = t('Could not open the editor.')
     openError.hidden = false
   })

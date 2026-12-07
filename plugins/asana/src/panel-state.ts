@@ -1,10 +1,13 @@
-import type { PluginBridgeApi } from 'orca/host'
-import type { ConnectionState, Project, Issue, IssueDetail, Page } from './protocol'
+import type { PluginRequestArgs, PluginRequestOutput, PluginRequests } from 'orca/host'
+import type { ConnectionState, EditorTask, Project, Issue, IssueDetail, Page } from './protocol'
 
-export function createPanelState(request: PluginBridgeApi['request'], changed: () => void) {
+type Request = <K extends keyof PluginRequests>(name: K, ...args: PluginRequestArgs<K>) => Promise<PluginRequestOutput<K>>
+
+export function createPanelState(request: Request, changed: () => void, { projectsAlongsideTasks = false } = {}) {
   const state = {
     config: null as ConnectionState | null, settings: false, busy: false, problem: '', paginationFailed: false, status: '',
-    token: '', projects: [] as Project[], project: null as Project | null, picker: true, projectQuery: '',
+    token: '', projects: [] as Project[], project: null as Project | null, picker: true,
+    projectQuery: '', projectProblem: '', projectLoading: false,
     issues: [] as Issue[], next: null as string | null, query: '', tab: 'mine' as 'mine' | 'all',
     showSubtasks: true, subtasks: new Map<string, Issue[]>(), subtasksLoading: new Set<string>(), subtasksErrors: new Map<string, string>(),
     detailId: '', detail: null as IssueDetail | null, children: [] as Issue[],
@@ -14,10 +17,14 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
   const cache = new Map<string, Page<Issue>>()
   let generation = 0
   let searchTimer: ReturnType<typeof setTimeout> | undefined
+  let projectSearchVersion = 0
   let saveTimer: ReturnType<typeof setTimeout> | undefined
   let pendingSearch = false
   let pendingSave = false
   let workspaceChanged = false
+  let openedFromEditorLink = false
+  let bindingProject = false
+  let editorTask: EditorTask | undefined
   const selectionRevisions = new Map<string, string>()
   let preferenceWrite = 0
   let savedShowSubtasks = true
@@ -64,7 +71,7 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
   }
   function loadSubtasks(id: string, retry = false) {
     const project = state.project?.id
-    if (!state.showSubtasks || !project || state.subtasks.has(id)) return Promise.resolve()
+    if ((!projectsAlongsideTasks && !state.showSubtasks) || !project || state.subtasks.has(id)) return Promise.resolve()
     const key = `${subtaskEpoch}\0${project}\0${id}`
     const existing = subtaskInflight.get(key)
     if (existing) return existing
@@ -94,7 +101,7 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
         : undefined
       if (revision) selectionRevisions.set(key, revision)
       else selectionRevisions.delete(key)
-      void request('tasks.selection.save', {
+      return request('tasks.selection.save', {
         workspaceId, scope, project, id,
         ...(revision ? { revision } : {}),
         ...(expectedId !== undefined ? { expectedId } : {}),
@@ -122,7 +129,7 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
         patch({ busy: false })
         if (workspaceChanged && !state.settings) await reload()
         else if (pendingSave) { pendingSave = false; await saveToken() }
-        else if (pendingSearch && state.picker && !state.settings) {
+        else if (pendingSearch && canSearchProjects()) {
           pendingSearch = false
           await run(loadProjects)
         }
@@ -130,18 +137,43 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
     }
   }
 
+  function canSearchProjects() {
+    return !state.settings && (state.picker || projectsAlongsideTasks)
+  }
+
   async function loadProjects(current: () => boolean) {
     const query = state.projectQuery
-    const page = await request('projects.list', { cursor: null, query })
-    if (current() && query === state.projectQuery) patch({ projects: page.items })
+    try {
+      const page = await request('projects.list', { cursor: null, query })
+      if (current() && query === state.projectQuery) patch({ projects: page.items, projectProblem: '' })
+    } catch (error) {
+      if (!projectsAlongsideTasks) throw error
+      if (current() && query === state.projectQuery) patch({ projects: [], projectProblem: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  function cancelProjectSearch() {
+    clearTimeout(searchTimer)
+    pendingSearch = false
+    projectSearchVersion++
+  }
+
+  function searchEditorProjects() {
+    const version = ++projectSearchVersion
+    const current = () => version === projectSearchVersion
+    patch({ projectLoading: true })
+    void loadProjects(current).finally(() => {
+      if (current()) patch({ projectLoading: false })
+    })
   }
 
   function searchProjects(value: string, immediate = false) {
     patch({ projectQuery: value })
     clearTimeout(searchTimer)
     const search = () => {
-      if (!state.picker || state.settings) return
-      if (state.busy) pendingSearch = true
+      if (!canSearchProjects()) return
+      if (projectsAlongsideTasks) searchEditorProjects()
+      else if (state.busy) pendingSearch = true
       else void run(loadProjects)
     }
     if (immediate) search()
@@ -166,18 +198,36 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
 
   function chooseProject() {
     return run(async current => {
-      patch({ picker: true, projectQuery: '', projects: [] })
+      patch({ picker: true, projectQuery: '', projects: [], projectProblem: '' })
       await loadProjects(current)
     })
   }
 
   function bindProject(project: Project) {
-    if (state.project?.id === project.id) { patch({ picker: false }); return }
+    if (state.project?.id === project.id) {
+      if (state.detailId) back(true)
+      else patch({ picker: false })
+      return
+    }
     clearSubtaskState()
     return run(async current => {
-      const saved = await request('project.bind', { scope: state.config?.scope || 'source:asana', id: project.id })
+      bindingProject = true
+      const previous = state.detailId
+      const clearSelection = previous ? persistSelection(null, previous) : undefined
+      let saved: Project
+      try {
+        await clearSelection
+        saved = await request('project.bind', { scope: state.config?.scope || 'source:asana', id: project.id })
+      } catch (error) {
+        if (clearSelection && current()) void persistSelection(previous, null)
+        throw error
+      } finally {
+        bindingProject = false
+      }
       if (!current()) return
-      patch({ config: state.config ? { ...state.config, binding: saved } : state.config, project: saved, picker: false, query: '', issues: [], next: null, collapsedSections: new Set() })
+      openedFromEditorLink = false
+      patch({ config: state.config ? { ...state.config, binding: saved } : state.config, project: saved, picker: false, query: '', issues: [], next: null, paginationFailed: false,
+        detailId: '', detail: null, children: [], history: [], collapsedSections: new Set() })
       await loadIssues(current)
     })
   }
@@ -187,7 +237,7 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
     return run(async current => {
       await request('view.save', { tab })
       if (!current()) return
-      patch({ tab, issues: [], next: null })
+      patch({ tab, issues: [], next: null, paginationFailed: false })
       await loadIssues(current)
     })
   }
@@ -205,6 +255,7 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
   function openTask(id: string) {
     if (id === state.detailId) return
     return run(async current => {
+      openedFromEditorLink = false
       persistSelection(id)
       const { detail, children, history } = state
       patch({
@@ -216,7 +267,9 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
   }
 
   function back(toList = false) {
+    if (bindingProject) return
     const previous = toList ? undefined : state.history.at(-1)
+    const wasInDetail = Boolean(state.detailId)
     // Stop applying results from the task that just left the screen.
     generation++
     if (state.detailId) persistSelection(previous?.detail.id ?? null, state.detailId)
@@ -225,6 +278,7 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
       detailId: previous?.detail.id ?? '', detail: previous?.detail ?? null, children: previous?.children ?? [],
     })
     if (workspaceChanged) void reload()
+    else if (wasInDetail && !previous && state.project && !cache.has(JSON.stringify([state.project.id, state.tab]))) void run(loadIssues)
   }
 
   async function saveToken() {
@@ -235,13 +289,15 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
       const oldConfig = state.config
       const saved = await request('connection.save', { url: '', token: state.token })
       if (!current()) return
+      cancelProjectSearch()
       clearSubtaskState()
       cache.clear()
       const settings = !!oldConfig?.configured && state.settings
       if (state.detailId) persistSelection(null, state.detailId)
       patch({
         config: saved, token: '', status: 'Saved', settings, project: saved.binding ?? null,
-        picker: !saved.binding, issues: [], next: null, detailId: '', detail: null, children: [], history: [],
+        picker: !saved.binding, projects: [], projectQuery: '', projectProblem: '', projectLoading: false,
+        issues: [], next: null, paginationFailed: false, detailId: '', detail: null, children: [], history: [],
       })
       if (!settings) await loadCurrent(current)
     })
@@ -253,12 +309,20 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
     if (value.trim()) saveTimer = setTimeout(() => { void saveToken() }, 650)
   }
 
-  function loadCurrent(current: () => boolean) {
-    if (state.detailId) return loadDetail(current, state.detailId)
-    return state.picker ? loadProjects(current) : loadIssues(current)
+  async function loadCurrent(current: () => boolean) {
+    if (state.detailId) {
+      if (!projectsAlongsideTasks || editorTask) return loadDetail(current, state.detailId)
+      const results = await Promise.allSettled([loadIssues(current), loadDetail(current, state.detailId)])
+      for (const result of results) if (result.status === 'rejected') throw result.reason
+      return
+    }
+    if (projectsAlongsideTasks) searchEditorProjects()
+    else if (state.picker) return loadProjects(current)
+    return loadIssues(current)
   }
 
-  function reload(force = false) {
+  function reload(task = editorTask) {
+    editorTask = task
     clearSubtaskState()
     return run(async current => {
       workspaceChanged = false
@@ -269,23 +333,29 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
       const preservePreference = preferencePendingAtStart || preferenceWrite !== preferenceVersion
       const showSubtasks = preservePreference ? state.showSubtasks : saved.showSubtasks !== false
       if (!preservePreference) savedShowSubtasks = showSubtasks
-      if (!force && state.config?.scope === saved.scope && state.config?.configured === saved.configured
+      if (!task && state.config?.scope === saved.scope && state.config?.configured === saved.configured
         && state.project?.id === saved.binding?.id && state.tab === (saved.tab ?? 'mine')) {
         const workspaceId = state.config?.workspaceId
         patch({ config: saved, showSubtasks })
         // A task already selected in the destination workspace takes precedence.
-        if (state.detailId && workspaceId !== saved.workspaceId) persistSelection(state.detailId, null)
+        if (!openedFromEditorLink && state.detailId && workspaceId !== saved.workspaceId) persistSelection(state.detailId, null)
         return
       }
-      clearTimeout(searchTimer)
-      pendingSearch = false
+      cancelProjectSearch()
       cache.clear()
+      const project = task && saved.configured && task.project !== saved.binding?.id
+        ? await request('project.read', { id: task.project })
+        : saved.binding ?? null
+      if (!current()) return
+      const detailId = task && saved.configured && task.project === project?.id ? task.id : ''
+      openedFromEditorLink = Boolean(detailId)
       patch({
-        config: saved, settings: !saved.configured, token: '', status: '', project: saved.binding ?? null,
-        tab: saved.tab ?? 'mine', showSubtasks, picker: !saved.binding, projects: [], projectQuery: '',
-        detailId: '', detail: null, issues: [], next: null, query: '', children: [], history: [], collapsedSections: new Set(),
+        config: saved, settings: !saved.configured, token: '', status: '', project,
+        tab: saved.tab ?? 'mine', showSubtasks, picker: !project, projects: [], projectQuery: '', projectProblem: '', projectLoading: false,
+        detailId, detail: null, issues: [], next: null, paginationFailed: false, query: '', children: [], history: [], collapsedSections: new Set(),
       })
       if (saved.configured) await loadCurrent(current)
+      if (task && !detailId && current()) patch({ problem: 'The task belongs to another Asana project.' })
     })
   }
 
@@ -312,10 +382,11 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
       clearTimeout(saveTimer)
       const saved = await request('connection.remove')
       if (!current()) return
+      cancelProjectSearch()
       cache.clear()
       patch({
         config: saved, token: '', status: 'Token cleared', project: null, projects: [], issues: [], next: null,
-        detailId: '', detail: null, children: [], history: [], query: '', projectQuery: '', picker: true,
+        detailId: '', detail: null, children: [], history: [], query: '', projectQuery: '', projectProblem: '', projectLoading: false, paginationFailed: false, picker: true,
       })
     })
   }
@@ -351,17 +422,17 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
       await request('data.refresh')
       if (!current()) return
       cache.clear()
+      patch({ paginationFailed: false })
       await loadCurrent(current)
     }) },
     more: () => run(async current => {
       patch({ paginationFailed: false })
       try { await loadIssues(current, true) }
-      catch (error) { patch({ paginationFailed: true }); throw error }
+      catch (error) { if (current()) patch({ paginationFailed: true }); throw error }
     }),
     dispose() {
-      clearTimeout(searchTimer)
+      cancelProjectSearch()
       clearTimeout(saveTimer)
-      pendingSearch = false
       pendingSave = false
       clearSubtaskState()
       if (state.token.trim() && !state.busy) void request('connection.save', { url: '', token: state.token }).catch(() => {})

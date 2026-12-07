@@ -5,6 +5,9 @@ import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createWorker, type McpRead } from './worker'
 import { detail as exampleDetail } from './fixtures'
 import { asanaClient } from './client.ts'
+import { createPanelState } from './panel-state'
+import { readEditorTask } from './protocol'
+import { record } from './json'
 const fake = { image: async () => '', subtasks: async () => [], validate: async () => { throw Error('Original Asana token save does not validate over the network') }, projects: async () => ({ items: [], next: null }), issues: async () => ({ items: [], next: null }), detail: async () => exampleDetail, projectInfo: async (id: string) => ({ id, name: 'Asana project', workspaceId: '1' }),
   browseProjects: async () => ({ projects: [], next_cursor: null }), browseTasks: async () => ({ tasks: [], next_cursor: null }),
 }
@@ -37,6 +40,52 @@ test('opens a workspace editor and reuses its launcher without overwriting', asy
     await assert.rejects(worker.request('view.openEditor'), /Open a local workspace/)
     assert.equal(host.callsOf('editor.open').length, 2)
   } finally {
+    await worker.deactivate()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+test('opens the sidebar task in its own editor without taking over the shared selection', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'asana-task-editor-'))
+  const workspace = { id: 'ws-1', path: directory, hostId: 'local', kind: 'folder', name: 'Editor fixture', branch: null }
+  const host = mockHost({ capabilities: [...capabilities, 'workspace:write'], secrets: { 'connection.v1': JSON.stringify(input) }, results: {
+    'workspace.readContext': { workspaceId: workspace.id, branch: '', displayName: workspace.name, terminals: [] },
+    'workspace.list': { workspaces: [workspace], truncated: false },
+    'editor.open': { opened: true },
+  } })
+  const worker = await mountWorker({ default: createWorker(() => fake, async () => 'repo-a') }, { host })
+  const model = createPanelState((name, ...[input]) => worker.request(name, input), () => {})
+  try {
+    const task = { id: exampleDetail.id, project: '12' }
+    const request = { ...task, workspaceId: workspace.id }
+    await worker.request('project.bind', { id: task.project, scope: 'repo-a' })
+    await assert.rejects(worker.request('view.openEditor', { ...request, workspaceId: 'stale' }), /Workspace or project changed/)
+    await worker.request('view.openEditor', request)
+    const { workspaceId, path } = record(host.callsOf('editor.open')[0])
+    assert.equal(workspaceId, workspace.id)
+    if (typeof path !== 'string') throw Error('Missing editor path')
+    const target = readEditorTask(await readFile(join(directory, path), 'utf8'))
+    assert.deepEqual(target, task)
+    const writes = host.callsOf('storage.set').length
+    await model.reload(target)
+    assert.equal(model.state.detail?.id, task.id)
+    assert.equal(host.callsOf('storage.set').length, writes)
+    await worker.request('project.bind', { id: '13', scope: 'repo-a' })
+    const reboundWrites = host.callsOf('storage.set').length
+    await model.reload()
+    assert.equal(model.state.config?.binding?.id, '13')
+    assert.equal(model.state.project?.id, task.project)
+    assert.equal(model.state.detail?.id, task.id)
+    await assert.rejects(worker.request('view.openEditor', request), /Workspace or project changed/)
+    await worker.request('view.openEditor', { ...request, id: '123', fromLinkedTask: true })
+    model.back()
+    assert.equal(model.state.detailId, '')
+    assert.equal(host.callsOf('storage.set').length, reboundWrites)
+    await worker.request('project.bind', { id: task.project, scope: 'repo-a' })
+    await writeFile(join(directory, path), JSON.stringify({ ...task, id: '123' }))
+    await assert.rejects(worker.request('view.openEditor', request), /launcher no longer matches/)
+    assert.equal(host.callsOf('editor.open').length, 2)
+  } finally {
+    model.dispose()
     await worker.deactivate()
     await rm(directory, { recursive: true, force: true })
   }
