@@ -103,6 +103,7 @@ export default async function activate(orca: OrcaWorkerApi) {
         phase: 'ready', id: basename(result.directory), screenCount: result.screens.length,
         warningCount: result.warnings.length, reused: result.reused,
       };
+      orca.panels.post('xd.historyChanged', null);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Adobe XD export failed.';
       state = { phase: 'failed', message: message.replace(/https?:\/\/\S+/g, '[Adobe URL]') };
@@ -150,15 +151,21 @@ export default async function activate(orca: OrcaWorkerApi) {
     const { ids } = removePreviewsInput.parse(input);
     const failedIds: string[] = [];
     let filesRemainingCount = 0;
-    for (const id of new Set(ids)) {
-      signal.throwIfAborted();
-      try {
-        const { filesRemaining } = await removeSavedPreview(home, id);
-        if (filesRemaining) filesRemainingCount++;
-        if (state.phase === 'ready' && state.id === id) state = { phase: 'idle' };
-      } catch {
-        failedIds.push(id);
+    let changed = false;
+    try {
+      for (const id of new Set(ids)) {
+        signal.throwIfAborted();
+        try {
+          const { filesRemaining } = await removeSavedPreview(home, id);
+          changed = true;
+          if (filesRemaining) filesRemainingCount++;
+          if (state.phase === 'ready' && state.id === id) state = { phase: 'idle' };
+        } catch {
+          failedIds.push(id);
+        }
       }
+    } finally {
+      if (changed) orca.panels.post('xd.historyChanged', null);
     }
     return { entries: await listSavedPreviews(home), failedIds, filesRemainingCount };
   });

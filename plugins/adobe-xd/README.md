@@ -1,16 +1,17 @@
 # Adobe XD for Orca
 
-Open **Adobe XD** in the Orca sidebar, paste a public XD share URL, and select
-**Export preview**. The sidebar reuses the latest complete local preview for
+Open **Adobe XD** from the status bar, paste a public XD share URL, and select
+**Export preview**. The editor reuses the latest complete local preview for
 the same share or screen and displays **Saved preview reused**. When the preview
 is ready, choose **Open** and select Orca or the system browser. Root and grid
 links export the entire share.
 Screen links export one screen. Copied Specs and Variables links open the
 corresponding screen or share. The plugin does not use Adobe credentials.
 
-Click **Adobe XD** in the status bar to export and manage previews in a full-width
-editor tab. You can also choose **Open in editor** in the sidebar header or
-**Open Adobe XD in Editor** from the command palette.
+The sidebar shows the five most recent previews. Click a preview to open it
+in Orca's browser tab, or right-click to choose a browser. Click **Export or manage**
+in the sidebar header or choose **Open Adobe XD in Editor** from the command palette
+to open the full-width editor.
 The launcher uses the workspace grants to open a reusable
 `.orca/Adobe XD.adobe-xd-view` launcher in the current local workspace. The
 launcher contains no share URLs or preview data.

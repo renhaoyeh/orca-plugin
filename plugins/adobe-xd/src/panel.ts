@@ -17,6 +17,7 @@ document.documentElement.toggleAttribute('data-editor', Boolean(editorDocument))
 const openEditor = element('open-editor', 'button');
 openEditor.hidden = Boolean(editorDocument);
 const form = element('export-form', 'form');
+form.hidden = !editorDocument;
 const url = element('share-url', 'input');
 const exportButton = element('export', 'button');
 const statusText = element('status', 'span');
@@ -27,6 +28,7 @@ const title = element('saved-title', 'h2');
 const gridButton = element('grid', 'button');
 const listButton = element('list', 'button');
 const manage = element('manage', 'button');
+manage.hidden = !editorDocument;
 const reload = element('refresh', 'button');
 const selectionBar = element('selection', 'div');
 const selectionEdit = element('selection-edit', 'div');
@@ -53,6 +55,7 @@ let pendingDelete: string[] | null = null;
 let selected = new Set<string>();
 let anchor: string | undefined;
 let busy = false;
+let pendingHistory = false;
 let poll: ReturnType<typeof setTimeout> | undefined;
 
 function label(n: number, singular: string): string {
@@ -64,23 +67,31 @@ function notice(node: HTMLElement, text: string) {
   node.hidden = !text;
 }
 
-async function run(action: () => Promise<void>) {
+async function run(action: () => Promise<void>, clearError = true) {
   if (busy) return;
   busy = true;
-  notice(errorNotice, '');
+  if (clearError) notice(errorNotice, '');
   updateControls();
   try { await action(); }
   catch (error) { notice(errorNotice, error instanceof Error ? error.message : 'Adobe XD request failed.'); }
   finally {
     busy = false;
     updateControls();
-    if (status.phase === 'running') scheduleRefresh();
+    if (pendingHistory) refreshSidebarHistory();
+    else if (status.phase === 'running') scheduleRefresh();
   }
 }
 
 async function loadHistory() {
   entries = await frame.plugin.request('xd.history');
+  const available = new Set(entries.map(entry => entry.id));
+  selected = new Set([...selected].filter(id => available.has(id)));
   renderPreviews();
+}
+
+function refreshSidebarHistory() {
+  pendingHistory = busy;
+  if (!busy) void run(loadHistory, false);
 }
 
 async function refresh(initial = false) {
@@ -102,16 +113,24 @@ async function openInEditor() {
     await frame.plugin.request('view.openEditor');
   } catch (error) {
     notice(errorNotice, error instanceof Error ? error.message : 'Could not open the editor.');
+    form.hidden = false;
+    manage.hidden = false;
+    openEditor.hidden = true;
+    renderPreviews();
   } finally {
     openEditor.disabled = false;
   }
 }
 openEditor.addEventListener('click', openInEditor);
 
+function openPreview(id: string, target: OpenPreviewInput['target']) {
+  return run(async () => { await frame.plugin.request('xd.open', { id, target }); });
+}
+
 function previewOpenMenu(id: string) {
   return (['orca', 'system'] as const).map(target => ({
     label: target === 'orca' ? 'Open in Orca' : 'Open in System Browser',
-    run: () => void run(async () => { await frame.plugin.request('xd.open', { id, target } satisfies OpenPreviewInput); }),
+    run: () => void openPreview(id, target),
   }));
 }
 
@@ -123,6 +142,10 @@ function beginDelete(ids: string[]) {
 
 function showPreviewMenu(entry: SavedPreview, control: HTMLElement, point?: { x: number; y: number }) {
   if (busy || pendingDelete || status.phase === 'running') return;
+  if (form.hidden) {
+    popup.show(control, previewOpenMenu(entry.id), `Open ${entry.name}`, point);
+    return;
+  }
   popup.show(control, [
     {
       label: selected.has(entry.id) ? 'Deselect Preview' : 'Select Preview',
@@ -151,7 +174,8 @@ function updateControls() {
       : status.phase === 'failed' ? status.message : '';
   openLatest.hidden = status.phase !== 'ready';
   openLatest.disabled = locked || reviewing;
-  title.textContent = entries ? `Saved previews (${entries.length})` : 'Saved previews';
+  const libraryTitle = entries ? `Saved previews (${entries.length})` : 'Saved previews';
+  title.textContent = form.hidden ? 'Recent previews' : libraryTitle;
   empty.hidden = entries === null || entries.length > 0;
   manage.textContent = managing ? 'Done' : 'Manage';
   manage.disabled = busy || reviewing || !entries?.length;
@@ -170,7 +194,7 @@ function updateControls() {
   cancel.disabled = locked;
   gridButton.setAttribute('aria-pressed', String(layout === 'grid'));
   listButton.setAttribute('aria-pressed', String(layout === 'list'));
-  showMore.hidden = managing || (entries?.length ?? 0) <= recentLimit;
+  showMore.hidden = form.hidden || managing || (entries?.length ?? 0) <= recentLimit;
   showMore.textContent = expanded ? 'Show recent' : `Show all ${entries?.length ?? 0}`;
   for (const [id, row] of rows) {
     row.card.classList.toggle('selected', selected.has(id));
@@ -245,9 +269,13 @@ function renderPreviews() {
       button.className = 'preview-content';
       button.append(thumbnail, body);
       button.title = entry.name;
-      button.setAttribute('aria-haspopup', 'menu');
       button.setAttribute('aria-label', `Open ${entry.name}, ${layout === 'grid' ? screenCount : date.textContent}`);
-      button.addEventListener('click', () => popup.show(button, previewOpenMenu(entry.id), `Open ${entry.name}`));
+      if (editorDocument) {
+        button.setAttribute('aria-haspopup', 'menu');
+        button.addEventListener('click', () => popup.show(button, previewOpenMenu(entry.id), `Open ${entry.name}`));
+      } else {
+        button.addEventListener('click', () => { void openPreview(entry.id, 'orca'); });
+      }
       card.append(button);
       control = button;
     } else {
@@ -343,6 +371,10 @@ confirm.addEventListener('click', () => void run(async () => {
   renderPreviews();
 }));
 frame.on('theme', ({ colorScheme }) => { document.documentElement.className = colorScheme; });
+if (!editorDocument) {
+  const historyEvents = frame.plugin.on('xd.historyChanged', refreshSidebarHistory);
+  window.addEventListener('pagehide', () => historyEvents.dispose(), { once: true });
+}
 void run(async () => {
   await editorDocument?.get();
   await refresh(true);

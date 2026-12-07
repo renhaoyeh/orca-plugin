@@ -23,7 +23,21 @@ main { padding: 18px 14px; display: grid; gap: 16px; }
 .panel-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 :root[data-editor] main { max-width: 1352px; margin-inline: auto; padding: clamp(16px, 3vw, 36px); gap: 24px; }
 :root[data-editor] h1 { font-size: 24px; }
-:root[data-editor] #export-form { max-width: 720px; }
+.preview-workspace { display: grid; gap: 16px; align-items: start; min-width: 0; }
+:root[data-editor] :is(#export-form, .preview-library) {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  gap: 12px;
+}
+:root[data-editor] .preview-library .section-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+:root[data-editor] .preview-library h2 { font-size: 16px; }
+
+@media (min-width: 760px) {
+  :root[data-editor] .preview-workspace { grid-template-columns: minmax(240px, 28%) minmax(0, 1fr); }
+}
 h1, h2, p, ul { margin: 0; }
 h1 { font-size: 17px; }
 h2 { font-size: 14px; }
@@ -80,6 +94,10 @@ input[type=url] { width: 100%; padding: 7px 8px; }
 .thumbnail.has-image .placeholder { display: none; }
 .grid .preview-body { display: contents; }
 .grid .preview-title, .grid .preview-date { display: none; }
+:root[data-editor] .grid .preview-body { display: grid; }
+:root[data-editor] .grid :is(.preview-title, .preview-date) { display: block; }
+:root[data-editor] .grid .thumbnail.has-image { aspect-ratio: 16 / 10; }
+:root[data-editor] .grid .thumbnail.has-image img { position: absolute; height: 100%; max-height: none; }
 .grid .check {
   position: absolute; top: 7px; right: 7px; width: 18px; height: 18px;
   outline: 3px solid var(--card); border-radius: 3px;

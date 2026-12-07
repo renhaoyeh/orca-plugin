@@ -9,6 +9,9 @@ export type PreviewStatus =
   | { phase: 'failed'; message: string };
 
 declare module 'orca' {
+  interface PluginPanelEvents {
+    'xd.historyChanged': null;
+  }
   interface PluginRequests {
     'view.openEditor': { output: { opened: true } };
     'xd.status': { input: undefined; output: PreviewStatus };
