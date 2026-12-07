@@ -11,9 +11,10 @@ when reopened. A narrow editor shows the details in place of the list. You can a
 choose **Open in editor** in the sidebar header or **Open MantisBT in Editor**
 from the command palette. The launcher uses the
 `workspace:write` grant to open a reusable
-`.orca/MantisBT.mantisbt-view` launcher in the current local workspace. The
-launcher contains no credentials or issue data. The sidebar and editor use the
-same issue detail layout. In the sidebar, **Open issue in editor** opens that
+`.orca/MantisBT` launcher in the current local workspace, so the main tab reads
+**MantisBT**. Existing `.mantisbt-view` launchers still open in the MantisBT
+editor. The main launcher contains no credentials or issue data. The sidebar
+and editor use the same issue detail layout. In the sidebar, **Open issue in editor** opens that
 issue in a separate editor tab. Its local launcher contains the issue and project
 IDs and a fingerprint of the configured server.
 

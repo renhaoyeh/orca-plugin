@@ -132,17 +132,31 @@ export function createWorker(
         if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
       })
       if (!(await lstat(directory)).isDirectory()) throw Error('The workspace .orca path must be a directory.')
-      const file = issue ? `.orca/MantisBT Issue ${issue.id} (${issue.project}-${issue.source.slice(0, 12)}).mantisbt-view` : '.orca/MantisBT.mantisbt-view'
-      const launcher = join(workspace.path, file)
+      const homeFile = '.orca/MantisBT'
+      const legacyFile = '.orca/MantisBT.mantisbt-view'
+      let file = issue ? `.orca/MantisBT Issue ${issue.id} (${issue.project}-${issue.source.slice(0, 12)}).mantisbt-view` : homeFile
       const content = `${JSON.stringify(issue ?? {})}\n`
-      await writeFile(launcher, content, { flag: 'wx' }).catch(async error => {
-        if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
-        const entry = await lstat(launcher)
-        if (!entry.isFile()) throw Error('The editor launcher must be a regular file.')
-        if (issue && (entry.size !== Buffer.byteLength(content) || await readFile(launcher, 'utf8') !== content)) {
+      for (;;) {
+        const launcher = join(workspace.path, file)
+        try {
+          await writeFile(launcher, content, { flag: 'wx' })
+          break
+        } catch (error) {
+          if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
+          const entry = await lstat(launcher)
+          if (entry.isFile()) {
+            // Older short-name launchers may be empty. The panel opens those in the home view.
+            if (!issue && (file === legacyFile || entry.size === 0)) break
+            if (entry.size === Buffer.byteLength(content) && await readFile(launcher, 'utf8') === content) break
+          }
+          if (file === homeFile) {
+            file = legacyFile
+            continue
+          }
+          if (!entry.isFile()) throw Error('The editor launcher must be a regular file.')
           throw Error('The editor launcher no longer matches this issue.')
         }
-      })
+      }
       signal?.throwIfAborted()
       return orca.host.call('editor.open', { workspaceId: workspace.id, path: file })
     }

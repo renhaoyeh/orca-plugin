@@ -17,6 +17,7 @@ type IssueSelection = { project: string; scope: string }
 export type EditorIssue = { id: string; project: string; source: string }
 export function validIssueId(value: unknown): value is string { return typeof value === 'string' && /^\d+$/.test(value) }
 export function readEditorIssue(text: string): EditorIssue | undefined {
+  if (!text.trim()) return undefined
   const { id, project, source } = record(JSON.parse(text))
   if (validIssueId(id) && validIssueId(project) && typeof source === 'string' && /^[a-f0-9]{64}$/.test(source)) return { id, project, source }
 }

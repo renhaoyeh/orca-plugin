@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, realpath, rm, symlink } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
@@ -11,6 +11,40 @@ import { record } from './json'
 const fake = { image: async () => { throw Error('Unexpected image request') }, issuesPage: async () => ({ items: [], next: null }), subtasks: async () => [], projects: async () => ({ items: [], next: null }), issues: async () => ({ items: [], next: null }), detail: async () => detail, projectInfo: async (id: string) => ({ id, name: 'MantisBT project', workspaceId: id }), projectFields: async () => detail.customFields }
 const input = { url: 'https://mantis.example.test', token: 'test-only-token' }
 const capabilities = ['secrets:own', 'storage:own', 'workspace:read']
+
+test('opens the MantisBT home tab with valid JSON and reuses earlier launchers', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mantis-home-editor-'))
+  const workspace = { id: 'ws-1', path: directory, hostId: 'local', kind: 'folder', name: 'Editor fixture', branch: null }
+  const host = mockHost({ capabilities: [...capabilities, 'workspace:write'], results: {
+    'workspace.readContext': { workspaceId: workspace.id, branch: '', displayName: workspace.name, terminals: [] },
+    'workspace.list': { workspaces: [workspace], truncated: false },
+    'editor.open': { opened: true },
+  } })
+  const worker = await mountWorker({ default: createWorker(() => fake, async () => 'repo-a') }, { host })
+  try {
+    const path = '.orca/MantisBT'
+    const legacy = '.orca/MantisBT.mantisbt-view'
+    const launcher = join(directory, path)
+    await worker.request('view.openEditor')
+    const document = await readFile(launcher, 'utf8')
+    assert.equal(document, '{}\n')
+    assert.equal(readEditorIssue(document), undefined)
+    await writeFile(launcher, '')
+    await worker.request('view.openEditor')
+    assert.equal(readEditorIssue(await readFile(launcher, 'utf8')), undefined)
+    await writeFile(launcher, 'Existing workspace file\n')
+    await worker.request('view.openEditor')
+    assert.equal(await readFile(launcher, 'utf8'), 'Existing workspace file\n')
+    assert.equal(await readFile(join(directory, legacy), 'utf8'), '{}\n')
+    assert.deepEqual(host.callsOf('editor.open'), [
+      { workspaceId: workspace.id, path }, { workspaceId: workspace.id, path }, { workspaceId: workspace.id, path: legacy },
+    ])
+  } finally {
+    await worker.deactivate()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 test('opens an exact issue in the editor and leaves the sidebar selection intact', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'mantis-issue-editor-'))
   const workspace = { id: 'ws-1', path: directory, hostId: 'local', kind: 'folder', name: 'Editor fixture', branch: null }
