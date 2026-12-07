@@ -1,5 +1,5 @@
-import { realpath } from 'node:fs/promises'
-import { isAbsolute } from 'node:path'
+import { lstat, mkdir, realpath, writeFile } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { ConnectionState, FieldOption, Issue, IssueDetail, Page, Project } from './protocol'
 import { storageKey } from './storage-key.ts'
@@ -11,6 +11,13 @@ import { requestCache } from './request-cache'
 import { mantisClient } from './client.ts'
 import { connection, normalizeServer } from './transport.ts'
 export type McpCaller = { cwd: string; workspaceId?: string }
+function validIssueId(value: unknown): value is string { return typeof value === 'string' && /^\d+$/.test(value) }
+function validRevision(value: unknown): value is string { return typeof value === 'string' && /^[\w-]{1,64}$/.test(value) }
+function readIssueSelection(value: unknown): { id: string | null; revision?: string } {
+  const { id, revision } = record(value)
+  if (validIssueId(id) && validRevision(revision)) return { id, revision }
+  return { id: validIssueId(value) ? value : null }
+}
 async function normalizedPath(value: string) {
   if (process.platform === 'darwin') {
     // process.cwd() is physical, while Orca may retain /var or a workspace alias.
@@ -105,6 +112,40 @@ export function createWorker(
       return { configured: !!config, url: config?.url ?? '', scope: key, binding: bindings[key] || null, tab }
     }
     orca.panels.handle('connection.read', () => state())
+    async function openEditor(workspaceId?: string, signal?: AbortSignal) {
+      const targetId = workspaceId ?? (await orca.host.call('workspace.readContext', {}))?.workspaceId
+      if (!targetId) throw Error('Open a local workspace before opening this in the editor.')
+      const { workspaces } = await orca.host.call('workspace.list', {})
+      const workspace = workspaces.find(row => row.id === targetId)
+      if (!workspace || (workspace.hostId && workspace.hostId !== 'local')
+        || !isAbsolute(workspace.path) || /^[\\/]{2}wsl(?:\.localhost|\$)[\\/]/i.test(workspace.path)) {
+        throw Error('Open a local workspace before opening this in the editor.')
+      }
+      const directory = join(workspace.path, '.orca')
+      await mkdir(directory).catch(error => {
+        if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
+      })
+      if (!(await lstat(directory)).isDirectory()) throw Error('The workspace .orca path must be a directory.')
+      const file = '.orca/MantisBT.mantisbt-view'
+      const launcher = join(workspace.path, file)
+      await writeFile(launcher, '{}\n', { flag: 'wx' }).catch(async error => {
+        if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
+        if (!(await lstat(launcher)).isFile()) throw Error('The editor launcher must be a regular file.')
+      })
+      signal?.throwIfAborted()
+      return orca.host.call('editor.open', { workspaceId: workspace.id, path: file })
+    }
+    orca.panels.handle('view.openEditor', (_input, { signal }) => openEditor(undefined, signal))
+    orca.commands.register('issues.open-in-editor', async input => {
+      if (input == null) {
+        await openEditor()
+        return
+      }
+      if (typeof input !== 'object' || !('workspaceId' in input) || typeof input.workspaceId !== 'string') {
+        throw Error('No workspace was selected for opening the editor.')
+      }
+      await openEditor(input.workspaceId)
+    })
     orca.panels.handle('data.refresh', () => { clearRequests(); return { ok: true as const } })
     orca.panels.handle('connection.save', async input => {
       if (saving) throw Error('Settings are being saved. Please wait.')
@@ -161,17 +202,26 @@ export function createWorker(
       const key = storageKey('issue-selection', input.scope, input.project)
       await selectionWrites.get(key)?.catch(() => {})
       const { value } = await orca.host.call('storage.get', { key })
-      return { id: typeof value === 'string' && /^\d+$/.test(value) ? value : null }
+      return readIssueSelection(value)
     }
     orca.panels.handle('issues.selection.read', readSelection)
     orca.panels.handle('issues.selection.save', async raw => {
-      const { scope, project, id } = record(raw)
-      if (typeof scope !== 'string' || typeof project !== 'string' || (id !== null && (typeof id !== 'string' || !/^\d+$/.test(id)))) throw Error('Invalid MantisBT ID.')
-      const input = { scope, project, id }
+      const { scope, project, id, revision, expectedId, expectedRevision } = record(raw)
+      if (typeof scope !== 'string' || typeof project !== 'string'
+        || (id !== null && !validIssueId(id)) || (expectedId !== undefined && !validIssueId(expectedId))
+        || (revision !== undefined && !validRevision(revision))
+        || (expectedRevision !== undefined && !validRevision(expectedRevision))) throw Error('Invalid MantisBT ID.')
       // Use the originating panel's scope even if the workspace has just changed.
-      const key = storageKey('issue-selection', input.scope, input.project)
+      const key = storageKey('issue-selection', scope, project)
       const previous = selectionWrites.get(key) ?? Promise.resolve()
-      const write = previous.catch(() => {}).then(() => orca.host.call('storage.set', { key, value: input.id }))
+      const write = previous.catch(() => {}).then(async () => {
+        if (expectedId !== undefined) {
+          const current = readIssueSelection((await orca.host.call('storage.get', { key })).value)
+          if (current.id !== expectedId || current.revision !== expectedRevision) return
+        }
+        const value = id && revision ? { id, revision } : id
+        await orca.host.call('storage.set', { key, value })
+      })
       selectionWrites.set(key, write)
       try { await write }
       finally { if (selectionWrites.get(key) === write) selectionWrites.delete(key) }

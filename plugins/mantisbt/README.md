@@ -1,8 +1,15 @@
 # MantisBT
 
-Read-only MantisBT browser in Orca's right sidebar. Its light palette, blue
+Read-only MantisBT browser in Orca's right sidebar and editor area. Its light palette, blue
 widget headers, issue table, and activities use herdr-zed's MantisBT styling
 adapted for the sidebar width. Requires Orca 1.4.276+.
+
+Click **MantisBT** in the status bar to open a full-width editor tab. You can also
+choose **Open in editor** in the sidebar header or **Open MantisBT in Editor**
+from the command palette. The launcher uses the
+`workspace:write` grant to open a reusable
+`.orca/MantisBT.mantisbt-view` launcher in the current local workspace. The
+launcher contains no credentials or issue data.
 
 ## Flow
 
@@ -96,7 +103,7 @@ The plugin contributes **mantisbt** to Orca's MCP server list. It reads the
 sidebar's selected issue and existing encrypted connection through the plugin's
 worker. The worker passes only tool results back to the Agent.
 
-- `get_current_issue` uses the sidebar's selection for the Agent's Orca project.
+- `get_current_issue` uses the latest selection from the sidebar or editor for the Agent's Orca project.
   It reads the selection on every call. Switching issues updates the result, and
   returning to the issue list clears it.
 - `list_projects` searches projects and subprojects by name.

@@ -1,4 +1,7 @@
 const messages = new Map([
+  ['Open in editor', { 'zh-TW': '\u5728\u7de8\u8f2f\u5668\u958b\u555f', 'zh-CN': '\u5728\u7f16\u8f91\u5668\u6253\u5f00' }],
+  ['Could not open the editor.', { 'zh-TW': '\u7121\u6cd5\u958b\u555f\u7de8\u8f2f\u5668\u3002', 'zh-CN': '\u65e0\u6cd5\u6253\u5f00\u7f16\u8f91\u5668\u3002' }],
+  ['Open a local workspace before opening this in the editor.', { 'zh-TW': '\u8acb\u5148\u958b\u555f\u672c\u6a5f\u5de5\u4f5c\u5340\u3002', 'zh-CN': '\u8bf7\u5148\u6253\u5f00\u672c\u5730\u5de5\u4f5c\u533a\u3002' }],
   ['Start work', { 'zh-TW': '\u958b\u59cb\u8655\u7406', 'zh-CN': '\u5f00\u59cb\u5904\u7406' }],
   ['Agent', { 'zh-TW': 'Agent', 'zh-CN': 'Agent' }],
   ['Context', { 'zh-TW': '上下文', 'zh-CN': '上下文' }],

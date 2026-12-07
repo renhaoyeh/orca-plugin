@@ -1,6 +1,7 @@
 import { assert, test, type MockRequests } from 'orca/testing'
 import type { PluginBridgeApi } from 'orca/host'
 import { createPanelState } from './panel-state'
+import { record } from './json'
 import type { ConnectionState } from './protocol'
 import { connected, requests, projects, detail, issues } from './fixtures'
 
@@ -98,13 +99,34 @@ test('current-task selection follows navigation, Back, list clear, and workspace
   await model.openTask('44')
   model.back()
   model.back(true)
-  const selections = model.recorded.filter(({ name }) => name === 'tasks.selection.save').map(({ input }) => input)
-  assert.deepEqual(selections, [
-    { workspaceId: 'workspace-a', scope: connected.scope, project: project.id, id: null },
+  const selections = model.recorded.filter(({ name }) => name === 'tasks.selection.save').map(({ input }) => record(input))
+  const [first, child, previous, cleared] = selections
+  assert.ok(typeof first.revision === 'string' && typeof child.revision === 'string' && typeof previous.revision === 'string')
+  assert.notEqual(first.revision, previous.revision)
+  assert.deepEqual(selections.map(({ revision: _revision, expectedRevision: _expected, ...selection }) => selection), [
     { workspaceId: 'workspace-a', scope: connected.scope, project: project.id, id: detail.id },
     { workspaceId: 'workspace-a', scope: connected.scope, project: project.id, id: '44' },
+    { workspaceId: 'workspace-a', scope: connected.scope, project: project.id, id: detail.id, expectedId: '44' },
+    { workspaceId: 'workspace-a', scope: connected.scope, project: project.id, id: null, expectedId: detail.id },
+  ])
+  assert.equal(previous.expectedRevision, child.revision)
+  assert.equal(cleared.expectedRevision, previous.revision)
+  model.dispose()
+})
+
+test('opening a second view preserves the current selection until that view selects a task', async () => {
+  const model = createModel({
+    'connection.read': () => ({ ...bound, workspaceId: 'workspace-a' }),
+  })
+  await model.reload()
+  assert.equal(model.recorded.some(({ name }) => name === 'tasks.selection.save'), false)
+  await model.openTask(detail.id)
+  assert.deepEqual(model.recorded.filter(({ name }) => name === 'tasks.selection.save').map(({ input }) => {
+    const { revision, ...selection } = record(input)
+    assert.equal(typeof revision, 'string')
+    return selection
+  }), [
     { workspaceId: 'workspace-a', scope: connected.scope, project: project.id, id: detail.id },
-    { workspaceId: 'workspace-a', scope: connected.scope, project: project.id, id: null },
   ])
   model.dispose()
 })
@@ -120,7 +142,34 @@ test('initial identity and same-project workspace switch synchronize the display
   assert.equal(model.state.detailId, detail.id)
   assert.equal(model.state.config?.workspaceId, 'workspace-b')
   const selections = model.recorded.filter(({ name }) => name === 'tasks.selection.save').map(({ input }) => input)
-  assert.deepEqual(selections.at(-1), { workspaceId: 'workspace-b', scope: connected.scope, project: project.id, id: detail.id })
+  const { revision, ...selection } = record(selections.at(-1))
+  assert.equal(typeof revision, 'string')
+  assert.deepEqual(selection, { workspaceId: 'workspace-b', scope: connected.scope, project: project.id, id: detail.id, expectedId: null })
+  model.dispose()
+})
+
+test('returning to a workspace lets Back clear this view’s original selection', async () => {
+  let workspaceId = 'workspace-a'
+  const model = createModel({ 'connection.read': () => ({ ...bound, workspaceId }) })
+  await model.reload()
+  await model.openTask(detail.id)
+  for (const destination of ['workspace-b', 'workspace-a']) {
+    workspaceId = destination
+    model.onWorkspace(destination)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    assert.equal(model.state.config?.workspaceId, destination)
+  }
+  model.back(true)
+  const selections = model.recorded.filter(({ name }) => name === 'tasks.selection.save').map(({ input }) => record(input))
+  assert.equal(selections.length, 4)
+  assert.equal(selections[0].workspaceId, 'workspace-a')
+  assert.equal(selections[1].workspaceId, 'workspace-b')
+  assert.equal(selections[2].workspaceId, 'workspace-a')
+  assert.equal(selections[2].expectedId, null)
+  assert.equal(selections[2].revision, selections[0].revision)
+  assert.equal(selections[3].workspaceId, 'workspace-a')
+  assert.equal(selections[3].id, null)
+  assert.equal(selections[3].expectedRevision, selections[0].revision)
   model.dispose()
 })
 

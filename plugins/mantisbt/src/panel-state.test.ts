@@ -157,7 +157,7 @@ test('an issue that was resolved while the sidebar was closed falls back to the 
   assert.equal(model.state.detailId, '')
   assert.equal(model.state.issues[0].id, detail.id)
   assert.deepEqual(model.recorded.find(request => request.name === 'issues.selection.save')?.input,
-    { project: project.id, scope: bound.scope, id: null })
+    { project: project.id, scope: bound.scope, id: null, expectedId: '44' })
   model.dispose()
 })
 

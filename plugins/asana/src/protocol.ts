@@ -10,12 +10,13 @@ export type IssueDetail = Issue & {
 export type Page<T> = { items: T[]; next: string | null }
 declare module 'orca' {
   interface PluginRequests {
+    'view.openEditor': { output: { opened: true } }
     'connection.read': { output: ConnectionState }
     'connection.save': { input: { url: string; token: string }; output: ConnectionState }
     'connection.remove': { output: ConnectionState }
     'data.refresh': { output: { ok: true } }
     'project.bind': { input: { scope: string; id: string }; output: Project }
-    'tasks.selection.save': { input: { workspaceId: string; scope: string; project: string; id: string | null }; output: { ok: true } }
+    'tasks.selection.save': { input: { workspaceId: string; scope: string; project: string; id: string | null; revision?: string; expectedId?: string | null; expectedRevision?: string }; output: { ok: true } }
     'view.save': { input: { tab: 'mine' | 'all' }; output: { ok: true } }
     'subtasks.preference.save': { input: { enabled: boolean }; output: { ok: true } }
     'projects.list': { input: { cursor: string | null; query?: string }; output: Page<Project> }

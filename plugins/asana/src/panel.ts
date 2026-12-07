@@ -8,6 +8,7 @@ import { taskRowsWithSubtasks, type TaskRowNode } from './task-list'
 
 const icons = {
   refresh: 'M16 7a6 6 0 1 0 .5 5M16 3v4h-4',
+  editor: 'M3 4h14v12H3zM3 7h14M7 7v9',
   settings: 'M3 5h14M3 10h14M3 15h14M7 3v4m6 1v4m-5 1v4',
   search: 'M13.5 13.5 17 17M15 8.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z',
   folder: 'M2 6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1Z',
@@ -50,6 +51,8 @@ function button(className: string, action: Action, ...children: (Node | string)[
 }
 
 const frame = window.orca
+const editorDocument = frame.document
+document.documentElement.toggleAttribute('data-editor', Boolean(editorDocument))
 const locale = localeOf(frame.locale)
 document.documentElement.lang = frame.locale || locale
 const t = (key: string, values?: Record<string, number>) => translate(key, locale, values)
@@ -111,7 +114,24 @@ logo.alt = ''
 const brand = element('div', 'brand', logo, 'Asana')
 const refresh = iconButton('refresh', t('Refresh'), () => model.refresh())
 const settings = iconButton('settings', t('Connection settings'), () => model.toggleSettings())
-const bar = element('header', 'panel-bar', brand, element('div', 'actions', refresh, settings))
+const openError = element('div', 'error')
+openError.setAttribute('role', 'alert')
+openError.hidden = true
+const openEditor = iconButton('editor', t('Open in editor'), openInEditor)
+async function openInEditor() {
+  if (openEditor.disabled) return
+  openEditor.disabled = true
+  openError.hidden = true
+  try {
+    await frame.plugin.request('view.openEditor')
+  } catch (error) {
+    openError.textContent = error instanceof Error ? t(error.message) : t('Could not open the editor.')
+    openError.hidden = false
+  } finally {
+    openEditor.disabled = false
+  }
+}
+const bar = element('header', 'panel-bar', brand, element('div', 'actions', ...(!editorDocument ? [openEditor] : []), refresh, settings))
 const error = element('div', 'error')
 error.setAttribute('role', 'alert')
 const main = element('main', 'panel-main')
@@ -126,7 +146,7 @@ main.addEventListener('scroll', checkPagination, { passive: true })
 window.addEventListener('resize', checkPagination, { passive: true })
 const paginationResize = new ResizeObserver(checkPagination)
 paginationResize.observe(main)
-document.querySelector('#app')!.append(bar, error, main)
+document.querySelector('#app')!.append(bar, openError, error, main)
 
 function taskRow(issue: Issue, depth = 0) {
   const isSubtask = depth > 0
@@ -720,4 +740,11 @@ function render() {
 
 const workspace = frame.on('workspace.changed', ({ context }) => model.onWorkspace(context?.workspaceId || null))
 window.addEventListener('pagehide', () => { subtaskObserver?.disconnect(); subtaskObserver = undefined; subtaskObserverGeneration++; workspace.dispose(); model.dispose(); paginationResize.disconnect() }, { once: true })
-void model.reload()
+if (editorDocument) {
+  void editorDocument.get().then(() => model.reload()).catch(() => {
+    openError.textContent = t('Could not open the editor.')
+    openError.hidden = false
+  })
+} else {
+  void model.reload()
+}

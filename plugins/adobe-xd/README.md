@@ -8,6 +8,13 @@ links export the entire share.
 Screen links export one screen. Copied Specs and Variables links open the
 corresponding screen or share. The plugin does not use Adobe credentials.
 
+Click **Adobe XD** in the status bar to export and manage previews in a full-width
+editor tab. You can also choose **Open in editor** in the sidebar header or
+**Open Adobe XD in Editor** from the command palette.
+The launcher uses the workspace grants to open a reusable
+`.orca/Adobe XD.adobe-xd-view` launcher in the current local workspace. The
+launcher contains no share URLs or preview data.
+
 **Saved previews** lists local exports, including exports made through the MCP.
 Reusing a preview moves it to the top and keeps its original export date.
 Click a saved preview to choose which browser opens it. **List** shows the export

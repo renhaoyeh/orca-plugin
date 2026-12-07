@@ -1,5 +1,5 @@
-import { realpath } from 'node:fs/promises'
-import { isAbsolute } from 'node:path'
+import { lstat, mkdir, realpath, writeFile } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { ConnectionState, Issue, IssueDetail, Page, Project } from './protocol'
 import { requestCache } from './request-cache'
@@ -64,10 +64,19 @@ async function mcpSelectionKey(workspaceId: string, scope: string, project: stri
 }
 function selectionQueueKey(workspaceId: string, scope: string, project: string) { return `${workspaceId}\0${scope}\0${project}` }
 function validId(value: unknown): value is string { return typeof value === 'string' && /^[1-9]\d{0,15}$/.test(value) }
+function validRevision(value: unknown): value is string { return typeof value === 'string' && /^[\w-]{1,64}$/.test(value) }
+function readTaskSelection(value: unknown) {
+  const { id, revision } = record(value)
+  if (validId(id) && validRevision(revision)) return { id, revision }
+  return { id: typeof value === 'string' && value ? value : null, revision: undefined }
+}
 function parseSelection(input: unknown) {
-  const { workspaceId, scope, project, id } = record(input)
-  if (typeof workspaceId !== 'string' || typeof scope !== 'string' || !validId(project) || (id !== null && !validId(id))) throw Error('Invalid Asana task selection.')
-  return { workspaceId, scope, project, id }
+  const { workspaceId, scope, project, id, revision, expectedId, expectedRevision } = record(input)
+  if (typeof workspaceId !== 'string' || typeof scope !== 'string' || !validId(project)
+    || (id !== null && !validId(id)) || (expectedId != null && !validId(expectedId))
+    || (revision !== undefined && !validRevision(revision))
+    || (expectedRevision !== undefined && !validRevision(expectedRevision))) throw Error('Invalid Asana task selection.')
+  return { workspaceId, scope, project, id, revision, expectedId, expectedRevision }
 }
 function parseLaunch(input: unknown) {
   const { workspaceId, agent, prompt } = record(input)
@@ -130,6 +139,40 @@ export function createWorker(
       return { configured: !!config, url: config?.url ?? '', workspaceId: context?.workspaceId || null, scope, binding: bindings[scope] || null, tab, showSubtasks }
     }
     orca.panels.handle('connection.read', state)
+    async function openEditor(workspaceId?: string, signal?: AbortSignal) {
+      const targetId = workspaceId ?? (await orca.host.call('workspace.readContext', {}))?.workspaceId
+      if (!targetId) throw Error('Open a local workspace before opening this in the editor.')
+      const { workspaces } = await orca.host.call('workspace.list', {})
+      const workspace = workspaces.find(row => row.id === targetId)
+      if (!workspace || (workspace.hostId && workspace.hostId !== 'local')
+        || !isAbsolute(workspace.path) || /^[\\/]{2}wsl(?:\.localhost|\$)[\\/]/i.test(workspace.path)) {
+        throw Error('Open a local workspace before opening this in the editor.')
+      }
+      const directory = join(workspace.path, '.orca')
+      await mkdir(directory).catch(error => {
+        if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
+      })
+      if (!(await lstat(directory)).isDirectory()) throw Error('The workspace .orca path must be a directory.')
+      const file = '.orca/Asana.asana-view'
+      const launcher = join(workspace.path, file)
+      await writeFile(launcher, '{}\n', { flag: 'wx' }).catch(async error => {
+        if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
+        if (!(await lstat(launcher)).isFile()) throw Error('The editor launcher must be a regular file.')
+      })
+      signal?.throwIfAborted()
+      return orca.host.call('editor.open', { workspaceId: workspace.id, path: file })
+    }
+    orca.panels.handle('view.openEditor', (_input, { signal }) => openEditor(undefined, signal))
+    orca.commands.register('issues.open-in-editor', async input => {
+      if (input == null) {
+        await openEditor()
+        return
+      }
+      if (typeof input !== 'object' || !('workspaceId' in input) || typeof input.workspaceId !== 'string') {
+        throw Error('No workspace was selected for opening the editor.')
+      }
+      await openEditor(input.workspaceId)
+    })
     orca.panels.handle('data.refresh', () => { clearRequests(); return { ok: true as const } })
     orca.panels.handle('connection.save', async input => {
       if (saving) throw Error('Settings are being saved. Please wait.')
@@ -190,7 +233,12 @@ export function createWorker(
         if (active.scope !== input.scope) throw Error('Workspace changed. Ignore this stale task selection.')
         if ((await readBindings())[input.scope]?.id !== input.project) throw Error('Project binding changed. Ignore this stale task selection.')
         const key = await mcpSelectionKey(input.workspaceId, input.scope, input.project)
-        await orca.host.call('storage.set', { key, value: input.id })
+        if (input.expectedId !== undefined) {
+          const { id, revision } = readTaskSelection((await orca.host.call('storage.get', { key })).value)
+          if (id !== input.expectedId || revision !== input.expectedRevision) return
+        }
+        const value = input.id && input.revision ? { id: input.id, revision: input.revision } : input.id
+        await orca.host.call('storage.set', { key, value })
       })
       selectionWrites.set(queueKey, write)
       try { await write } finally { if (selectionWrites.get(queueKey) === write) selectionWrites.delete(queueKey) }
@@ -249,17 +297,19 @@ export function createWorker(
         const queueKey = selectionQueueKey(workspace.id, scope, bound.id)
         await selectionWrites.get(queueKey)?.catch(() => {})
         const key = await mcpSelectionKey(workspace.id, scope, bound.id)
-        const { value: selected } = await orca.host.call('storage.get', { key })
-        if (typeof selected !== 'string' || !selected) return null
-        if (!validId(selected) || !validId(bound.id)) throw Error('The saved Asana task or project ID is invalid.')
+        const { id, revision } = readTaskSelection((await orca.host.call('storage.get', { key })).value)
+        if (!id) return null
+        if (!validId(id) || !validId(bound.id)) throw Error('The saved Asana task or project ID is invalid.')
         const config = await saved()
         if (!config) throw Error('Connect an Asana API token first.')
-        const detail = await makeClient(config).detail(selected, bound.id, mcpDetailOptions)
+        const detail = await makeClient(config).detail(id, bound.id, mcpDetailOptions)
         await selectionWrites.get(queueKey)?.catch(() => {})
         const [latest, currentBindings, currentConfig] = await Promise.all([
           orca.host.call('storage.get', { key }), readBindings(), saved(),
         ])
-        if (latest.value !== selected || currentBindings[scope]?.id !== bound.id || !currentConfig || currentConfig.token !== config.token) throw Error('Asana selection, project binding, or connection changed while reading. Retry the request.')
+        const current = readTaskSelection(latest.value)
+        if (current.id !== id || current.revision !== revision || currentBindings[scope]?.id !== bound.id
+          || !currentConfig || currentConfig.token !== config.token) throw Error('Asana selection, project binding, or connection changed while reading. Retry the request.')
         return detail
       })
     }

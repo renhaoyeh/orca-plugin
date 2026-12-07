@@ -116,10 +116,20 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
     return state.project && scope ? { scope, project: state.project.id } : null
   }
 
-  async function saveSelection(id: string | null) {
+  let selectionRevision: string | undefined
+  async function saveSelection(id: string | null, expectedId?: string) {
     const context = selectionContext()
     if (!context) return
-    try { await request('issues.selection.save', { ...context, id }) }
+    const expectedRevision = expectedId ? selectionRevision : undefined
+    selectionRevision = id ? Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('') : undefined
+    try {
+      await request('issues.selection.save', {
+        ...context, id,
+        ...(selectionRevision ? { revision: selectionRevision } : {}),
+        ...(expectedId ? { expectedId } : {}),
+        ...(expectedRevision ? { expectedRevision } : {}),
+      })
+    }
     catch (error) {
       if (state.config?.scope === context.scope && state.project?.id === context.project && state.detailId === (id ?? '')) {
         patch({ problem: error instanceof Error ? error.message : String(error) })
@@ -129,8 +139,10 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
 
   async function restoreProject(current: () => boolean) {
     const context = selectionContext()
-    const { id } = context ? await request('issues.selection.read', context) : { id: null }
+    const selection = context ? await request('issues.selection.read', context) : { id: null }
     if (!current()) return
+    const { id, revision } = selection
+    selectionRevision = revision
     if (!id) return loadProject(current)
     patch({ detailId: id })
     const [detail, layout] = await Promise.allSettled([loadDetail(current, id), loadFieldLayout(current)])
@@ -139,7 +151,7 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
       const reason = detail.reason
       if (!(reason instanceof Error) || reason.message !== 'This issue was resolved or deleted in MantisBT.') throw reason
       patch({ detailId: '' })
-      await Promise.all([saveSelection(null), loadIssues(current)])
+      await Promise.all([saveSelection(null, id), loadIssues(current)])
       if (current()) patch({ problem: reason.message })
     }
     if (layout.status === 'rejected') throw layout.reason
@@ -210,7 +222,7 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
   }
 
   async function back(toList = false) {
-    const hadDetail = !!state.detailId
+    const previousId = state.detailId
     const previous = toList ? undefined : state.history.at(-1)
     // Stop applying results from the task that just left the screen.
     generation++
@@ -218,9 +230,9 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
       picker: false, busy: false, problem: '', history: toList ? [] : state.history.slice(0, -1),
       detailId: previous?.detail.id ?? '', detail: previous?.detail ?? null, children: previous?.children ?? [],
     })
-    const saved = hadDetail ? saveSelection(previous?.detail.id ?? null) : undefined
+    const saved = previousId ? saveSelection(previous?.detail.id ?? null, previousId) : undefined
     if (workspaceChanged) await reload()
-    else if (hadDetail && !previous && state.project && !cache.has(pageKey(state.project.id))) await run(loadProject)
+    else if (previousId && !previous && state.project && !cache.has(pageKey(state.project.id))) await run(loadProject)
     await saved
   }
 

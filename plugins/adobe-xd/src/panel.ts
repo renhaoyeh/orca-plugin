@@ -2,6 +2,7 @@ import type {} from 'orca/frame';
 import type { OpenPreviewInput, PreviewStatus, SavedPreview } from './protocol.ts';
 import { selectRange } from './selection.ts';
 import { setupPopup } from './popup-menu.ts';
+import { previewLibrary } from './preview-library.ts';
 
 function element<K extends keyof HTMLElementTagNameMap>(id: string, tag: K): HTMLElementTagNameMap[K] {
   const node = document.querySelector<HTMLElementTagNameMap[K]>(`${tag}#${id}`);
@@ -10,6 +11,11 @@ function element<K extends keyof HTMLElementTagNameMap>(id: string, tag: K): HTM
 }
 
 const frame = window.orca;
+element('app', 'div').innerHTML = previewLibrary;
+const editorDocument = frame.document;
+document.documentElement.toggleAttribute('data-editor', Boolean(editorDocument));
+const openEditor = element('open-editor', 'button');
+openEditor.hidden = Boolean(editorDocument);
 const form = element('export-form', 'form');
 const url = element('share-url', 'input');
 const exportButton = element('export', 'button');
@@ -87,6 +93,20 @@ function scheduleRefresh() {
   clearTimeout(poll);
   poll = setTimeout(() => void run(refresh), 1000);
 }
+
+async function openInEditor() {
+  if (openEditor.disabled) return;
+  openEditor.disabled = true;
+  notice(errorNotice, '');
+  try {
+    await frame.plugin.request('view.openEditor');
+  } catch (error) {
+    notice(errorNotice, error instanceof Error ? error.message : 'Could not open the editor.');
+  } finally {
+    openEditor.disabled = false;
+  }
+}
+openEditor.addEventListener('click', openInEditor);
 
 function previewOpenMenu(id: string) {
   return (['orca', 'system'] as const).map(target => ({
@@ -323,4 +343,7 @@ confirm.addEventListener('click', () => void run(async () => {
   renderPreviews();
 }));
 frame.on('theme', ({ colorScheme }) => { document.documentElement.className = colorScheme; });
-void run(() => refresh(true));
+void run(async () => {
+  await editorDocument?.get();
+  await refresh(true);
+});

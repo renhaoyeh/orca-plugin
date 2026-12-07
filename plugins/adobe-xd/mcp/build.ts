@@ -25,7 +25,7 @@ try {
   await Promise.all([
     copyFile(join(pluginRoot, 'orca-plugin.json'), join(plugin, 'orca-plugin.json')),
     copyFile(join(pluginRoot, 'assets', 'adobe-xd.png'), join(plugin, 'assets', 'adobe-xd.png')),
-    ...['panel.html', 'panel.css', 'panel.ts', 'selection.ts', 'popup-menu.ts'].map(file =>
+    ...['panel.html', 'editor.html', 'panel.css', 'panel.ts', 'preview-library.ts', 'selection.ts', 'popup-menu.ts'].map(file =>
       copyFile(join(pluginRoot, 'src', file), join(plugin, 'src', file))),
     copyFile(join(stage, 'worker.mjs'), join(plugin, 'mcp', 'dist', 'worker.mjs')),
     copyFile(join(stage, 'render.js'), join(plugin, 'mcp', 'dist', 'render.js')),

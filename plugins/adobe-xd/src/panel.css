@@ -20,6 +20,10 @@
 [hidden] { display: none !important; }
 body { margin: 0; color: var(--fg); background: var(--bg); }
 main { padding: 18px 14px; display: grid; gap: 16px; }
+.panel-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+:root[data-editor] main { max-width: 1352px; margin-inline: auto; padding: clamp(16px, 3vw, 36px); gap: 24px; }
+:root[data-editor] h1 { font-size: 24px; }
+:root[data-editor] #export-form { max-width: 720px; }
 h1, h2, p, ul { margin: 0; }
 h1 { font-size: 17px; }
 h2 { font-size: 14px; }

@@ -14,6 +14,7 @@ type FieldProject = { project: string; url: string }
 type IssueSelection = { project: string; scope: string }
 declare module 'orca' {
   interface PluginRequests {
+    'view.openEditor': { output: { opened: true } }
     'connection.read': { output: ConnectionState }
     'connection.save': { input: { url: string; token: string }; output: ConnectionState }
     'connection.remove': { output: ConnectionState }
@@ -27,8 +28,8 @@ declare module 'orca' {
     'issues.subtasks': { input: { id: string }; output: Issue[] }
     'issues.detail': { input: { id: string; project?: string }; output: IssueDetail }
     'images.preview': { input: { issueId: string; fileId: string }; output: string }
-    'issues.selection.read': { input: IssueSelection; output: { id: string | null } }
-    'issues.selection.save': { input: IssueSelection & { id: string | null }; output: { ok: true } }
+    'issues.selection.read': { input: IssueSelection; output: { id: string | null; revision?: string } }
+    'issues.selection.save': { input: IssueSelection & { id: string | null; revision?: string; expectedId?: string; expectedRevision?: string }; output: { ok: true } }
     'issues.list': { input: { project: string; cursor: string | null; tab?: 'mine' | 'all' }; output: Page<Issue> }
     'agent.options': { output: { workspaceId: string; agents: { id: string; name: string; default: boolean }[] } }
     'agent.launch': { input: { workspaceId: string; agent: string; prompt: string }; output: { started: true } }

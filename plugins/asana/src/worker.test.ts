@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
@@ -10,6 +10,37 @@ const fake = { image: async () => '', subtasks: async () => [], validate: async 
 }
 const input = { url: '', token: 'test-only-token' }
 const capabilities = ['secrets:own', 'storage:own', 'workspace:read']
+
+test('opens a workspace editor and reuses its launcher without overwriting', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'asana-editor-'))
+  const workspace = { id: 'ws-1', path: directory, hostId: 'local', kind: 'folder', name: 'Editor fixture', branch: null }
+  const host = mockHost({ capabilities: [...capabilities, 'workspace:write'], results: {
+    'workspace.readContext': { workspaceId: workspace.id, branch: '', displayName: workspace.name, terminals: [] },
+    'workspace.list': { workspaces: [workspace], truncated: false },
+    'editor.open': { opened: true },
+  } })
+  const worker = await mountWorker({ default: createWorker(() => fake) }, { host, commands: ['issues.open-in-editor'] })
+  try {
+    const path = '.orca/Asana.asana-view'
+    const launcher = join(directory, path)
+    assert.deepEqual(await worker.request('view.openEditor'), { opened: true })
+    assert.equal(await readFile(launcher, 'utf8'), '{}\n')
+    await writeFile(launcher, '{ "existing": true }\n')
+    host.respond('workspace.readContext', { workspaceId: 'another-workspace', branch: '', displayName: 'Other', terminals: [] })
+    await worker.command('issues.open-in-editor', { workspaceId: workspace.id })
+    assert.equal(await readFile(launcher, 'utf8'), '{ "existing": true }\n')
+    assert.deepEqual(host.callsOf('editor.open'), [
+      { workspaceId: workspace.id, path }, { workspaceId: workspace.id, path },
+    ])
+    host.respond('workspace.readContext', { workspaceId: workspace.id, branch: '', displayName: workspace.name, terminals: [] })
+    host.respond('workspace.list', { workspaces: [{ ...workspace, hostId: 'ssh:remote' }], truncated: false })
+    await assert.rejects(worker.request('view.openEditor'), /Open a local workspace/)
+    assert.equal(host.callsOf('editor.open').length, 2)
+  } finally {
+    await worker.deactivate()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
 test('shares reads across views and invalidates them on refresh or token changes', async () => {
   let listCalls = 0, detailCalls = 0
   const host = mockHost({ capabilities, secrets: { 'connection.v1': JSON.stringify({ token: input.token }) } })
@@ -107,6 +138,7 @@ async function mcpHarness(path: string, makeClient: typeof asanaClient | ((kind:
   const orca: any = {
     grantedCapabilities: capabilities,
     hooks: { on: () => ({ dispose() {} }) },
+    commands: { register: () => ({ dispose() {} }) },
     panels: { handle: (name: string, handler: (input?: any) => unknown) => { handlers[name] = handler as any } },
     log: () => {},
     host: { call: async (method: string, args: any = {}) => {
@@ -167,6 +199,18 @@ test('macOS MCP matches a physical cwd to an aliased workspace and still require
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test('Back and passive workspace switches preserve a newer Asana selection from another view', async () => {
+  const harness = await mcpHarness('C:/repo')
+  const selection = { workspaceId: 'ws-a', scope: JSON.stringify(['local', 'C:/repo']), project: '12' }
+  await harness.handlers['tasks.selection.save']({ ...selection, id: '42', revision: 'first' })
+  await harness.handlers['tasks.selection.save']({ ...selection, id: '42', revision: 'second' })
+  await harness.handlers['tasks.selection.save']({ ...selection, id: '43', revision: 'passive', expectedId: null })
+  await harness.handlers['tasks.selection.save']({ ...selection, id: null, expectedId: '42', expectedRevision: 'first' })
+  assert.ok(await harness.handlers.readTask({ cwd: 'C:/repo', workspaceId: 'ws-a' }))
+  await harness.handlers['tasks.selection.save']({ ...selection, id: null, expectedId: '42', expectedRevision: 'second' })
+  assert.equal(await harness.handlers.readTask({ cwd: 'C:/repo', workspaceId: 'ws-a' }), null)
 })
 
 test('MCP rejects a selection change while Asana detail is loading', async () => {

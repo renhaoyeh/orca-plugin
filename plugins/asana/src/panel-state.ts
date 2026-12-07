@@ -18,6 +18,7 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
   let pendingSearch = false
   let pendingSave = false
   let workspaceChanged = false
+  const selectionRevisions = new Map<string, string>()
   let preferenceWrite = 0
   let savedShowSubtasks = true
   let preferencePending = false
@@ -78,11 +79,27 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
     pumpSubtasks()
     return pending
   }
-  function persistSelection(id: string | null) {
+  function persistSelection(id: string | null, expectedId?: string | null) {
     const { workspaceId, scope, binding } = state.config || {}
     const project = state.project?.id
     if (workspaceId && scope && binding?.id === project && project) {
-      void request('tasks.selection.save', { workspaceId, scope, project, id }).catch(() => {})
+      const key = JSON.stringify([workspaceId, scope, project])
+      const ownedRevision = selectionRevisions.get(key)
+      if (typeof expectedId === 'string' && !ownedRevision) return
+      const expectedRevision = expectedId ? ownedRevision : undefined
+      // A passive claim may be refused. Keep the revision already owned in that workspace.
+      const revision = id
+        ? (expectedId === null ? ownedRevision : undefined)
+          ?? Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('')
+        : undefined
+      if (revision) selectionRevisions.set(key, revision)
+      else selectionRevisions.delete(key)
+      void request('tasks.selection.save', {
+        workspaceId, scope, project, id,
+        ...(revision ? { revision } : {}),
+        ...(expectedId !== undefined ? { expectedId } : {}),
+        ...(expectedRevision ? { expectedRevision } : {}),
+      }).catch(() => {})
     }
   }
 
@@ -149,7 +166,6 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
 
   function chooseProject() {
     return run(async current => {
-      persistSelection(null)
       patch({ picker: true, projectQuery: '', projects: [] })
       await loadProjects(current)
     })
@@ -162,7 +178,6 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
       const saved = await request('project.bind', { scope: state.config?.scope || 'source:asana', id: project.id })
       if (!current()) return
       patch({ config: state.config ? { ...state.config, binding: saved } : state.config, project: saved, picker: false, query: '', issues: [], next: null, collapsedSections: new Set() })
-      persistSelection(null)
       await loadIssues(current)
     })
   }
@@ -204,7 +219,7 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
     const previous = toList ? undefined : state.history.at(-1)
     // Stop applying results from the task that just left the screen.
     generation++
-    persistSelection(previous?.detail.id ?? null)
+    if (state.detailId) persistSelection(previous?.detail.id ?? null, state.detailId)
     patch({
       picker: false, busy: false, problem: '', history: toList ? [] : state.history.slice(0, -1),
       detailId: previous?.detail.id ?? '', detail: previous?.detail ?? null, children: previous?.children ?? [],
@@ -223,11 +238,11 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
       clearSubtaskState()
       cache.clear()
       const settings = !!oldConfig?.configured && state.settings
+      if (state.detailId) persistSelection(null, state.detailId)
       patch({
         config: saved, token: '', status: 'Saved', settings, project: saved.binding ?? null,
         picker: !saved.binding, issues: [], next: null, detailId: '', detail: null, children: [], history: [],
       })
-      persistSelection(null)
       if (!settings) await loadCurrent(current)
     })
   }
@@ -256,10 +271,10 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
       if (!preservePreference) savedShowSubtasks = showSubtasks
       if (!force && state.config?.scope === saved.scope && state.config?.configured === saved.configured
         && state.project?.id === saved.binding?.id && state.tab === (saved.tab ?? 'mine')) {
+        const workspaceId = state.config?.workspaceId
         patch({ config: saved, showSubtasks })
-        // Same-project workspace changes preserve the visible detail; associate
-        // that displayed task with the newly resolved workspace snapshot.
-        persistSelection(state.detailId || null)
+        // A task already selected in the destination workspace takes precedence.
+        if (state.detailId && workspaceId !== saved.workspaceId) persistSelection(state.detailId, null)
         return
       }
       clearTimeout(searchTimer)
@@ -270,9 +285,6 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
         tab: saved.tab ?? 'mine', showSubtasks, picker: !saved.binding, projects: [], projectQuery: '',
         detailId: '', detail: null, issues: [], next: null, query: '', children: [], history: [], collapsedSections: new Set(),
       })
-      // The panel restores its project and task list, not an old detail view. Clear
-      // the MCP selection on each fresh sidebar load so it always matches the UI.
-      persistSelection(null)
       if (saved.configured) await loadCurrent(current)
     })
   }
@@ -296,7 +308,7 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
   function disconnect() {
     clearSubtaskState()
     return run(async current => {
-      persistSelection(null)
+      if (state.detailId) persistSelection(null, state.detailId)
       clearTimeout(saveTimer)
       const saved = await request('connection.remove')
       if (!current()) return

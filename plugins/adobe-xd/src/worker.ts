@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { accessSync, constants, existsSync } from 'node:fs';
+import { lstat, mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -109,6 +110,40 @@ export default async function activate(orca: OrcaWorkerApi) {
   }
 
   orca.panels.handle('xd.status', () => state);
+  async function openEditor(workspaceId?: string, signal?: AbortSignal) {
+    const targetId = workspaceId ?? (await orca.host.call('workspace.readContext', {}))?.workspaceId;
+    if (!targetId) throw Error('Open a local workspace before opening this in the editor.');
+    const { workspaces } = await orca.host.call('workspace.list', {});
+    const workspace = workspaces.find(row => row.id === targetId);
+    if (!workspace || (workspace.hostId && workspace.hostId !== 'local')
+      || !isAbsolute(workspace.path) || /^[\\/]{2}wsl(?:\.localhost|\$)[\\/]/i.test(workspace.path)) {
+      throw Error('Open a local workspace before opening this in the editor.');
+    }
+    const directory = join(workspace.path, '.orca');
+    await mkdir(directory).catch(error => {
+      if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
+    });
+    if (!(await lstat(directory)).isDirectory()) throw Error('The workspace .orca path must be a directory.');
+    const file = '.orca/Adobe XD.adobe-xd-view';
+    const launcher = join(workspace.path, file);
+    await writeFile(launcher, '{}\n', { flag: 'wx' }).catch(async error => {
+      if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
+      if (!(await lstat(launcher)).isFile()) throw Error('The editor launcher must be a regular file.');
+    });
+    signal?.throwIfAborted();
+    return orca.host.call('editor.open', { workspaceId: workspace.id, path: file });
+  }
+  orca.panels.handle('view.openEditor', (_input, { signal }) => openEditor(undefined, signal));
+  orca.commands.register('preview.open-in-editor', async input => {
+    if (input == null) {
+      await openEditor();
+      return;
+    }
+    if (typeof input !== 'object' || !('workspaceId' in input) || typeof input.workspaceId !== 'string') {
+      throw Error('No workspace was selected for opening the editor.');
+    }
+    await openEditor(input.workspaceId);
+  });
   orca.panels.handle('xd.history', () => listSavedPreviews(home));
   orca.panels.handle('xd.thumbnail', input => savedThumbnail(home, savedPreviewInput.parse(input).id));
   orca.panels.handle('xd.remove', async (input, { signal }) => {

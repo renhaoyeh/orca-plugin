@@ -1,3 +1,20 @@
+:root[data-editor] {
+  --editor-gutter: clamp(12px, 3vw, 36px);
+}
+
+:root[data-editor] .panel-bar {
+  min-height: 52px;
+  padding-inline: var(--editor-gutter);
+}
+
+:root[data-editor] .panel-main {
+  padding-inline: max(var(--editor-gutter), calc((100% - 1280px) / 2));
+}
+
+:root[data-editor] .panel-main[data-screen="settings"] > .widget {
+  max-width: 560px;
+}
+
 :root {
   color-scheme: light;
   --background: #fff;

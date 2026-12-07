@@ -1,6 +1,6 @@
 # Asana
 
-Read-only Asana task browser in Orca's sidebar. The panel follows Orca's
+Read-only Asana task browser in Orca's sidebar and editor area. The view follows Orca's
 light or dark setting and uses a dedicated stylesheet for the project list,
 task details, and loading placeholders.
 
@@ -9,6 +9,12 @@ task details, and loading placeholders.
 Select **Asana** in Orca's right sidebar. The panel restores the active workspace's
 Asana project binding and shows the task list. Select a task to read its details
 in the same panel. Use **Open in Asana** in the task toolbar to open its web page.
+Click **Asana** in the status bar to open a full-width editor tab. You can also
+choose **Open in editor** in the sidebar header or **Open Asana in Editor** from
+the command palette.
+The launcher uses the `workspace:write` grant to open a reusable
+`.orca/Asana.asana-view` launcher in the current local workspace. The launcher
+contains no credentials or task data.
 
 ## Core behavior
 
@@ -84,7 +90,8 @@ events of 1,500 characters each; shortening is marked. Images and attachments ar
 
 ## Read-only MCP tools
 
-- `get_current_task` reads the Asana sidebar selection in the caller's Orca workspace.
+- `get_current_task` reads the latest task selection from the sidebar or editor
+  in the caller's Orca workspace.
 - `list_projects` lists projects, with optional `workspace_gid` and a case-insensitive
   project name filter (`query`).
 - `list_tasks` lists incomplete tasks in a project (`project_gid`). Set

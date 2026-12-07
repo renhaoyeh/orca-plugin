@@ -10,6 +10,7 @@ export type PreviewStatus =
 
 declare module 'orca' {
   interface PluginRequests {
+    'view.openEditor': { output: { opened: true } };
     'xd.status': { input: undefined; output: PreviewStatus };
     'xd.start': { input: { url: string }; output: PreviewStatus };
     'xd.history': { input: undefined; output: SavedPreview[] };
