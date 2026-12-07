@@ -5,7 +5,7 @@ import { connected, requests, projects, detail } from './fixtures'
 import { localeOf, translateError } from './i18n'
 import { fieldOptions } from './fields'
 
-function createModel(overrides: MockRequests = {}, options?: Parameters<typeof createPanelState>[2]) {
+function createModel(overrides: MockRequests = {}, options: Parameters<typeof createPanelState>[2] = { editor: true }) {
   const handlers: MockRequests = { ...requests, ...overrides }
   const recorded: { name: string; input: unknown }[] = []
   const request = (async (name: keyof typeof handlers, input?: unknown) => {
@@ -139,7 +139,7 @@ test('restores the binding and remembers the list while navigating an open issue
   model.dispose()
 })
 
-test('a reopened sidebar restores the current issue and returning to the list clears it', async () => {
+test('a reopened sidebar restores the current issue and closing it returns to waiting without loading a list', async () => {
   let selected: string | null = null
   const overrides: MockRequests = {
     'connection.read': () => bound,
@@ -147,7 +147,7 @@ test('a reopened sidebar restores the current issue and returning to the list cl
     'issues.selection.save': ({ id }) => { selected = id; return { ok: true } },
     'issues.detail': ({ id }) => ({ ...detail, id, subtasks: 0 }),
   }
-  const first = createModel(overrides)
+  const first = createModel(overrides, { editor: false })
   await first.reload()
   await first.openTask(detail.id)
   await first.openTask('44')
@@ -155,45 +155,88 @@ test('a reopened sidebar restores the current issue and returning to the list cl
   assert.equal(selected, detail.id)
   first.dispose()
 
-  const reopened = createModel(overrides)
+  const reopened = createModel(overrides, { editor: false })
   await reopened.reload()
   assert.equal(reopened.state.detail?.id, detail.id)
   assert.equal(reopened.recorded.some(request => request.name === 'issues.list'), false)
   await reopened.back(true)
   assert.equal(selected, null)
-  assert.equal(reopened.state.issues[0].id, detail.id)
+  assert.equal(reopened.state.detailId, '')
+  assert.equal(reopened.recorded.some(request => request.name === 'issues.list'), false)
   reopened.dispose()
-  const reopenedList = createModel(overrides)
-  await reopenedList.reload()
-  assert.equal(reopenedList.state.detailId, '')
-  reopenedList.dispose()
+  const waiting = createModel(overrides, { editor: false })
+  await waiting.reload()
+  assert.equal(waiting.state.detailId, '')
+  assert.equal(waiting.recorded.some(request => request.name === 'issues.list'), false)
+  waiting.dispose()
+})
+
+test('the sidebar requires connection setup before showing its editor launcher', async () => {
+  const model = createModel({
+    'connection.read': () => ({ configured: false, url: '' }),
+    'connection.save': () => connected,
+  }, { editor: false })
+  await model.reload()
+  assert.equal(model.state.settings, true)
+  model.toggleSettings()
+  assert.equal(model.state.settings, true)
+  model.editServer(connected.url)
+  model.editToken('test-only-token')
+  await model.saveToken()
+  await model.toggleSettings()
+  assert.equal(model.state.settings, false)
+  assert.equal(model.state.picker, false)
+  assert.equal(model.recorded.some(request => request.name === 'projects.list'), false)
+  model.dispose()
+})
+
+test('initial sidebar load follows the workspace reached while its connection read is pending', async () => {
+  const oldConnection = { ...bound, workspaceId: 'workspace-a' }
+  const newConnection = { ...connected, scope: 'repo-b', workspaceId: 'workspace-b' }
+  let finishFirstRead: ((connection: typeof oldConnection) => void) | undefined
+  const model = createModel({
+    'connection.read': () => finishFirstRead ? newConnection : new Promise(resolve => { finishFirstRead = resolve }),
+  }, { editor: false })
+  const reload = model.reload()
+  assert.ok(finishFirstRead)
+  model.onWorkspace(newConnection.workspaceId)
+  finishFirstRead(oldConnection)
+  await reload
+  assert.equal(model.state.config?.workspaceId, newConnection.workspaceId)
+  assert.equal(model.state.project, null)
+  assert.equal(model.state.detailId, '')
+  assert.equal(model.recorded.some(request => request.name === 'issues.selection.read'), false)
+  model.dispose()
 })
 
 test('a mounted sidebar follows the latest editor selection and keeps its stored revision', async () => {
   const workspaceId = 'ws-1'
   const context = { workspaceId, scope: bound.scope, project: project.id }
-  let selected = { id: '43', revision: 'editor-first' }
+  let selected: { id: string | null; revision?: string } = { id: null }
   let release: (() => void) | undefined
   const model = createModel({
     'connection.read': () => ({ ...bound, workspaceId }),
     'issues.selection.read': () => selected,
+    'fields.read': () => ({ detail: [{ id: 'summary', visible: true }] }),
     'issues.detail': async ({ id }) => {
       if (id === '44') await new Promise<void>(resolve => { release = resolve })
       return { ...detail, id, subtasks: 0 }
     },
-  })
+  }, { editor: false })
   await model.reload()
-  assert.equal(model.state.detailId, '43')
+  assert.equal(model.state.detailId, '')
+  assert.equal(model.recorded.some(request => request.name === 'fields.read'), false)
   selected = { id: '44', revision: 'editor-next' }
-  const first = model.followSidebarIssue({ ...context, id: selected.id })
+  const first = model.followSidebarIssue({ ...context, id: '44' })
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.ok(release)
   selected = { id: '45', revision: 'editor-latest' }
-  await model.followSidebarIssue({ ...context, id: selected.id })
+  await model.followSidebarIssue({ ...context, id: '45' })
   await model.followSidebarIssue({ ...context, id: '46', workspaceId: 'other' })
   release()
   await first
   assert.equal(model.state.detail?.id, '45')
+  assert.deepEqual(model.state.fieldLayout.detail, [{ id: 'summary', visible: true }])
   assert.equal(model.recorded.some(({ name }) => name === 'issues.selection.save'), false)
   await model.back(true)
   assert.deepEqual(model.recorded.find(({ name }) => name === 'issues.selection.save')?.input,
@@ -247,15 +290,15 @@ test('refreshing the split editor reloads its visible list and issue', async () 
   model.dispose()
 })
 
-test('an issue that was resolved while the sidebar was closed falls back to the list', async () => {
+test('an issue that was resolved while the sidebar was closed returns to waiting', async () => {
   const model = createModel({
     'connection.read': () => bound,
     'issues.selection.read': () => ({ id: '44' }),
     'issues.detail': () => { throw Error('This issue was resolved or deleted in MantisBT.') },
-  })
+  }, { editor: false })
   await model.reload()
   assert.equal(model.state.detailId, '')
-  assert.equal(model.state.issues[0].id, detail.id)
+  assert.equal(model.recorded.some(({ name }) => name === 'issues.list'), false)
   assert.deepEqual(model.recorded.find(request => request.name === 'issues.selection.save')?.input,
     { project: project.id, scope: bound.scope, id: null, expectedId: '44' })
   model.dispose()

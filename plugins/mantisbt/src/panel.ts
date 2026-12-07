@@ -8,6 +8,7 @@ import { createPanelState, filterFields, filterValue, type FilterKey } from './p
 
 const icons = {
   refresh: 'M16 7a6 6 0 1 0 .5 5M16 3v4h-4',
+  editor: 'M3 4h14v12H3zM3 7h14M7 7v9',
   settings: 'M3 5h14M3 10h14M3 15h14M7 3v4m6 1v4m-5 1v4',
   search: 'M13.5 13.5 17 17M15 8.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z',
   folder: 'M2 6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1Z',
@@ -964,7 +965,7 @@ function taskDetail(pane = main) {
   const toolbarTitle = element('h1', 'detail-toolbar-title task-title')
   toolbarTitle.tabIndex = -1
   toolbarHeading.append(toolbarIssueId, toolbarSeparator, toolbarTitle)
-  const listLabel = t('Issue list')
+  const listLabel = t(editorDocument ? 'Issue list' : 'Close issue details')
   const list = button('detail-list', () => model.back(true), icon('list'), element('span', 'detail-list-label', listLabel))
   list.title = listLabel
   list.setAttribute('aria-label', listLabel)
@@ -988,7 +989,7 @@ function taskDetail(pane = main) {
     loading: boolean
   } | undefined
   return () => {
-    const currentBackLabel = t(state.history.length ? 'Previous issue' : 'Back to issues')
+    const currentBackLabel = t(state.history.length ? 'Previous issue' : editorDocument ? 'Back to issues' : 'Close issue details')
     back.setAttribute('aria-label', currentBackLabel)
     back.title = currentBackLabel
     back.disabled = list.disabled = inInspector && state.busy
@@ -1218,7 +1219,13 @@ function connectionSettings() {
   }
 }
 
-const screens = { tasks: taskTable, detail: taskDetail, settings: connectionSettings, fields: fieldEditor }
+function waitingForIssue() {
+  const open = button('view-button sidebar-open-editor', () => openInEditor(open), icon('editor'), t('Open MantisBT in editor'))
+  main.append(element('div', 'sidebar-waiting', open))
+  return () => {}
+}
+
+const screens = { tasks: taskTable, detail: taskDetail, settings: connectionSettings, fields: fieldEditor, waiting: waitingForIssue }
 let screen: keyof typeof screens | 'loading' | undefined
 let updating = false
 let update = () => {}
@@ -1247,10 +1254,10 @@ function scheduleProjectSearchRender() {
 function render() {
   const splitEditor = Boolean(editorWorkspace && !linkedIssue)
   const next = state.settings ? 'settings' : state.fieldEditor ? 'fields' : state.detailId && !splitEditor ? 'detail'
-    : !state.config ? 'loading' : 'tasks'
+    : !state.config ? 'loading' : editorDocument ? 'tasks' : 'waiting'
   const showInspector = splitEditor && next === 'tasks' && Boolean(state.detailId)
   const hadInspector = !inspectorPane.hidden
-  refresh.hidden = !state.config?.configured || state.settings || state.fieldEditor
+  refresh.hidden = !state.config?.configured || state.settings || state.fieldEditor || next === 'waiting'
   refresh.disabled = state.busy
   settings.disabled = state.busy || state.fieldEditor || (state.settings && !state.config?.configured)
   settings.setAttribute('aria-pressed', String(state.settings))
@@ -1287,6 +1294,8 @@ function render() {
       fieldsPane.querySelector<HTMLElement>('[data-focus="open-fields"]')?.focus({ preventScroll: true })
     } else if (next === 'tasks' && listTask) {
       main.querySelector<HTMLElement>(`[data-focus="task-${CSS.escape(listTask)}"]`)?.focus({ preventScroll: true })
+    } else if (next === 'waiting' && previous === 'detail') {
+      main.querySelector<HTMLButtonElement>('.sidebar-open-editor')?.focus({ preventScroll: true })
     }
   } else if (hadInspector && !showInspector && listTask) {
     const target = main.querySelector<HTMLElement>(`[data-focus="task-${CSS.escape(listTask)}"]`) ??

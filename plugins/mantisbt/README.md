@@ -13,13 +13,15 @@ choose **Open MantisBT in Editor** from the command palette. The launcher uses t
 `.orca/MantisBT` launcher in the current local workspace, so the main tab reads
 **MantisBT**. Existing `.mantisbt-view` launchers still open in the MantisBT
 editor. The main launcher contains no credentials or issue data. The sidebar
-and editor use the same issue detail layout.
+and editor use the same issue detail layout. The sidebar shows the connection
+form until configured. With a saved connection and no selected issue, it shows
+the **Open MantisBT in editor** button.
 
 ## Flow
 
 - Enter the server URL and API token, then choose **Save connection** or press Enter.
-  The panel keeps the form open so you can see the save result. Close settings to
-  browse projects. Closing without saving discards the draft. Orca encrypts valid
+  The panel keeps the form open so you can see the save result. Browse projects
+  in the editor. Closing without saving discards the draft. Orca encrypts valid
   settings locally, and the next server read reports network or permission errors.
   A failed save preserves the prior secret.
 - Never reuse an old token when changing servers. Enter a token for the new server.

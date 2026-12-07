@@ -155,7 +155,14 @@ export function createPanelState(request: Request, changed: () => void, { editor
     if (!current()) return
     const id = issueId ?? selection.id
     selectionRevision = selection.id ? selection.revision : null
-    if (!id) return loadProject(current)
+    if (!id) {
+      if (editor) await loadProject(current)
+      return
+    }
+    return loadSelectedIssue(current, id)
+  }
+
+  async function loadSelectedIssue(current: () => boolean, id: string) {
     patch({ detailId: id })
     const [detail, layout] = await Promise.allSettled([loadDetail(current, id), loadFieldLayout(current)])
     if (!current()) return
@@ -163,7 +170,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
       const reason = detail.reason
       if (!(reason instanceof Error) || reason.message !== 'This issue was resolved or deleted in MantisBT.') throw reason
       patch({ detailId: '' })
-      await Promise.all([saveSelection(null, id), loadIssues(current)])
+      await Promise.all([saveSelection(null, id), editor ? loadIssues(current) : undefined])
       if (current()) patch({ problem: reason.message })
     }
     if (layout.status === 'rejected') throw layout.reason
@@ -184,8 +191,8 @@ export function createPanelState(request: Request, changed: () => void, { editor
       selectionRevision = selection.revision
       if (state.detail?.id === selection.id && !state.settings && !state.fieldEditor) return
       closeProjectPicker()
-      patch({ detailId: selection.id, detail: null, children: [], history: [], settings: false, fieldEditor: false, token: '', status: '' })
-      await loadDetail(current, selection.id)
+      patch({ detail: null, children: [], history: [], settings: false, fieldEditor: false, token: '', status: '' })
+      await loadSelectedIssue(current, selection.id)
     })
   }
 
@@ -276,7 +283,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
     })
     const saved = previousId ? saveSelection(previous?.detail.id ?? null, previousId) : undefined
     if (workspaceChanged) await reload()
-    else if (previousId && !previous && state.project && !cache.has(pageKey(state.project.id))) await run(loadProject)
+    else if (editor && previousId && !previous && state.project && !cache.has(pageKey(state.project.id))) await run(loadProject)
     await saved
   }
 
@@ -308,20 +315,26 @@ export function createPanelState(request: Request, changed: () => void, { editor
 
   function loadCurrent(current: () => boolean) {
     if (state.detailId) return loadDetail(current, state.detailId)
+    if (!editor) return
     if (!state.project) return state.picker ? searchProjects(state.projectQuery, true) : chooseProject()
     return loadProject(current)
   }
 
   async function loadConnection(current: () => boolean, issueId?: string) {
     if (state.project) return restoreProject(current, issueId)
-    void chooseProject()
+    if (editor) void chooseProject()
   }
 
   function reload(issue?: EditorIssue) {
     return run(async current => {
       workspaceChanged = false
+      const requestedWorkspace = workspace
       const saved = await request('connection.read')
       if (!current()) return
+      if (workspace !== requestedWorkspace && saved.workspaceId !== workspace) {
+        workspaceChanged = true
+        return
+      }
       if (saved.workspaceId !== undefined) workspace = saved.workspaceId
       if (!issue && state.config?.scope === saved.scope && state.config?.configured === saved.configured
         && state.project?.id === saved.binding?.id && state.tab === (saved.tab ?? 'mine')) {
@@ -365,7 +378,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
     connectionChanged = false
     if (workspaceChanged) return reload()
     if (reloadContent) return run(loadConnection)
-    if (!state.project) return chooseProject()
+    if (editor && !state.project) return chooseProject()
   }
 
   function disconnect() {

@@ -1,4 +1,6 @@
 const messages = new Map([
+  ['Open MantisBT in editor', { 'zh-TW': '在中間開啟 MantisBT', 'zh-CN': '在中间打开 MantisBT' }],
+  ['Close issue details', { 'zh-TW': '關閉問題詳情', 'zh-CN': '关闭问题详情' }],
   ['The issue belongs to another MantisBT server or project.', { 'zh-TW': '\u6b64\u554f\u984c\u5c6c\u65bc\u53e6\u4e00\u500b\u0020\u004d\u0061\u006e\u0074\u0069\u0073\u0042\u0054\u0020\u4f3a\u670d\u5668\u6216\u5c08\u6848\u3002', 'zh-CN': '\u6b64\u95ee\u9898\u5c5e\u4e8e\u53e6\u4e00\u4e2a\u0020\u004d\u0061\u006e\u0074\u0069\u0073\u0042\u0054\u0020\u670d\u52a1\u5668\u6216\u9879\u76ee\u3002' }],
   ['Workspace or project changed. Reopen the issue.', { 'zh-TW': '\u5de5\u4f5c\u5340\u6216\u5c08\u6848\u5df2\u8b8a\u66f4\uff0c\u8acb\u91cd\u65b0\u958b\u555f\u554f\u984c\u3002', 'zh-CN': '\u5de5\u4f5c\u533a\u6216\u9879\u76ee\u5df2\u66f4\u6539\uff0c\u8bf7\u91cd\u65b0\u6253\u5f00\u95ee\u9898\u3002' }],
   ['Could not open the editor.', { 'zh-TW': '\u7121\u6cd5\u958b\u555f\u7de8\u8f2f\u5668\u3002', 'zh-CN': '\u65e0\u6cd5\u6253\u5f00\u7f16\u8f91\u5668\u3002' }],
