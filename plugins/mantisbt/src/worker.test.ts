@@ -1,13 +1,65 @@
-import { mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createWorker } from './worker'
 import { detail } from './fixtures'
 import { pmPriorityOptions, priorityColor, priorityLabel } from './fields'
+import { createPanelState } from './panel-state'
+import { readEditorIssue } from './protocol'
+import { record } from './json'
 const fake = { image: async () => { throw Error('Unexpected image request') }, issuesPage: async () => ({ items: [], next: null }), subtasks: async () => [], projects: async () => ({ items: [], next: null }), issues: async () => ({ items: [], next: null }), detail: async () => detail, projectInfo: async (id: string) => ({ id, name: 'MantisBT project', workspaceId: id }), projectFields: async () => detail.customFields }
 const input = { url: 'https://mantis.example.test', token: 'test-only-token' }
 const capabilities = ['secrets:own', 'storage:own', 'workspace:read']
+test('opens an exact issue in the editor and leaves the sidebar selection intact', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mantis-issue-editor-'))
+  const workspace = { id: 'ws-1', path: directory, hostId: 'local', kind: 'folder', name: 'Editor fixture', branch: null }
+  const host = mockHost({ capabilities: [...capabilities, 'workspace:write'], secrets: { 'connection.v1': JSON.stringify(input) }, results: {
+    'workspace.readContext': { workspaceId: workspace.id, branch: '', displayName: workspace.name, terminals: [] },
+    'workspace.list': { workspaces: [workspace], truncated: false },
+    'editor.open': { opened: true },
+  } })
+  const worker = await mountWorker({ default: createWorker(() => fake, async () => 'repo-a') }, { host })
+  const requestBridge: Parameters<typeof createPanelState>[0] = (name, ...[input]) => worker.request(name, input)
+  const editor = createPanelState(requestBridge, () => {}, { editor: true })
+  const home = createPanelState(requestBridge, () => {}, { editor: true })
+  try {
+    const { scope } = await worker.request('connection.read')
+    assert.ok(scope)
+    const issue = { id: detail.id, project: '12' }
+    await worker.request('project.bind', { id: issue.project, scope })
+    await worker.request('issues.selection.save', { ...issue, scope })
+    const request = { ...issue, scope, workspaceId: workspace.id }
+    await assert.rejects(worker.request('view.openEditor', { ...request, scope: 'stale' }), /Workspace or project changed/)
+    await worker.request('view.openEditor', request)
+    const { workspaceId, path } = record(host.callsOf('editor.open')[0])
+    assert.equal(workspaceId, workspace.id)
+    if (typeof path !== 'string') throw Error('Missing editor path')
+    const document = await readFile(join(directory, path), 'utf8')
+    assert.ok(!document.includes(input.url) && !document.includes(input.token))
+    const target = readEditorIssue(document)
+    assert.equal(target?.id, issue.id)
+    await home.reload()
+    assert.equal(home.state.detailId, '')
+    await editor.reload(target)
+    assert.equal(editor.state.detail?.id, issue.id)
+    const other = await worker.request('connection.save', { ...input, url: 'https://other.example.test' })
+    assert.ok(other.scope)
+    await worker.request('project.bind', { id: issue.project, scope: other.scope })
+    await editor.refresh()
+    assert.match(editor.state.problem, /another MantisBT server or project/)
+    await editor.back()
+    assert.deepEqual(await worker.request('issues.selection.read', { project: issue.project, scope }), { id: issue.id })
+    await editor.reload(target)
+    assert.equal(editor.state.detailId, '')
+    assert.match(editor.state.problem, /another MantisBT server or project/)
+  } finally {
+    home.dispose()
+    editor.dispose()
+    await worker.deactivate()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
 test('MCP current issue shares the sidebar selection and credentials for the calling workspace', async () => {
   const workspaces = [
     { id: 'ws-1', path: 'C:/first', hostId: 'local', kind: 'worktree' as const, name: 'First', branch: 'main' },

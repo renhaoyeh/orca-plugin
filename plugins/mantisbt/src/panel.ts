@@ -1,4 +1,5 @@
 import type {} from 'orca/frame'
+import { readEditorIssue, type EditorIssue } from './protocol'
 import type { FieldLayout, FieldSurface, Issue, IssueDetail } from './protocol'
 import { fieldOptions, isPmPriority, pmPriorityOptions, priorityColor, priorityKey, priorityLabel } from './fields'
 import { localeOf, translate, translateError } from './i18n'
@@ -52,6 +53,7 @@ function button(className: string, action: Action, ...children: (Node | string)[
 
 const frame = window.orca
 const editorDocument = frame.document
+let linkedIssue: EditorIssue | undefined
 document.documentElement.toggleAttribute('data-editor', Boolean(editorDocument))
 const locale = localeOf(frame.locale)
 document.documentElement.lang = frame.locale || locale
@@ -159,37 +161,146 @@ function fieldContent(issue: Issue, id: string, surface: FieldSurface): (Node | 
   return (typeof value === 'string' || typeof value === 'number') && value ? [String(value)] : []
 }
 
-const model = createPanelState(frame.plugin.request.bind(frame.plugin), scheduleRender)
+const model = createPanelState(frame.plugin.request.bind(frame.plugin), scheduleRender, { editor: Boolean(editorDocument) })
 const { state } = model
 const logo = element('img', 'brand-mark')
 logo.src = '../assets/mantisbt.png'
 logo.alt = ''
 const brand = element('div', 'brand', logo, 'MantisBT')
-const refresh = iconButton('refresh', t('Refresh'), () => model.refresh())
+const refresh = iconButton('refresh', t('Refresh'), () => model.refresh({ includeList: Boolean(editorDocument && !linkedIssue) }))
 const settings = iconButton('settings', t('Connection settings'), () => model.toggleSettings())
 const openError = element('div', 'error')
 openError.setAttribute('role', 'alert')
 openError.hidden = true
-const openEditor = iconButton('editor', t('Open in editor'), openInEditor)
-async function openInEditor() {
-  if (openEditor.disabled) return
-  openEditor.disabled = true
+const openEditor = iconButton('editor', t('Open in editor'), () => openInEditor(openEditor))
+async function openInEditor(control: HTMLButtonElement, id?: string) {
+  if (control.disabled) return
+  const { project, config } = state
+  if (id && (!project || !config?.scope || !config.workspaceId)) return
+  control.disabled = true
   openError.hidden = true
   try {
-    await frame.plugin.request('view.openEditor')
+    const issue = id && project && config?.scope && config.workspaceId ? { id, project: project.id, scope: config.scope, workspaceId: config.workspaceId } : undefined
+    await frame.plugin.request('view.openEditor', issue)
   } catch (error) {
     openError.textContent = error instanceof Error ? t(error.message) : t('Could not open the editor.')
     openError.hidden = false
   } finally {
-    openEditor.disabled = false
+    control.disabled = false
   }
+}
+function navigateIssue(control: HTMLButtonElement, id: string) {
+  return linkedIssue?.id === state.detailId ? openInEditor(control, id) : model.openTask(id)
 }
 const bar = element('header', 'panel-bar', brand, element('div', 'actions', ...(!editorDocument ? [openEditor] : []), refresh, settings))
 const error = element('div', 'error')
 error.setAttribute('role', 'alert')
 const main = element('main', 'panel-main')
+const inspector = element('aside', 'panel-main issue-inspector')
+inspector.id = 'mantisbt-issue-details'
+inspector.dataset.screen = 'detail'
+inspector.setAttribute('aria-label', t('Issue details'))
+const inspectorPane = element('div', 'issue-inspector-pane', inspector)
+inspectorPane.hidden = true
+const editorWorkspace = editorDocument ? element('div', 'editor-workspace') : undefined
+if (editorWorkspace) {
+  editorWorkspace.append(main, issueSplitter(editorWorkspace), inspectorPane)
+}
+
+function issueSplitter(workspace: HTMLElement) {
+  const handle = element('div', 'issue-splitter')
+  const label = t('Resize issue details')
+  const storageKey = 'editor.issueDetailsWidth.v1'
+  const widthProperty = '--issue-details-width'
+  handle.tabIndex = 0
+  handle.title = label
+  handle.setAttribute('role', 'separator')
+  handle.setAttribute('aria-orientation', 'vertical')
+  handle.setAttribute('aria-label', label)
+  handle.setAttribute('aria-controls', inspector.id)
+  let adjusted = false
+  let drag: { id: number; x: number; width: number; preference: string; latest: number } | undefined
+
+  function applyWidth(width: number) {
+    workspace.style.setProperty(widthProperty, `${width}px`)
+  }
+
+  function saveWidth(width: number) {
+    void frame.storage.set(storageKey, width).catch(error => console.warn('Could not save MantisBT issue details width', error))
+  }
+
+  void frame.storage.get(storageKey).then(width => {
+    if (adjusted || typeof width !== 'number' || !Number.isSafeInteger(width) || width <= 0) return
+    applyWidth(width)
+    if (drag) {
+      drag.width = drag.latest = inspector.offsetWidth
+      drag.preference = workspace.style.getPropertyValue(widthProperty)
+    }
+  }).catch(error => console.warn('Could not load MantisBT issue details width', error))
+
+  function limits() {
+    const style = getComputedStyle(workspace)
+    const min = Number.parseInt(style.getPropertyValue('--issue-details-min'), 10)
+    const listMin = Number.parseInt(style.getPropertyValue('--issue-list-min'), 10)
+    return { min, max: Math.max(min, workspace.clientWidth - listMin - handle.offsetWidth) }
+  }
+
+  const sizes = new ResizeObserver(() => {
+    if (!handle.offsetWidth) return
+    const { min, max } = limits()
+    handle.setAttribute('aria-valuemin', String(min))
+    handle.setAttribute('aria-valuemax', String(max))
+    handle.setAttribute('aria-valuenow', String(inspector.offsetWidth))
+  })
+  sizes.observe(inspector)
+  sizes.observe(workspace)
+  window.addEventListener('pagehide', () => sizes.disconnect(), { once: true })
+
+  handle.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || drag) return
+    event.preventDefault()
+    handle.focus({ preventScroll: true })
+    handle.setPointerCapture(event.pointerId)
+    const width = inspector.offsetWidth
+    drag = { id: event.pointerId, x: event.clientX, width, latest: width, preference: workspace.style.getPropertyValue(widthProperty) }
+    handle.toggleAttribute('data-dragging', true)
+  })
+  handle.addEventListener('pointermove', event => {
+    if (drag?.id !== event.pointerId || !handle.offsetWidth) return
+    const { min, max } = limits()
+    const width = Math.round(Math.max(min, Math.min(max, drag.width + drag.x - event.clientX)))
+    if (width === drag.latest) return
+    drag.latest = width
+    adjusted = true
+    if (width === drag.width) workspace.style.setProperty(widthProperty, drag.preference)
+    else applyWidth(width)
+  })
+  handle.addEventListener('lostpointercapture', event => {
+    if (drag?.id !== event.pointerId) return
+    if (drag.latest !== drag.width) saveWidth(drag.latest)
+    drag = undefined
+    handle.removeAttribute('data-dragging')
+  })
+  handle.addEventListener('keydown', event => {
+    if (drag) return
+    const { min, max } = limits()
+    const width = inspector.offsetWidth
+    const step = event.shiftKey ? 40 : 10
+    const target = event.key === 'ArrowLeft' ? width + step : event.key === 'ArrowRight' ? width - step
+      : event.key === 'Home' ? min : event.key === 'End' ? max : undefined
+    if (target === undefined) return
+    event.preventDefault()
+    const next = Math.max(min, Math.min(max, target))
+    if (next === width) return
+    adjusted = true
+    applyWidth(next)
+    saveWidth(next)
+  })
+  return handle
+}
+
 function checkPagination() {
-  if (state.busy || state.problem || screen !== 'tasks' || state.tab !== 'all' || !state.next) return
+  if (state.busy || state.problem || state.paginationFailed || screen !== 'tasks' || state.tab !== 'all' || !state.next || !main.clientHeight) return
   const remaining = main.scrollHeight - main.scrollTop - main.clientHeight
   if (remaining <= 96) void model.more()
 }
@@ -197,15 +308,17 @@ main.addEventListener('scroll', checkPagination, { passive: true })
 window.addEventListener('resize', checkPagination, { passive: true })
 const paginationResize = new ResizeObserver(checkPagination)
 paginationResize.observe(main)
-document.querySelector('#app')!.append(bar, openError, error, main)
+document.querySelector('#app')!.append(bar, openError, error, editorWorkspace ?? main)
 
-function taskRow(issue: Issue) {
+function taskRow(issue: Issue, fromList = false) {
   const row = button('task-row', () => {
-    if (screen === 'tasks') listTask = issue.id
-    return model.openTask(issue.id)
+    if (fromList) listTask = issue.id
+    if (fromList && editorDocument && !linkedIssue) return model.openTask(issue.id, { fromList: true })
+    return navigateIssue(row, issue.id)
   })
   row.dataset.focus = `task-${issue.id}`
   row.disabled = state.busy
+  if (fromList && editorDocument && !linkedIssue && state.detailId === issue.id) row.setAttribute('aria-current', 'true')
   const summary = element('span', 'task-summary', issue.title)
   const metadata = element('span', 'row-meta')
   const identity = element('span', 'issue-identity')
@@ -345,7 +458,10 @@ function taskTable() {
   const toggleFilters = button('view-button', model.toggleFilters)
   toggleFilters.dataset.focus = 'filter-toggle'
   toggleFilters.setAttribute('aria-controls', filters.body.id)
-  const fields = button('view-button', model.openFields, t('Field display'))
+  const fields = button('view-button', () => {
+    fieldSurface = 'list'
+    return model.openFields()
+  }, t('Field display'))
   fields.dataset.focus = 'open-fields'
   const projectLabel = element('span', 'project-name')
   const chooser = button('project-button', () => model.chooseProject(), element('span', 'project-mark', icon('folder')), projectLabel, icon('down'))
@@ -407,7 +523,7 @@ function taskTable() {
         toggle.dataset.focus = `section-${section}`
         toggle.setAttribute('aria-expanded', String(expanded))
         const heading = element('h2', 'section-title', filtered ? element('span', 'section-toggle', ...caption) : toggle)
-        const list = element('ul', 'task-list', ...(expanded ? issues.map(issue => element('li', '', taskRow(issue))) : []))
+        const list = element('ul', 'task-list', ...(expanded ? issues.map(issue => element('li', '', taskRow(issue, true))) : []))
         return element('section', 'task-section', heading, list)
       }))
     }
@@ -460,7 +576,8 @@ function issueImages(issueId: string, images: NonNullable<IssueDetail['attachmen
   let selected = 0
   const loaders = images.map(image => {
     let preview: Promise<string> | undefined
-    return () => preview ??= frame.plugin.request('images.preview', { issueId, fileId: image.id }, { timeoutMs: 25_000 })
+    const source = state.config?.editorSource
+    return () => preview ??= frame.plugin.request('images.preview', { issueId, fileId: image.id, ...(source ? { source } : {}) }, { timeoutMs: 25_000 })
       .catch(error => { preview = undefined; throw error })
   })
   async function show(index: number) {
@@ -538,7 +655,7 @@ function issueImages(issueId: string, images: NonNullable<IssueDetail['attachmen
   return element('section', 'widget image-widget', element('h2', 'widget-title', t('Images')), list, dialog)
 }
 
-function details(entry: IssueDetail) {
+function details(entry: IssueDetail, loadingRelationships: boolean) {
   const content = element('article', 'detail-content')
   const meta = element('dl', 'metadata')
   for (const field of fieldOptions('detail', entry.customFields ?? [], state.fieldLayout.detail)) {
@@ -559,13 +676,13 @@ function details(entry: IssueDetail) {
   const related = element('section', 'widget related', element('h2', 'widget-title', t('Relationships')))
   if (entry.parent) {
     const { id, title } = entry.parent
-    const parent = button('parent-task', () => model.openTask(id), icon('back'), element('span', 'issue-id', issueNumber(id)), title)
+    const parent = button('parent-task', () => navigateIssue(parent, id), icon('back'), element('span', 'issue-id', issueNumber(id)), title)
     parent.disabled = state.busy
     related.append(parent)
   }
   if (entry.subtasks) {
     const list = element('ul', 'task-list', ...state.children.map(task => element('li', '', taskRow(task))))
-    const children = state.children.length ? list : state.busy ? skeleton('tasks', 2) : element('p', 'muted', state.problem ? '' : t('No open subtasks.'))
+    const children = state.children.length ? list : loadingRelationships ? skeleton('tasks', 2) : element('p', 'muted', state.problem ? '' : t('No open subtasks.'))
     related.append(children)
   }
   const comments = element('section', 'widget comments', element('h2', 'widget-title', t('Activities')))
@@ -776,11 +893,9 @@ function agentHandoff() {
   }
 }
 
-function taskDetail() {
-  const backLabel = t(state.history.length ? 'Previous issue' : 'Back to issues')
-  const back = button('detail-back', () => model.back(), icon('back'))
-  back.setAttribute('aria-label', backLabel)
-  back.title = backLabel
+function taskDetail(pane = main) {
+  const inInspector = pane === inspector
+  const back = button('detail-back', () => linkedIssue?.id === state.detailId ? openInEditor(back) : model.back(), icon('back'))
   const toolbarHeading = element('div', 'detail-toolbar-heading')
   const toolbarIssueId = element('span', 'detail-toolbar-issue-id')
   const toolbarSeparator = element('span', 'detail-toolbar-separator', '·')
@@ -796,17 +911,30 @@ function taskDetail() {
   const external = iconButton('external', t('Open original'), () => {
     if (state.detail?.url) openOriginal(state.detail.url)
   })
-  const fields = iconButton('settings', t('Field display'), model.openFields)
+  const openIssueEditor = iconButton('editor', t('Open issue in editor'), () => {
+    if (state.detail) void openInEditor(openIssueEditor, state.detail.id)
+  })
+  const fields = iconButton('settings', t('Field display'), () => {
+    fieldSurface = 'detail'
+    return model.openFields()
+  })
   fields.dataset.focus = 'open-fields'
   const handoff = agentHandoff()
   const body = element('div', 'detail-body')
-  main.append(element('div', 'detail-toolbar', back, toolbarHeading,
-    element('div', 'actions', handoff.open, list, fields, external)), body, handoff.dialog)
+  pane.append(element('div', 'detail-toolbar', back, toolbarHeading,
+    element('div', 'actions', ...(!editorDocument ? [openIssueEditor] : []), handoff.open, list, fields, external)), body, handoff.dialog)
   let renderedIssueKey = ''
+  let renderedContent: {
+    detail: typeof state.detail
+    children: typeof state.children
+    fieldLayout: typeof state.fieldLayout
+    loading: boolean
+  } | undefined
   return () => {
     const currentBackLabel = t(state.history.length ? 'Previous issue' : 'Back to issues')
     back.setAttribute('aria-label', currentBackLabel)
     back.title = currentBackLabel
+    back.disabled = list.disabled = inInspector && state.busy
     const issueKey = state.detail ? `${state.detail.id}\u0000${state.detail.url ?? ''}` : ''
     if (issueKey !== renderedIssueKey) {
       toolbarIssueId.replaceChildren(...(state.detail ? [issueId(state.detail)] : []))
@@ -816,11 +944,23 @@ function taskDetail() {
     toolbarTitle.textContent = state.detail?.title ?? ''
     toolbarTitle.title = state.detail?.title ?? ''
     list.hidden = !state.history.length
+    openIssueEditor.hidden = !state.detail || !state.project || !state.config?.workspaceId || !state.config.scope
     external.hidden = !state.detail?.url
     fields.disabled = state.busy || !state.project
     handoff.update(state.detail)
-    if (state.detail) body.replaceChildren(...details(state.detail))
-    else body.replaceChildren(...(state.busy ? [skeleton('detail', 5)] : []))
+    const { detail, children, fieldLayout } = state
+    const loading = inInspector ? state.detailLoading : state.busy
+    if (!inInspector || renderedContent?.detail !== detail || renderedContent.children !== children ||
+      renderedContent.fieldLayout !== fieldLayout || renderedContent.loading !== loading) {
+      renderedContent = { detail, children, fieldLayout, loading }
+      if (detail) body.replaceChildren(...details(detail, loading))
+      else body.replaceChildren(...(loading ? [skeleton('detail', 5)] : []))
+    }
+    if (inInspector) {
+      for (const control of body.querySelectorAll<HTMLButtonElement>('.related :is(.parent-task, .task-row)')) {
+        control.disabled = state.busy
+      }
+    }
   }
 }
 
@@ -861,7 +1001,7 @@ function priorityColorSettings(draft: FieldLayout, changed: () => void) {
 }
 
 function fieldEditor() {
-  let surface: FieldSurface = state.detailId ? 'detail' : 'list'
+  let surface: FieldSurface = fieldSurface
   const draft: FieldLayout = { ...state.fieldLayout }
   let dirty = false
   const rows = element('ul', 'field-rows')
@@ -1001,6 +1141,8 @@ const screens = { tasks: taskTable, projects: projectPicker, detail: taskDetail,
 let screen: keyof typeof screens | 'loading' | undefined
 let updating = false
 let update = () => {}
+let updateInspector: (() => void) | undefined
+let fieldSurface: FieldSurface = 'list'
 let detailTitle = ''
 let listTask = ''
 let listScroll = 0
@@ -1014,7 +1156,11 @@ function scheduleRender() {
 }
 
 function render() {
-  const next = state.settings ? 'settings' : state.fieldEditor ? 'fields' : state.detailId ? 'detail' : !state.config ? 'loading' : state.picker ? 'projects' : 'tasks'
+  const splitEditor = Boolean(editorWorkspace && !linkedIssue)
+  const next = state.settings ? 'settings' : state.fieldEditor ? 'fields' : state.detailId && !splitEditor ? 'detail'
+    : !state.config ? 'loading' : state.picker ? 'projects' : 'tasks'
+  const showInspector = splitEditor && next === 'tasks' && Boolean(state.detailId)
+  const hadInspector = !inspectorPane.hidden
   refresh.hidden = !state.config?.configured || state.settings || state.fieldEditor
   refresh.disabled = state.busy
   settings.disabled = state.busy || state.fieldEditor || (state.settings && !state.config?.configured)
@@ -1022,7 +1168,9 @@ function render() {
   error.hidden = !state.problem
   error.textContent = state.problem ? translateError(state.problem, locale) : ''
   const previous = screen
-  const focus = (document.activeElement as HTMLElement | null)?.dataset.focus
+  const active = document.activeElement
+  const focus = active instanceof HTMLElement ? active.dataset.focus : undefined
+  const focusPane = inspector.contains(active) ? inspector : main
   if (next !== screen) {
     if (screen === 'tasks') listScroll = main.scrollTop
     main.replaceChildren()
@@ -1030,35 +1178,56 @@ function render() {
     screen = next
     update = next === 'loading' ? () => main.replaceChildren(...(state.busy ? [skeleton('tasks', 5)] : [])) : screens[next]()
   }
+  if (showInspector !== hadInspector) {
+    inspectorPane.hidden = !showInspector
+    if (showInspector) updateInspector = taskDetail(inspector)
+    else {
+      inspector.replaceChildren()
+      updateInspector = undefined
+    }
+  }
   update()
+  updateInspector?.()
   if (next !== previous) {
     main.scrollTop = next === 'tasks' ? listScroll : 0
-    if (previous === 'fields' && (next === 'tasks' || next === 'detail')) {
-      main.querySelector<HTMLElement>('[data-focus="open-fields"]')?.focus({ preventScroll: true })
+    if (splitEditor && next === 'fields') {
+      main.querySelector<HTMLElement>('nav [aria-pressed="true"]')?.focus({ preventScroll: true })
+    } else if (previous === 'fields' && (next === 'tasks' || next === 'detail')) {
+      const fieldsPane = showInspector && (fieldSurface === 'detail' || !main.offsetWidth) ? inspector : main
+      fieldsPane.querySelector<HTMLElement>('[data-focus="open-fields"]')?.focus({ preventScroll: true })
     } else if (next === 'tasks' && listTask) {
       main.querySelector<HTMLElement>(`[data-focus="task-${CSS.escape(listTask)}"]`)?.focus({ preventScroll: true })
     } else if (next === 'projects' && previous === 'tasks') {
       main.querySelector<HTMLInputElement>('input')?.focus()
     }
+  } else if (hadInspector && !showInspector && listTask) {
+    const target = main.querySelector<HTMLElement>(`[data-focus="task-${CSS.escape(listTask)}"]`) ??
+      main.querySelector<HTMLInputElement>('.search-input')
+    target?.focus({ preventScroll: true })
   } else if (focus) {
-    const target = main.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focus)}"]`)
+    const target = focusPane.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focus)}"]`)
     const filterToggle = focus.startsWith('remove-filter-') || focus === 'reset-filters'
       ? main.querySelector<HTMLElement>('[data-focus="filter-toggle"]') : null
     const focusTarget = target?.closest('[hidden]') ? filterToggle : target ?? filterToggle
     focusTarget?.focus({ preventScroll: true })
   }
-  if (next !== 'detail') detailTitle = ''
-  if (next === 'detail' && state.detail && state.detail.id !== detailTitle) {
-    if (previous === 'detail') main.scrollTop = 0
+  const detailPane = showInspector ? inspector : next === 'detail' ? main : undefined
+  if (!detailPane) detailTitle = ''
+  if (detailPane && state.detail && state.detail.id !== detailTitle) {
+    detailPane.scrollTop = 0
     detailTitle = state.detail.id
-    if (previous !== 'fields') main.querySelector<HTMLElement>('.task-title')?.focus({ preventScroll: true })
+    const focusAfterUpdate = document.activeElement
+    if (previous !== 'fields' && (!showInspector || focusAfterUpdate === document.body ||
+      detailPane.contains(focusAfterUpdate) || (focusAfterUpdate instanceof HTMLElement && focusAfterUpdate.classList.contains('task-row')))) {
+      detailPane.querySelector<HTMLElement>('.task-title')?.focus({ preventScroll: true })
+    }
   }
   checkPagination()
 }
 
 const workspace = frame.on('workspace.changed', ({ context }) => model.onWorkspace(context?.workspaceId || null))
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || main.querySelector('dialog[open]')) return
+  if (event.key !== 'Escape' || main.querySelector('dialog[open]') || inspector.querySelector('dialog[open]')) return
   if (screen === 'tasks' && state.filtersOpen && event.target instanceof HTMLElement && event.target.closest('.filters')) {
     if (event.target instanceof HTMLInputElement && event.target.type === 'search' && event.target.value) return
     event.preventDefault()
@@ -1067,14 +1236,20 @@ document.addEventListener('keydown', event => {
   } else if (screen === 'fields' && !state.busy) {
     event.preventDefault()
     model.closeFields()
-  } else if (screen === 'detail' || (screen === 'projects' && state.project)) {
+  } else if (!inspectorPane.hidden && !state.busy) {
+    event.preventDefault()
+    model.back(true)
+  } else if ((screen === 'detail' && linkedIssue?.id !== state.detailId) || (screen === 'projects' && state.project)) {
     event.preventDefault()
     model.back()
   }
 })
 window.addEventListener('pagehide', () => { workspace.dispose(); model.dispose(); paginationResize.disconnect() }, { once: true })
 if (editorDocument) {
-  void editorDocument.get().then(() => model.reload()).catch(() => {
+  void editorDocument.get().then(({ content }) => {
+    linkedIssue = content.kind === 'text' ? readEditorIssue(content.text) : undefined
+    return model.reload(linkedIssue)
+  }).catch(() => {
     openError.textContent = t('Could not open the editor.')
     openError.hidden = false
   })

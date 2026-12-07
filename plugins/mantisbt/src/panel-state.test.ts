@@ -5,14 +5,14 @@ import { connected, requests, projects, detail } from './fixtures'
 import { localeOf, translateError } from './i18n'
 import { fieldOptions } from './fields'
 
-function createModel(overrides: MockRequests = {}) {
+function createModel(overrides: MockRequests = {}, options?: Parameters<typeof createPanelState>[2]) {
   const handlers: MockRequests = { ...requests, ...overrides }
   const recorded: { name: string; input: unknown }[] = []
   const request = (async (name: keyof typeof handlers, input?: unknown) => {
     recorded.push({ name, input })
     return (handlers[name] as (input: unknown) => unknown)(input)
   }) as PluginBridgeApi['request']
-  return { ...createPanelState(request, () => {}), recorded }
+  return { ...createPanelState(request, () => {}, options), recorded }
 }
 
 const project = projects.items[0]
@@ -145,6 +145,52 @@ test('a reopened sidebar restores the current issue and returning to the list cl
   await reopenedList.reload()
   assert.equal(reopenedList.state.detailId, '')
   reopenedList.dispose()
+})
+
+test('editor list selections start a new issue history and changing projects clears the original selection', async () => {
+  const otherProject = { id: '99', name: 'Other project' }
+  const model = createModel({
+    'connection.read': () => bound,
+    'issues.detail': ({ id }) => ({ ...detail, id, subtasks: 0 }),
+    'project.bind': () => otherProject,
+  }, { editor: true })
+  await model.reload()
+  await model.openTask(detail.id, { fromList: true })
+  await model.openTask('44')
+  assert.deepEqual(model.state.history.map(entry => entry.detail.id), [detail.id])
+  await model.openTask('45', { fromList: true })
+  assert.deepEqual(model.state.history, [])
+  await model.chooseProject()
+  await model.back()
+  assert.equal(model.state.picker, false)
+  assert.equal(model.state.detail?.id, '45')
+  await model.chooseProject()
+  await model.bindProject(otherProject)
+  assert.equal(model.state.project?.id, otherProject.id)
+  assert.equal(model.state.detailId, '')
+  assert.equal(model.state.detail, null)
+  const cleared = model.recorded.filter(request => request.name === 'issues.selection.save').at(-1)?.input
+  assert.ok(cleared && typeof cleared === 'object' && 'expectedRevision' in cleared)
+  assert.equal(typeof cleared.expectedRevision, 'string')
+  assert.deepEqual(cleared, { project: project.id, scope: bound.scope, id: null, expectedId: '45', expectedRevision: cleared.expectedRevision })
+  model.dispose()
+})
+
+test('refreshing the split editor reloads its visible list and issue', async () => {
+  let refreshed = false
+  const model = createModel({
+    'connection.read': () => bound,
+    'data.refresh': () => { refreshed = true; return { ok: true } },
+    'issues.list': () => ({ items: [{ ...detail, title: refreshed ? 'Updated issue' : detail.title }], next: refreshed ? 'new-cursor' : null }),
+    'issues.detail': () => ({ ...detail, title: refreshed ? 'Updated issue' : detail.title, subtasks: 0 }),
+  }, { editor: true })
+  await model.reload()
+  await model.openTask(detail.id, { fromList: true })
+  await model.refresh({ includeList: true })
+  assert.equal(model.state.issues[0].title, 'Updated issue')
+  assert.equal(model.state.detail?.title, 'Updated issue')
+  assert.equal(model.state.next, 'new-cursor')
+  model.dispose()
 })
 
 test('an issue that was resolved while the sidebar was closed falls back to the list', async () => {

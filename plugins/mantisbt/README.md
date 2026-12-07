@@ -4,12 +4,18 @@ Read-only MantisBT browser in Orca's right sidebar and editor area. Its light pa
 widget headers, issue table, and activities use herdr-zed's MantisBT styling
 adapted for the sidebar width. Requires Orca 1.4.276+.
 
-Click **MantisBT** in the status bar to open a full-width editor tab. You can also
+Click **MantisBT** in the status bar to open the issue list. Selecting an issue
+opens its fields and activity on the right. Drag the divider or focus it and
+use the arrow keys to resize the details pane. The editor restores its width
+when reopened. A narrow editor shows the details in place of the list. You can also
 choose **Open in editor** in the sidebar header or **Open MantisBT in Editor**
 from the command palette. The launcher uses the
 `workspace:write` grant to open a reusable
 `.orca/MantisBT.mantisbt-view` launcher in the current local workspace. The
-launcher contains no credentials or issue data.
+launcher contains no credentials or issue data. The sidebar and editor use the
+same issue detail layout. In the sidebar, **Open issue in editor** opens that
+issue in a separate editor tab. Its local launcher contains the issue and project
+IDs and a fingerprint of the configured server.
 
 ## Flow
 
@@ -83,7 +89,7 @@ The `mcp/*.mjs` bridge, server and smoke entry point use plain Node outside Orca
 The trusted Node worker requires:
 
 - `secrets:own`: encrypted `connection.v1`, retaining the original plugin/storage identity.
-- `storage:own`: nonsecret project bindings, Mine/All preference, field layouts and the open issue ID.
+- `storage:own`: nonsecret project bindings, Mine/All preference, field layouts, the open issue ID, and the editor details width.
 - `workspace:read`: repository/folder/host context; no project file reads are performed.
 - `agent:launch`: run Orca's installed-agent discovery and, after the person's explicit
   click, launch a new Agent in the revalidated current workspace.

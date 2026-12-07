@@ -1,5 +1,5 @@
-import type { PluginBridgeApi } from 'orca/host'
-import type { ConnectionState, FieldLayout, FieldOption, Project, Issue, IssueDetail, Page } from './protocol'
+import type { PluginRequestArgs, PluginRequestOutput, PluginRequests } from 'orca/host'
+import type { ConnectionState, EditorIssue, FieldLayout, FieldOption, Project, Issue, IssueDetail, Page } from './protocol'
 
 export const filterFields = {
   reporter: 'Reporter', assignee: 'Assignee', status: 'Status', category: 'Category', priority: 'Priority', severity: 'Severity',
@@ -10,12 +10,14 @@ export function filterValue(issue: Issue, key: FilterKey) {
   return (key === 'status' ? issue.section || issue.status : issue[key]) || ''
 }
 
-export function createPanelState(request: PluginBridgeApi['request'], changed: () => void) {
+type Request = <K extends keyof PluginRequests>(name: K, ...args: PluginRequestArgs<K>) => Promise<PluginRequestOutput<K>>
+
+export function createPanelState(request: Request, changed: () => void, { editor = false } = {}) {
   const state = {
     config: null as ConnectionState | null, settings: false, busy: false, problem: '', paginationFailed: false, status: '',
     server: '', token: '', projects: [] as Project[], project: null as Project | null, picker: true, projectQuery: '',
     issues: [] as Issue[], next: null as string | null, query: '', tab: 'mine' as 'mine' | 'all',
-    detailId: '', detail: null as IssueDetail | null, children: [] as Issue[],
+    detailId: '', detail: null as IssueDetail | null, detailLoading: false, children: [] as Issue[],
     history: [] as { detail: IssueDetail; children: Issue[] }[],
     collapsedSections: new Set<string>(),
     filters: {} as Filters, filtersOpen: false,
@@ -116,12 +118,13 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
     return state.project && scope ? { scope, project: state.project.id } : null
   }
 
-  let selectionRevision: string | undefined
+  // Null denotes a view that did not select or restore the shared issue. Legacy selections have no revision.
+  let selectionRevision: string | null | undefined = null
   async function saveSelection(id: string | null, expectedId?: string) {
     const context = selectionContext()
-    if (!context) return
+    if (!context || (expectedId && selectionRevision === null)) return
     const expectedRevision = expectedId ? selectionRevision : undefined
-    selectionRevision = id ? Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('') : undefined
+    selectionRevision = id ? Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, '0')).join('') : null
     try {
       await request('issues.selection.save', {
         ...context, id,
@@ -137,12 +140,12 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
     }
   }
 
-  async function restoreProject(current: () => boolean) {
+  async function restoreProject(current: () => boolean, issueId?: string) {
     const context = selectionContext()
-    const selection = context ? await request('issues.selection.read', context) : { id: null }
+    const selection = !editor && context ? await request('issues.selection.read', context) : { id: null }
     if (!current()) return
-    const { id, revision } = selection
-    selectionRevision = revision
+    const id = issueId ?? selection.id
+    selectionRevision = selection.id ? selection.revision : null
     if (!id) return loadProject(current)
     patch({ detailId: id })
     const [detail, layout] = await Promise.allSettled([loadDetail(current, id), loadFieldLayout(current)])
@@ -182,8 +185,12 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
       if (!scope) return
       const saved = await request('project.bind', { scope, id: project.id })
       if (!current()) return
-      patch({ project: saved, picker: false, query: '', issues: [], next: null, collapsedSections: new Set(), filters: {}, fieldLayout: {}, fieldCatalog: null })
-      await restoreProject(current)
+      const cleared = state.detailId ? saveSelection(null, state.detailId) : undefined
+      patch({
+        project: saved, picker: false, query: '', issues: [], next: null, paginationFailed: false, collapsedSections: new Set(), filters: {},
+        detailId: '', detail: null, children: [], history: [], fieldLayout: {}, fieldCatalog: null,
+      })
+      await Promise.all([restoreProject(current), cleared])
     })
   }
 
@@ -198,22 +205,28 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
   }
 
   async function loadDetail(current: () => boolean, id: string) {
-    const detail = await request('issues.detail', { id, project: state.project?.id })
-    if (!current()) return
-    patch({ detail })
-    if (detail.subtasks) {
-      const children = await request('issues.subtasks', { id })
-      if (current()) patch({ children })
+    const source = state.config?.editorSource
+    patch({ detailLoading: true })
+    try {
+      const detail = await request('issues.detail', { id, project: state.project?.id, ...(source ? { source } : {}) })
+      if (!current()) return
+      patch({ detail })
+      if (detail.subtasks) {
+        const children = await request('issues.subtasks', { id, ...(source ? { source } : {}) })
+        if (current()) patch({ children })
+      }
+    } finally {
+      if (current()) patch({ detailLoading: false })
     }
   }
 
-  function openTask(id: string) {
+  function openTask(id: string, { fromList = false } = {}) {
     if (id === state.detailId) return
     return run(async current => {
       const { detail, children, history } = state
       patch({
         detailId: id, detail: null, children: [],
-        history: detail ? [...history.slice(-29), { detail, children }] : history,
+        history: fromList ? [] : detail ? [...history.slice(-29), { detail, children }] : history,
       })
       const saved = saveSelection(id)
       await loadDetail(current, id)
@@ -222,13 +235,17 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
   }
 
   async function back(toList = false) {
+    if (editor && state.picker && state.project) {
+      patch({ picker: false })
+      return
+    }
     const previousId = state.detailId
     const previous = toList ? undefined : state.history.at(-1)
     // Stop applying results from the task that just left the screen.
     generation++
     patch({
       picker: false, busy: false, problem: '', history: toList ? [] : state.history.slice(0, -1),
-      detailId: previous?.detail.id ?? '', detail: previous?.detail ?? null, children: previous?.children ?? [],
+      detailId: previous?.detail.id ?? '', detail: previous?.detail ?? null, detailLoading: false, children: previous?.children ?? [],
     })
     const saved = previousId ? saveSelection(previous?.detail.id ?? null, previousId) : undefined
     if (workspaceChanged) await reload()
@@ -270,16 +287,17 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
     return state.picker ? loadProjects(current) : loadProject(current)
   }
 
-  function loadConnection(current: () => boolean) {
-    return state.picker ? loadProjects(current) : restoreProject(current)
+  function loadConnection(current: () => boolean, issueId?: string) {
+    return state.picker ? loadProjects(current) : restoreProject(current, issueId)
   }
 
-  function reload(force = false) {
+  function reload(issue?: EditorIssue) {
     return run(async current => {
       workspaceChanged = false
       const saved = await request('connection.read')
       if (!current()) return
-      if (!force && state.config?.scope === saved.scope && state.config?.configured === saved.configured
+      if (saved.workspaceId !== undefined) workspace = saved.workspaceId
+      if (!issue && state.config?.scope === saved.scope && state.config?.configured === saved.configured
         && state.project?.id === saved.binding?.id && state.tab === (saved.tab ?? 'mine')) {
         patch({ config: saved })
         return
@@ -293,7 +311,9 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
         detailId: '', detail: null, issues: [], next: null, query: '', children: [], history: [], collapsedSections: new Set(),
         filters: {}, fieldEditor: false, fieldLayout: {}, fieldCatalog: null,
       })
-      if (saved.configured) await loadConnection(current)
+      const issueId = issue && issue.source === saved.editorSource && issue.project === saved.binding?.id ? issue.id : undefined
+      if (saved.configured) await loadConnection(current, issueId)
+      if (issue && !issueId && current()) patch({ problem: 'The issue belongs to another MantisBT server or project.' })
     })
   }
 
@@ -374,12 +394,13 @@ export function createPanelState(request: PluginBridgeApi['request'], changed: (
       if (!state.collapsedSections.delete(section)) state.collapsedSections.add(section)
       changed()
     },
-    refresh: () => run(async current => {
+    refresh: ({ includeList = false } = {}) => run(async current => {
       await request('data.refresh')
       if (!current()) return
       cache.clear()
-      patch({ fieldCatalog: null })
-      await loadCurrent(current)
+      patch({ fieldCatalog: null, paginationFailed: false })
+      const results = await Promise.allSettled([loadCurrent(current), includeList && state.detailId ? loadProject(current) : undefined])
+      for (const result of results) if (result.status === 'rejected') throw result.reason
     }),
     more: () => run(async current => {
       patch({ paginationFailed: false })

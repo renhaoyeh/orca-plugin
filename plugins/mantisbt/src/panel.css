@@ -2,13 +2,74 @@
   --editor-gutter: clamp(12px, 3vw, 36px);
 }
 
-:root[data-editor] .panel-bar {
-  min-height: 52px;
-  padding-inline: var(--editor-gutter);
+#app { container: editor issue-view / inline-size; }
+
+:root[data-editor] .panel-main:is([data-screen="projects"], [data-screen="fields"], [data-screen="settings"]) {
+  padding-inline: max(var(--editor-gutter), calc((100% - 1280px) / 2));
 }
 
-:root[data-editor] .panel-main {
-  padding-inline: max(var(--editor-gutter), calc((100% - 1280px) / 2));
+.editor-workspace {
+  --issue-details-min: 340px;
+  --issue-list-min: 320px;
+  --issue-splitter-width: 8px;
+  --issue-details-width: 56%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.editor-workspace:has(.issue-inspector-pane:not([hidden])) {
+  grid-template-columns: minmax(var(--issue-list-min), 1fr) var(--issue-splitter-width)
+    clamp(var(--issue-details-min), var(--issue-details-width), calc(100% - var(--issue-list-min) - var(--issue-splitter-width)));
+}
+
+.editor-workspace > main, .issue-inspector {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.issue-inspector-pane {
+  container: issue-view / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.issue-splitter {
+  display: none;
+  position: relative;
+  background: var(--category);
+  border-inline: 1px solid var(--table-rule);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.editor-workspace:has(.issue-inspector-pane:not([hidden])) > .issue-splitter {
+  display: block;
+}
+
+.issue-splitter:hover, .issue-splitter:focus-visible, .issue-splitter[data-dragging] {
+  background: var(--widget);
+  border-color: var(--accent);
+  outline: none;
+}
+
+.editor-workspace:has(.issue-splitter[data-dragging]) {
+  cursor: col-resize;
+  user-select: none;
+}
+
+@container editor (width < 680px) {
+  .editor-workspace:has(.issue-inspector-pane:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .editor-workspace:has(.issue-inspector-pane:not([hidden])) > :is(main, .issue-splitter) {
+    display: none;
+  }
 }
 
 :root[data-editor] .panel-main[data-screen="settings"] > .widget {
@@ -152,6 +213,7 @@ button.section-toggle:hover { background: var(--breadcrumb); }
 .empty { padding: 14px 10px; color: var(--muted); }
 .more-button { margin: 8px; }
 .fetch-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 5px 7px; border-bottom: 1px solid var(--table-rule); }
+.editor-workspace .task-groups .task-row[aria-current="true"] { background: var(--breadcrumb); }
 
 .detail-toolbar { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; min-height: 44px; padding: 4px 8px; background: var(--category); border-bottom: 1px solid var(--table-rule); }
 .panel-main[data-screen="detail"] { scrollbar-gutter: stable; }
@@ -172,16 +234,16 @@ button.section-toggle:hover { background: var(--breadcrumb); }
 .detail-list { flex: 0 0 auto; white-space: nowrap; }
 .detail-back:hover, .detail-list:hover, .detail-toolbar .icon-button:not(:disabled):hover { background: var(--breadcrumb); }
 .detail-toolbar .icon-button:focus-visible { outline-color: var(--accent); }
-@media (max-width: 600px) {
+@container issue-view (width <= 600px) {
   .detail-toolbar { grid-template-columns: auto minmax(0, 1fr); }
   .detail-toolbar .actions { grid-column: 1 / -1; }
   .detail-toolbar .handoff-trigger { margin-inline-end: auto; }
 }
-@media (max-width: 360px) {
+@container issue-view (width <= 360px) {
   .detail-list-label { display: none; }
   .detail-toolbar .detail-list { justify-content: center; width: 32px; padding: 0; }
 }
-@media (max-width: 320px) {
+@container issue-view (width <= 320px) {
   .detail-toolbar-heading { display: grid; gap: 2px; }
   .detail-toolbar-separator { display: none; }
 }

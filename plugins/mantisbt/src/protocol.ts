@@ -1,5 +1,7 @@
+import { record } from './json.ts'
+
 export type Project = { id: string; name: string; workspaceId?: string; workspaceName?: string }
-export type ConnectionState = { configured: boolean; url: string; scope?: string; binding?: Project | null; tab?: 'mine' | 'all' }
+export type ConnectionState = { configured: boolean; url: string; workspaceId?: string | null; editorSource?: string; scope?: string; binding?: Project | null; tab?: 'mine' | 'all' }
 export type Issue = { statusId?: number; statusName?: string; statusColor?: string; priority?: string; priorityId?: number; severity?: string; category?: string; resolution?: string; reproducibility?: string; reporter?: string; viewStatus?: string; projectName?: string; createdAt?: string; updatedAt?: string; noteCount?: number; attachmentCount?: number; tags?: string[]; id: string; title: string; status: string; assignee: string; url: string; section?: string; due?: string; subtasks?: number; assigneeId?: string; customFields?: { id: string; name: string; type: string; displayValue: string; color?: string }[]; parent?: { id: string; title: string } | null }
 type IssueImage = { id: string; name: string }
 type IssueAttachment = IssueImage & { image?: boolean; at?: string | null; author?: string; authorId?: string }
@@ -12,9 +14,15 @@ export type PriorityColor = { value: string; color: string }
 export type FieldLayout = Partial<Record<FieldSurface, FieldPreference[]>> & { priorityColors?: PriorityColor[] }
 type FieldProject = { project: string; url: string }
 type IssueSelection = { project: string; scope: string }
+export type EditorIssue = { id: string; project: string; source: string }
+export function validIssueId(value: unknown): value is string { return typeof value === 'string' && /^\d+$/.test(value) }
+export function readEditorIssue(text: string): EditorIssue | undefined {
+  const { id, project, source } = record(JSON.parse(text))
+  if (validIssueId(id) && validIssueId(project) && typeof source === 'string' && /^[a-f0-9]{64}$/.test(source)) return { id, project, source }
+}
 declare module 'orca' {
   interface PluginRequests {
-    'view.openEditor': { output: { opened: true } }
+    'view.openEditor': { input: (IssueSelection & { id: string; workspaceId: string }) | undefined; output: { opened: true } }
     'connection.read': { output: ConnectionState }
     'connection.save': { input: { url: string; token: string }; output: ConnectionState }
     'connection.remove': { output: ConnectionState }
@@ -25,9 +33,9 @@ declare module 'orca' {
     'fields.read': { input: FieldProject; output: FieldLayout }
     'fields.catalog': { input: FieldProject; output: FieldOption[] }
     'fields.save': { input: FieldProject & { layout: FieldLayout }; output: FieldLayout }
-    'issues.subtasks': { input: { id: string }; output: Issue[] }
-    'issues.detail': { input: { id: string; project?: string }; output: IssueDetail }
-    'images.preview': { input: { issueId: string; fileId: string }; output: string }
+    'issues.subtasks': { input: { id: string; source?: string }; output: Issue[] }
+    'issues.detail': { input: { id: string; project?: string; source?: string }; output: IssueDetail }
+    'images.preview': { input: { issueId: string; fileId: string; source?: string }; output: string }
     'issues.selection.read': { input: IssueSelection; output: { id: string | null; revision?: string } }
     'issues.selection.save': { input: IssueSelection & { id: string | null; revision?: string; expectedId?: string; expectedRevision?: string }; output: { ok: true } }
     'issues.list': { input: { project: string; cursor: string | null; tab?: 'mine' | 'all' }; output: Page<Issue> }
