@@ -1111,6 +1111,7 @@ function connectionSettings() {
   const serverLabel = element('label', '', t('Server URL'))
   serverLabel.htmlFor = server.id
   const warning = element('p', 'warning', t('HTTP sends your token unencrypted. Use HTTPS when available.'))
+  warning.id = 'mantis-server-warning'
   const input = element('input', 'token-input')
   input.type = 'password'
   input.id = 'mantis-token'
@@ -1120,19 +1121,43 @@ function connectionSettings() {
   const label = element('label', '', t('API token'))
   label.htmlFor = input.id
   const status = element('p', 'muted')
+  status.id = 'mantis-connection-status'
   status.setAttribute('role', 'status')
+  const problem = element('p', 'connection-problem')
+  problem.id = 'mantis-connection-problem'
+  problem.setAttribute('role', 'alert')
   const disconnect = button('disconnect', () => model.disconnect(), t('Disconnect'))
-  const form = element('form', 'connection', serverLabel, server, warning, label, input, status, disconnect)
+  const save = element('button', 'connection-save', t('Save connection'))
+  save.type = 'submit'
+  const serverField = element('div', 'connection-field', serverLabel, server, warning)
+  const tokenField = element('div', 'connection-field', label, input, element('div', '', status, problem))
+  const form = element('form', 'connection', serverField, tokenField, element('div', 'connection-actions', disconnect, save))
   form.addEventListener('submit', event => { event.preventDefault(); void model.saveToken() })
   main.append(element('section', 'widget', element('h1', 'widget-title', t('Connection settings')), form))
   return () => {
-    input.placeholder = t(state.config?.configured ? 'Replace saved token' : 'Paste your token')
+    const configured = Boolean(state.config?.configured)
+    const url = state.server.trim()
+    const hasToken = Boolean(state.token.trim())
+    input.placeholder = t(configured ? 'Replace saved token' : 'Paste your token')
     if (input.value !== state.token) input.value = state.token
     if (server.value !== state.server) server.value = state.server
     server.readOnly = input.readOnly = state.busy
-    warning.hidden = !/^http:\/\//i.test(state.server.trim())
-    status.textContent = t(state.busy ? 'Saving…' : state.status || 'Changes save automatically.')
-    disconnect.hidden = !state.config?.configured
+    warning.hidden = !/^http:\/\//i.test(url)
+    if (!warning.hidden) server.setAttribute('aria-describedby', warning.id)
+    else if (!url) server.setAttribute('aria-describedby', status.id)
+    else server.removeAttribute('aria-describedby')
+    let hint = 'Unsaved changes'
+    if (!url) hint = 'Enter the server URL.'
+    else if (!hasToken) {
+      hint = configured && url === state.config?.url ? 'Enter a new token to enable Save.' : 'Enter the API token for this server.'
+    }
+    const errorMessage = state.problem ? translateError(state.problem, locale) : ''
+    const saveMessage = errorMessage ? '' : t(state.busy ? 'Working…' : state.status || hint)
+    if (problem.textContent !== errorMessage) problem.textContent = errorMessage
+    if (status.textContent !== saveMessage) status.textContent = saveMessage
+    input.setAttribute('aria-describedby', errorMessage ? problem.id : status.id)
+    save.disabled = state.busy || !url || !hasToken
+    disconnect.hidden = !configured
     disconnect.disabled = state.busy
   }
 }
@@ -1165,8 +1190,8 @@ function render() {
   refresh.disabled = state.busy
   settings.disabled = state.busy || state.fieldEditor || (state.settings && !state.config?.configured)
   settings.setAttribute('aria-pressed', String(state.settings))
-  error.hidden = !state.problem
-  error.textContent = state.problem ? translateError(state.problem, locale) : ''
+  error.hidden = !state.problem || state.settings
+  error.textContent = error.hidden ? '' : translateError(state.problem, locale)
   const previous = screen
   const active = document.activeElement
   const focus = active instanceof HTMLElement ? active.dataset.focus : undefined

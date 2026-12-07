@@ -92,6 +92,28 @@ test('a failed settings save retains edits and localizes the API status', async 
   model.dispose()
 })
 
+test('incomplete drafts and closing settings never submit the connection', async () => {
+  const model = createModel({ 'connection.read': () => bound, 'connection.save': () => bound })
+  await model.reload()
+  model.toggleSettings()
+  model.editServer('https://another.example.test')
+  await model.saveToken()
+  model.editToken('test-only-draft')
+  model.editServer(' ')
+  await model.saveToken()
+  model.editServer('https://another.example.test')
+  await model.toggleSettings()
+  assert.equal(model.state.server, bound.url)
+  assert.equal(model.state.token, '')
+  model.toggleSettings()
+  model.editServer('https://another.example.test')
+  model.editToken('test-only-draft')
+  model.dispose()
+  assert.equal(model.state.server, bound.url)
+  assert.equal(model.state.token, '')
+  assert.equal(model.recorded.some(({ name }) => name === 'connection.save'), false)
+})
+
 test('restores the binding and remembers the list while navigating an open issue', async () => {
   const model = createModel({
     'connection.read': () => bound,

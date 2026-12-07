@@ -20,11 +20,11 @@ IDs and a fingerprint of the configured server.
 
 ## Flow
 
-- Server URL and API token edits autosave after 650 ms; Enter saves immediately.
-  Valid local settings are encrypted even while the server is offline. As in the original
-  source hooks, saving is not a successful login test. Subsequent reads show network or
-  permission errors. Invalid input or an encrypted-store failure preserves the prior secret.
-  The form stays open after autosave; close it with the settings control to browse.
+- Enter the server URL and API token, then choose **Save connection** or press Enter.
+  The panel keeps the form open so you can see the save result. Close settings to
+  browse projects. Closing without saving discards the draft. Orca encrypts valid
+  settings locally, and the next server read reports network or permission errors.
+  A failed save preserves the prior secret.
 - Never reuse an old token when changing servers. Enter a token for the new server.
   Tokens are never returned to the panel, imported from herdr-zed or stored in plaintext.
 - Search uses the original five-minute project cache, recursive subproject flattening,

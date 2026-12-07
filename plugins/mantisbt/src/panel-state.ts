@@ -28,9 +28,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
   let generation = 0
   let workspace: string | null | undefined
   let searchTimer: ReturnType<typeof setTimeout> | undefined
-  let saveTimer: ReturnType<typeof setTimeout> | undefined
   let pendingSearch = false
-  let pendingSave = false
   let workspaceChanged = false
   let connectionChanged = false
   let stopFetching = false
@@ -54,7 +52,6 @@ export function createPanelState(request: Request, changed: () => void, { editor
       if (current()) {
         patch({ busy: false })
         if (workspaceChanged && !state.settings) await reload()
-        else if (pendingSave) { pendingSave = false; await saveToken() }
         else if (pendingSearch && state.picker && !state.settings) {
           pendingSearch = false
           await run(loadProjects)
@@ -254,11 +251,11 @@ export function createPanelState(request: Request, changed: () => void, { editor
   }
 
   async function saveToken() {
-    clearTimeout(saveTimer)
-    if (!state.token.trim()) return
-    if (state.busy) { pendingSave = true; return }
+    const url = state.server.trim()
+    const token = state.token
+    if (!url || !token.trim()) return
     await run(async current => {
-      const saved = await request('connection.save', { url: state.server.trim(), token: state.token })
+      const saved = await request('connection.save', { url, token })
       if (!current()) return
       cache.clear()
       connectionChanged = true
@@ -272,14 +269,11 @@ export function createPanelState(request: Request, changed: () => void, { editor
   }
 
   function editToken(value: string) {
-    patch({ token: value, status: '' })
-    clearTimeout(saveTimer)
-    if (value.trim()) saveTimer = setTimeout(() => { void saveToken() }, 650)
+    patch({ token: value, status: '', problem: '' })
   }
 
   function editServer(server: string) {
-    patch({ server })
-    editToken(state.token)
+    patch({ server, status: '', problem: '' })
   }
 
   function loadCurrent(current: () => boolean) {
@@ -328,8 +322,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
   function toggleSettings() {
     if (!state.settings) { patch({ settings: true, problem: '' }); return }
     if (!state.config?.configured) return
-    if (state.token.trim()) return saveToken()
-    patch({ settings: false, server: state.config.url, status: '', problem: '' })
+    patch({ settings: false, server: state.config.url, token: '', status: '', problem: '' })
     const reloadContent = connectionChanged
     connectionChanged = false
     if (workspaceChanged) return reload()
@@ -338,7 +331,6 @@ export function createPanelState(request: Request, changed: () => void, { editor
 
   function disconnect() {
     return run(async current => {
-      clearTimeout(saveTimer)
       const saved = await request('connection.remove')
       if (!current()) return
       cache.clear()
@@ -411,10 +403,9 @@ export function createPanelState(request: Request, changed: () => void, { editor
     stopFetchAll: () => { stopFetching = true },
     dispose() {
       clearTimeout(searchTimer)
-      clearTimeout(saveTimer)
       pendingSearch = false
-      pendingSave = false
-      if (state.token.trim() && !state.busy) void request('connection.save', { url: state.server.trim(), token: state.token }).catch(() => {})
+      state.server = state.config?.url ?? ''
+      state.token = ''
       generation++
     },
   }
