@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { accessSync, constants, existsSync } from 'node:fs';
-import { lstat, mkdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -125,12 +125,26 @@ export default async function activate(orca: OrcaWorkerApi) {
       if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
     });
     if (!(await lstat(directory)).isDirectory()) throw Error('The workspace .orca path must be a directory.');
-    const file = '.orca/Adobe XD.adobe-xd-view';
-    const launcher = join(workspace.path, file);
-    await writeFile(launcher, '{}\n', { flag: 'wx' }).catch(async error => {
-      if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
-      if (!(await lstat(launcher)).isFile()) throw Error('The editor launcher must be a regular file.');
-    });
+    const homeFile = '.orca/Adobe XD';
+    const legacyFile = '.orca/Adobe XD.adobe-xd-view';
+    const content = '{}\n';
+    let file = homeFile;
+    for (;;) {
+      const launcher = join(workspace.path, file);
+      try {
+        await writeFile(launcher, content, { flag: 'wx' });
+        break;
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
+        const entry = await lstat(launcher);
+        if (entry.isFile()) {
+          if (file === legacyFile || entry.size === 0) break;
+          if (entry.size === Buffer.byteLength(content) && await readFile(launcher, 'utf8') === content) break;
+        }
+        if (file === legacyFile) throw Error('The editor launcher must be a regular file.');
+        file = legacyFile;
+      }
+    }
     signal?.throwIfAborted();
     return orca.host.call('editor.open', { workspaceId: workspace.id, path: file });
   }

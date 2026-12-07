@@ -17,6 +17,7 @@
       "id": "workspace-view",
       "title": "Adobe XD",
       "extensions": [".adobe-xd-view"],
+      "filenames": ["Adobe XD"],
       "entry": "src/editor.html",
       "priority": "default"
     }],

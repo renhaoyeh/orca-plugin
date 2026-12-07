@@ -13,8 +13,9 @@ in Orca's browser tab, or right-click to choose a browser. Click **Export or man
 in the sidebar header or choose **Open Adobe XD in Editor** from the command palette
 to open the full-width editor.
 The launcher uses the workspace grants to open a reusable
-`.orca/Adobe XD.adobe-xd-view` launcher in the current local workspace. The
-launcher contains no share URLs or preview data.
+`.orca/Adobe XD` launcher in the current local workspace, so the main tab reads
+**Adobe XD**. Existing `.adobe-xd-view` launchers still open in the Adobe XD
+editor. The main launcher contains no share URLs or preview data.
 
 **Saved previews** lists local exports, including exports made through the MCP.
 Reusing a preview moves it to the top and keeps its original export date.
