@@ -123,7 +123,6 @@ const settings = iconButton('settings', t('Connection settings'), () => model.to
 const openError = element('div', 'error')
 openError.setAttribute('role', 'alert')
 openError.hidden = true
-const openEditor = iconButton('editor', t('Open in editor'), () => openInEditor(openEditor))
 async function openInEditor(control: HTMLButtonElement, id?: string) {
   if (control.disabled) return
   const { project, config } = state
@@ -210,7 +209,7 @@ function backFromTask(toList = false) {
 }
 const projectHeader = editorDocument ? editorProjectHeader() : undefined
 const panelHeading = projectHeader ? element('div', 'panel-heading', brand, projectHeader.heading) : brand
-const bar = element('header', 'panel-bar', panelHeading, element('div', 'actions', ...(!editorDocument ? [openEditor] : []), refresh, settings))
+const bar = element('header', 'panel-bar', panelHeading, element('div', 'actions', refresh, settings))
 const error = element('div', 'error')
 error.setAttribute('role', 'alert')
 const main = element('main', 'panel-main')
@@ -921,9 +920,6 @@ function agentHandoff() {
 function taskDetail(target = main, inspector = false) {
   const back = button('detail-back', () => linkedTask?.id === state.detailId ? openInEditor(back) : backFromTask(), icon('back'))
   const close = iconButton('close', t(inspector ? 'Close task' : 'Back to tasks'), () => backFromTask(true))
-  const openTaskEditor = iconButton('editor', t('Open task in editor'), () => {
-    if (state.detail) void openInEditor(openTaskEditor, state.detail.id)
-  })
   const external = iconButton('external', t('Open in Asana'), () => {
     if (state.detail?.url) void frame.host.call('shell.openExternal', { url: state.detail.url }).catch(console.warn)
   })
@@ -932,7 +928,7 @@ function taskDetail(target = main, inspector = false) {
   status.hidden = true
   const body = element('div', 'detail-body')
   target.append(element('div', 'detail-toolbar', element('div', 'detail-navigation', back, status),
-    element('div', 'actions', ...(!editorDocument ? [openTaskEditor] : []), handoff.open, external, close)), body, handoff.dialog)
+    element('div', 'actions', handoff.open, external, close)), body, handoff.dialog)
   return () => {
     const hasHistory = state.history.length > 0
     const backLabel = t(hasHistory ? 'Back' : state.editorSidebar ? 'Close task' : 'Back to tasks')
@@ -941,7 +937,6 @@ function taskDetail(target = main, inspector = false) {
     back.hidden = inspector && !hasHistory
     close.hidden = !inspector && !hasHistory
     back.disabled = close.disabled = inspector && state.busy
-    openTaskEditor.hidden = !state.detail || !state.config?.workspaceId || !state.project
     external.hidden = !state.detail?.url
     status.hidden = !state.detail
     const isComplete = state.detail?.status === 'Completed'
@@ -1012,7 +1007,6 @@ function render() {
   taskInspector.hidden = !inspecting
   editorWorkspace.toggleAttribute('data-task-inspector', inspecting)
   refresh.hidden = !state.config?.configured || state.settings || next === 'waiting'
-  openEditor.hidden = next === 'waiting' || Boolean(state.editorSidebar)
   refresh.disabled = state.busy
   settings.disabled = state.busy || Boolean(editorDocument && state.settings && !state.config?.configured)
   settings.setAttribute('aria-pressed', String(state.settings))

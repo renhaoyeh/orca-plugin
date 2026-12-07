@@ -21,8 +21,6 @@ also choose **Open Asana in Editor** from the command palette.
 The launcher uses the `workspace:write` grant to open a reusable
 `.orca/Asana.asana-view` launcher in the current local workspace. The launcher
 contains no credentials or task data. The sidebar and editor share the task detail layout.
-In the sidebar, **Open task in editor** opens that task in a separate
-editor tab using a local launcher with only the task and project IDs.
 
 ## Core behavior
 
