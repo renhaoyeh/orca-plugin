@@ -4,7 +4,7 @@
 
 #app { container: editor issue-view / inline-size; }
 
-:root[data-editor] .panel-main:is([data-screen="projects"], [data-screen="fields"], [data-screen="settings"]) {
+:root[data-editor] .panel-main:is([data-screen="fields"], [data-screen="settings"]) {
   padding-inline: max(var(--editor-gutter), calc((100% - 1280px) / 2));
 }
 
@@ -131,13 +131,25 @@ svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColo
 .error { border-bottom: 1px solid #e6b9b7; color: var(--danger); background: #f9e9e7; }
 .warning { color: var(--warning); background: #fdf4dd; }
 
-.project-header { padding: 5px 9px; background: var(--breadcrumb); border-bottom: 1px solid #c5dbe8; }
-.project-button, .project-result { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; padding: 5px; }
-.project-button { color: var(--accent); font-weight: 600; }
-.project-button:not(:disabled):hover, .project-result:not(:disabled):hover { background: var(--hover); }
+.project-header { position: relative; z-index: 1; padding: 5px 9px; background: var(--breadcrumb); border-bottom: 1px solid #c5dbe8; }
+.project-heading { display: flex; align-items: center; gap: 7px; padding-inline-start: 5px; color: var(--accent); font-weight: 600; }
+.project-button { width: 26px; height: 26px; flex: 0 0 26px; }
+.project-button:not(:disabled):hover, .project-button[aria-expanded="true"], .project-result:not([aria-disabled="true"]):hover { background: var(--hover); }
 .project-name, .project-result-name, .project-result-name small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-mark { display: inline-flex; flex: 0 0 auto; }
-.project-result { width: 100%; min-height: 36px; padding: 5px 8px; border-bottom: 1px solid var(--rule); }
+.project-picker {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 9px;
+  width: min(360px, calc(100% - 18px));
+  background: var(--background);
+  border: 1px solid #a4bdd0;
+  box-shadow: 0 4px 12px #0002;
+}
+.project-picker > .filters { border-block-start: 0; }
+.project-results { max-height: min(290px, max(72px, calc(100dvh - 135px))); overflow-y: auto; }
+.project-result { display: flex; align-items: center; gap: 7px; min-width: 0; width: 100%; min-height: 36px; padding: 5px 8px; border-bottom: 1px solid var(--rule); }
+.project-result[aria-disabled="true"] { cursor: default; }
 .project-result:last-child { border-bottom: 0; }
 .project-result-name { flex: 1; }
 .project-result-name small { display: block; color: var(--muted); }

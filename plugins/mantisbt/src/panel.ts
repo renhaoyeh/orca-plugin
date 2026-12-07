@@ -160,7 +160,9 @@ function fieldContent(issue: Issue, id: string, surface: FieldSurface): (Node | 
   return (typeof value === 'string' || typeof value === 'number') && value ? [String(value)] : []
 }
 
-const model = createPanelState(frame.plugin.request.bind(frame.plugin), scheduleRender, { editor: Boolean(editorDocument) })
+const model = createPanelState(frame.plugin.request.bind(frame.plugin), scheduleRender, {
+  editor: Boolean(editorDocument), projectSearchChanged: scheduleProjectSearchRender,
+})
 const { state } = model
 const logo = element('img', 'brand-mark')
 logo.src = '../assets/mantisbt.png'
@@ -462,8 +464,18 @@ function taskTable() {
   }, t('Field display'))
   fields.dataset.focus = 'open-fields'
   const projectLabel = element('span', 'project-name')
-  const chooser = button('project-button', () => model.chooseProject(), element('span', 'project-mark', icon('folder')), projectLabel, icon('down'))
-  chooser.title = t('Choose MantisBT project')
+  const chooser = iconButton('down', t('Choose MantisBT project'), () => state.picker ? model.closeProjectPicker() : model.chooseProject())
+  chooser.classList.add('project-button')
+  const picker = projectPicker()
+  updateProjectResults = picker.update
+  chooser.setAttribute('aria-controls', picker.panel.id)
+  const heading = element('div', 'project-heading', element('span', 'project-mark', icon('folder')), projectLabel, chooser)
+  const projectHeader = element('div', 'project-header', heading, picker.panel)
+  projectHeader.addEventListener('keydown', event => {
+    if (state.picker && event.key === 'Tab') setTimeout(() => {
+      if (projectHeader.isConnected && !projectHeader.contains(document.activeElement)) model.closeProjectPicker()
+    }, 0)
+  })
   const mine = button('view-button', () => model.selectTab('mine'), t('Mine'))
   const all = button('view-button', () => model.selectTab('all'), t('All'))
   const viewBar = element('nav', 'view-bar', mine, all)
@@ -476,12 +488,28 @@ function taskTable() {
   const fetchControls = element('div', 'fetch-controls', fetchAll, stop, progress)
   const title = element('h1', 'widget-title')
   const list = element('section', 'widget issue-widget', title, fetchControls, rows, more)
-  main.append(element('div', 'project-header', chooser), viewBar, element('div', 'filters',
-    element('div', 'filter-toolbar', filter.form, toggleFilters, fields), filters.selection, filters.body), list)
+  const filterBar = element('div', 'filters', element('div', 'filter-toolbar', filter.form, toggleFilters, fields), filters.selection, filters.body)
+  main.append(projectHeader, viewBar, filterBar, list)
+  let displayedProject = state.project?.id
   return () => {
-    projectLabel.textContent = state.project?.name || t('Choose MantisBT project')
+    if (displayedProject !== state.project?.id) {
+      displayedProject = state.project?.id
+      listTask = ''
+      main.scrollTop = 0
+    }
+    projectLabel.title = projectLabel.textContent = state.project?.name || t('Choose MantisBT project')
+    chooser.setAttribute('aria-expanded', String(state.picker))
+    const wasOpen = !picker.panel.hidden
+    const restoreFocus = wasOpen && !state.picker && picker.panel.contains(document.activeElement)
+    picker.panel.hidden = !state.picker
+    if (state.picker) {
+      picker.update()
+      if (!wasOpen) picker.input.focus({ preventScroll: true })
+    } else if (restoreFocus) chooser.focus({ preventScroll: true })
+    viewBar.hidden = filterBar.hidden = list.hidden = !state.project
+    if (!state.project) return
     title.textContent = t(state.tab === 'mine' ? 'Assigned to Me' : 'Viewing Issues')
-    chooser.disabled = mine.disabled = all.disabled = more.disabled = state.busy
+    mine.disabled = all.disabled = more.disabled = state.busy
     mine.setAttribute('aria-pressed', String(state.tab === 'mine'))
     all.setAttribute('aria-pressed', String(state.tab === 'all'))
     if (filter.input.value !== state.query) filter.input.value = state.query
@@ -530,28 +558,38 @@ function taskTable() {
 }
 
 function projectPicker() {
-  const back = iconButton('back', t('Back to issues'), () => model.back())
   const search = searchField(t('Search projects'), model.searchProjects, value => model.searchProjects(value, true))
   const projects = element('div', 'project-results')
-  main.append(element('section', 'widget', element('div', 'widget-title', back, element('h1', '', t('Choose MantisBT project'))), element('div', 'filters', search.form), projects))
-  return () => {
-    back.hidden = !state.project
+  const panel = element('section', 'project-picker', element('div', 'filters', search.form), projects)
+  panel.id = 'mantis-project-picker'
+  panel.setAttribute('aria-label', t('Choose MantisBT project'))
+  panel.hidden = true
+  let displayedQuery = ''
+  function update() {
     if (search.input.value !== state.projectQuery) search.input.value = state.projectQuery
-    if (state.busy && !state.projects.length) projects.replaceChildren(skeleton('projects'))
-    else if (!state.projects.length) {
-      projects.replaceChildren(...(state.problem ? [] : [element('p', 'empty', t('No matching projects.'))]))
+    const scroll = displayedQuery === state.projectQuery ? projects.scrollTop : 0
+    displayedQuery = state.projectQuery
+    if (state.projectLoading) projects.replaceChildren(skeleton('projects'))
+    else if (state.projectProblem) {
+      const error = element('p', 'error', translateError(state.projectProblem, locale))
+      error.setAttribute('role', 'alert')
+      projects.replaceChildren(error)
+    } else if (!state.projects.length) {
+      projects.replaceChildren(element('p', 'empty', t('No matching projects.')))
     } else {
       projects.replaceChildren(...state.projects.map(project => {
         const name = element('span', 'project-result-name', project.name)
         if (project.workspaceName) name.append(element('small', '', project.workspaceName))
         const node = button('project-result', () => model.bindProject(project), element('span', 'project-mark', icon('folder')), name, icon('right'))
         node.dataset.focus = `project-${project.id}`
-        node.disabled = state.busy
+        node.setAttribute('aria-disabled', String(state.busy))
         if (project.id === state.project?.id) node.setAttribute('aria-current', 'true')
         return node
       }))
     }
+    projects.scrollTop = scroll
   }
+  return { panel, input: search.input, update }
 }
 
 function issueImages(issueId: string, images: NonNullable<IssueDetail['attachments']>, inComment = false) {
@@ -1156,10 +1194,11 @@ function connectionSettings() {
   }
 }
 
-const screens = { tasks: taskTable, projects: projectPicker, detail: taskDetail, settings: connectionSettings, fields: fieldEditor }
+const screens = { tasks: taskTable, detail: taskDetail, settings: connectionSettings, fields: fieldEditor }
 let screen: keyof typeof screens | 'loading' | undefined
 let updating = false
 let update = () => {}
+let updateProjectResults: (() => void) | undefined
 let updateInspector: (() => void) | undefined
 let fieldSurface: FieldSurface = 'list'
 let detailTitle = ''
@@ -1174,10 +1213,17 @@ function scheduleRender() {
   })
 }
 
+function scheduleProjectSearchRender() {
+  if (updating) return
+  queueMicrotask(() => {
+    if (state.picker && !updating) updateProjectResults?.()
+  })
+}
+
 function render() {
   const splitEditor = Boolean(editorWorkspace && !linkedIssue)
   const next = state.settings ? 'settings' : state.fieldEditor ? 'fields' : state.detailId && !splitEditor ? 'detail'
-    : !state.config ? 'loading' : state.picker ? 'projects' : 'tasks'
+    : !state.config ? 'loading' : 'tasks'
   const showInspector = splitEditor && next === 'tasks' && Boolean(state.detailId)
   const hadInspector = !inspectorPane.hidden
   refresh.hidden = !state.config?.configured || state.settings || state.fieldEditor
@@ -1193,6 +1239,7 @@ function render() {
   if (next !== screen) {
     if (screen === 'tasks') listScroll = main.scrollTop
     main.replaceChildren()
+    updateProjectResults = undefined
     main.dataset.screen = next
     screen = next
     update = next === 'loading' ? () => main.replaceChildren(...(state.busy ? [skeleton('tasks', 5)] : [])) : screens[next]()
@@ -1216,8 +1263,6 @@ function render() {
       fieldsPane.querySelector<HTMLElement>('[data-focus="open-fields"]')?.focus({ preventScroll: true })
     } else if (next === 'tasks' && listTask) {
       main.querySelector<HTMLElement>(`[data-focus="task-${CSS.escape(listTask)}"]`)?.focus({ preventScroll: true })
-    } else if (next === 'projects' && previous === 'tasks') {
-      main.querySelector<HTMLInputElement>('input')?.focus()
     }
   } else if (hadInspector && !showInspector && listTask) {
     const target = main.querySelector<HTMLElement>(`[data-focus="task-${CSS.escape(listTask)}"]`) ??
@@ -1245,9 +1290,18 @@ function render() {
 }
 
 const workspace = frame.on('workspace.changed', ({ context }) => model.onWorkspace(context?.workspaceId || null))
+document.addEventListener('click', event => {
+  if (screen === 'tasks' && state.picker && event.target instanceof Element && !event.target.closest('.project-header')) {
+    model.closeProjectPicker()
+  }
+})
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || main.querySelector('dialog[open]') || inspector.querySelector('dialog[open]')) return
-  if (screen === 'tasks' && state.filtersOpen && event.target instanceof HTMLElement && event.target.closest('.filters')) {
+  if (screen === 'tasks' && state.picker) {
+    event.preventDefault()
+    model.closeProjectPicker()
+    main.querySelector<HTMLButtonElement>('.project-button')?.focus({ preventScroll: true })
+  } else if (screen === 'tasks' && state.filtersOpen && event.target instanceof HTMLElement && event.target.closest('.filters')) {
     if (event.target instanceof HTMLInputElement && event.target.type === 'search' && event.target.value) return
     event.preventDefault()
     model.toggleFilters()
@@ -1258,7 +1312,7 @@ document.addEventListener('keydown', event => {
   } else if (!inspectorPane.hidden && !state.busy) {
     event.preventDefault()
     model.back(true)
-  } else if ((screen === 'detail' && linkedIssue?.id !== state.detailId) || (screen === 'projects' && state.project)) {
+  } else if (screen === 'detail' && linkedIssue?.id !== state.detailId) {
     event.preventDefault()
     model.back()
   }

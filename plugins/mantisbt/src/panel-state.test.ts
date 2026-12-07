@@ -183,7 +183,7 @@ test('editor list selections start a new issue history and changing projects cle
   await model.openTask('45', { fromList: true })
   assert.deepEqual(model.state.history, [])
   await model.chooseProject()
-  await model.back()
+  model.closeProjectPicker()
   assert.equal(model.state.picker, false)
   assert.equal(model.state.detail?.id, '45')
   await model.chooseProject()
@@ -235,13 +235,35 @@ test('requests project matches from MantisBT and avoids rebinding the current pr
     'projects.list': input => ({ items: [{ id: '99', name: input.query || 'Initial project' }], next: null }),
   })
   await model.reload()
+  const issues = model.state.issues
+  model.setQuery('login')
   await model.chooseProject()
-  model.searchProjects('remote match', true)
-  await new Promise(resolve => setTimeout(resolve, 0))
+  await model.searchProjects('remote match', true)
   assert.equal(model.state.projects[0].name, 'remote match')
+  assert.equal(model.state.issues, issues)
+  assert.equal(model.state.query, 'login')
   await model.bindProject(project)
   assert.equal(model.state.picker, false)
   assert.equal(model.recorded.some(({ name }) => name === 'project.bind'), false)
+  model.dispose()
+})
+
+test('project search keeps issue errors and ignores a response after the dropdown closes', async () => {
+  const model = createModel({
+    'connection.read': () => bound,
+    'issues.list': () => { throw Error('Issue list failed') },
+    'projects.list': () => { throw Error('Project search failed') },
+  })
+  await model.reload()
+  await model.chooseProject()
+  assert.equal(model.state.problem, 'Issue list failed')
+  assert.equal(model.state.projectProblem, 'Project search failed')
+  const pending = model.searchProjects('Studio', true)
+  model.closeProjectPicker()
+  await pending
+  assert.equal(model.state.projectProblem, '')
+  assert.equal(model.state.projectLoading, false)
+  assert.equal(model.state.problem, 'Issue list failed')
   model.dispose()
 })
 

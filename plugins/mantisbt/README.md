@@ -24,7 +24,8 @@ and editor use the same issue detail layout.
   A failed save preserves the prior secret.
 - Never reuse an old token when changing servers. Enter a token for the new server.
   Tokens are never returned to the panel, imported from herdr-zed or stored in plaintext.
-- Search uses the original five-minute project cache, recursive subproject flattening,
+- Use the arrow next to the project name to search for and switch projects in place.
+  Search uses the original five-minute project cache, recursive subproject flattening,
   deduplication and multiword matching against project and parent names. It never chooses
   the first project automatically.
 - Explicit project selection persists per Orca project/folder + host + Mantis server URL.
