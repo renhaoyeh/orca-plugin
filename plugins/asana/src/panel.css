@@ -20,7 +20,6 @@
   --text: light-dark(#222224, #ededee);
   --chrome: light-dark(#f6f6f5, #1e1e20);
   --list-header: color-mix(in srgb, var(--surface), var(--text) 9%);
-  --section-header: color-mix(in srgb, var(--surface), var(--text) 5%);
   --nested-surface: color-mix(in srgb, var(--surface), var(--text) 3%);
   --detail-surface: light-dark(#fcfcfb, #262628);
   --muted: color-mix(in srgb, var(--text) 68%, var(--surface));
@@ -145,7 +144,6 @@ svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColo
 .list-head > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-head > :last-child, .task-date { text-align: end; }
 .task-section + .task-section { padding-block-start: 10px; }
-.section-title { background: var(--section-header); }
 .section-toggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 38px; padding: 0 var(--task-gutter, 12px); font-size: 14px; overflow-wrap: anywhere; }
 button.section-toggle:hover { background: var(--hover); }
 .section-toggle svg, .section-count { color: var(--muted); }
@@ -403,7 +401,7 @@ button.section-toggle:hover { background: var(--hover); }
 .editor-workspace .panel-main[data-screen="tasks"] { --task-gutter: 16px; min-width: 0; padding-inline: 0; }
 .editor-project-title { overflow-wrap: anywhere; }
 .editor-task-line {
-  --tree-offset: calc(18px + var(--subtask-depth, 0) * 14px);
+  --tree-offset: calc(34px + var(--subtask-depth, 0) * 14px);
   position: relative;
 }
 .editor-task-line > .task-row { --task-inset: calc(var(--task-gutter) + var(--tree-offset)); padding-inline-start: var(--task-gutter); }
