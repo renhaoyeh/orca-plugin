@@ -15,7 +15,7 @@ const fake = { image: async () => '', subtasks: async () => [], validate: async 
 const input = { url: '', token: 'test-only-token' }
 const capabilities = ['secrets:own', 'storage:own', 'workspace:read']
 
-test('opens a workspace editor and reuses its launcher without overwriting', async () => {
+test('opens the Asana tab with valid JSON and safely reuses old launchers', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'asana-editor-'))
   const workspace = { id: 'ws-1', path: directory, hostId: 'local', kind: 'folder', name: 'Editor fixture', branch: null }
   const host = mockHost({ capabilities: [...capabilities, 'workspace:write'], results: {
@@ -25,21 +25,32 @@ test('opens a workspace editor and reuses its launcher without overwriting', asy
   } })
   const worker = await mountWorker({ default: createWorker(() => fake) }, { host, commands: ['issues.open-in-editor'] })
   try {
-    const path = '.orca/Asana.asana-view'
+    const path = '.orca/Asana'
     const launcher = join(directory, path)
     assert.deepEqual(await worker.request('view.openEditor'), { opened: true })
-    assert.equal(await readFile(launcher, 'utf8'), '{}\n')
-    await writeFile(launcher, '{ "existing": true }\n')
+    const document = await readFile(launcher, 'utf8')
+    assert.equal(document, '{}\n')
+    assert.equal(readEditorTask(document), undefined)
     host.respond('workspace.readContext', { workspaceId: 'another-workspace', branch: '', displayName: 'Other', terminals: [] })
     await worker.command('issues.open-in-editor', { workspaceId: workspace.id })
+    assert.equal(await readFile(launcher, 'utf8'), document)
+    await writeFile(launcher, '')
+    await worker.command('issues.open-in-editor', { workspaceId: workspace.id })
+    assert.equal(readEditorTask(await readFile(launcher, 'utf8')), undefined)
+    assert.throws(() => readEditorTask('{'), error => error instanceof SyntaxError)
+    await writeFile(launcher, '{ "existing": true }\n')
+    await worker.command('issues.open-in-editor', { workspaceId: workspace.id })
     assert.equal(await readFile(launcher, 'utf8'), '{ "existing": true }\n')
+    const legacy = '.orca/Asana.asana-view'
+    assert.equal(await readFile(join(directory, legacy), 'utf8'), '{}\n')
     assert.deepEqual(host.callsOf('editor.open'), [
-      { workspaceId: workspace.id, path }, { workspaceId: workspace.id, path },
+      { workspaceId: workspace.id, path }, { workspaceId: workspace.id, path }, { workspaceId: workspace.id, path },
+      { workspaceId: workspace.id, path: legacy },
     ])
     host.respond('workspace.readContext', { workspaceId: workspace.id, branch: '', displayName: workspace.name, terminals: [] })
     host.respond('workspace.list', { workspaces: [{ ...workspace, hostId: 'ssh:remote' }], truncated: false })
     await assert.rejects(worker.request('view.openEditor'), /Open a local workspace/)
-    assert.equal(host.callsOf('editor.open').length, 2)
+    assert.equal(host.callsOf('editor.open').length, 4)
   } finally {
     await worker.deactivate()
     await rm(directory, { recursive: true, force: true })

@@ -19,8 +19,10 @@ If Orca's sidebar cannot be opened, the editor uses its own task details pane.
 Asana restores the editor's task details width when you open the editor again. You can
 also choose **Open Asana in Editor** from the command palette.
 The launcher uses the `workspace:write` grant to open a reusable
-`.orca/Asana.asana-view` launcher in the current local workspace. The launcher
-contains no credentials or task data. The sidebar and editor share the task detail layout.
+`.orca/Asana` launcher in the current local workspace, so the main tab reads
+**Asana**. Existing `.asana-view` launchers still open in the Asana editor.
+The main launcher contains no credentials or task data. The sidebar and editor
+share the task detail layout.
 
 ## Core behavior
 

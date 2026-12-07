@@ -157,17 +157,31 @@ export function createWorker(
         if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
       })
       if (!(await lstat(directory)).isDirectory()) throw Error('The workspace .orca path must be a directory.')
-      const file = task ? `.orca/Asana Task ${task.id} (${task.project}).asana-view` : '.orca/Asana.asana-view'
-      const launcher = join(workspace.path, file)
+      const homeFile = '.orca/Asana'
+      const legacyFile = '.orca/Asana.asana-view'
+      let file = task ? `.orca/Asana Task ${task.id} (${task.project}).asana-view` : homeFile
       const content = `${JSON.stringify(task ?? {})}\n`
-      await writeFile(launcher, content, { flag: 'wx' }).catch(async error => {
-        if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
-        const entry = await lstat(launcher)
-        if (!entry.isFile()) throw Error('The editor launcher must be a regular file.')
-        if (task && (entry.size !== Buffer.byteLength(content) || await readFile(launcher, 'utf8') !== content)) {
+      for (;;) {
+        const launcher = join(workspace.path, file)
+        try {
+          await writeFile(launcher, content, { flag: 'wx' })
+          break
+        } catch (error) {
+          if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
+          const entry = await lstat(launcher)
+          if (entry.isFile()) {
+            // Older short-name launchers may be empty. The panel opens those in the home view.
+            if (!task && (file === legacyFile || entry.size === 0)) break
+            if (entry.size === Buffer.byteLength(content) && await readFile(launcher, 'utf8') === content) break
+          }
+          if (file === homeFile) {
+            file = legacyFile
+            continue
+          }
+          if (!entry.isFile()) throw Error('The editor launcher must be a regular file.')
           throw Error('The editor launcher no longer matches this task.')
         }
-      })
+      }
       signal?.throwIfAborted()
       return orca.host.call('editor.open', { workspaceId: workspace.id, path: file })
     }

@@ -14,6 +14,7 @@ export type EditorTask = { id: string; project: string }
 export type EditorSidebar = { workspaceId: string; task: EditorTask | null }
 export function validId(value: unknown): value is string { return typeof value === 'string' && /^[1-9]\d{0,15}$/.test(value) }
 export function readEditorTask(text: string): EditorTask | undefined {
+  if (!text.trim()) return undefined
   const { id, project } = record(JSON.parse(text))
   if (validId(id) && validId(project)) return { id, project }
 }

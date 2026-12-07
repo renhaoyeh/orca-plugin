@@ -18,6 +18,7 @@
       "id": "workspace-view",
       "title": "Asana",
       "extensions": [".asana-view"],
+      "filenames": ["Asana"],
       "entry": "src/editor.html",
       "priority": "default"
     }],
