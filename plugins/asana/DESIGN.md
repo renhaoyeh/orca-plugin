@@ -87,7 +87,7 @@ Use the system font with platform fallbacks for Latin and CJK text. Keep project
 
 | Pane | Content and behavior |
 | --- | --- |
-| Center | Use the project title as the trigger for a searchable dropdown. Highlight the active project in its original order. Give the active `Mine / All` view a tinted fill, and place task search beside the views when space allows. Group flat task rows under section headings and align the task, assignee, and due-date columns. |
+| Center | Place the project title beside Asana in the top bar. Open the searchable project dropdown with the chevron beside the title. Highlight the active project in its original order. Give the active `Mine / All` view a tinted fill, and place task search beside the views when space allows. Group flat task rows under section headings and align the task, assignee, and due-date columns. |
 | Right | Open the selected task in Orca's right sidebar and keep the list in place. Use a sticky toolbar with a read-only completion badge and actions. Below it, show the wrapping title, primary fields, a grid of additional fields, description, subtasks, attachments, and activity. Show the editor button after the task closes. |
 
 Use the task list's available width to decide when to compact secondary columns. If the native sidebar is unavailable, use the editor's own resizable inspector, which replaces the task list at narrow widths.

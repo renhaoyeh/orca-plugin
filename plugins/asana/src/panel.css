@@ -3,7 +3,11 @@
 }
 
 :root[data-editor] .panel-bar {
-  padding-inline: 16px;
+  --header-gutter: 16px;
+  position: relative;
+  z-index: 3;
+  gap: 12px;
+  padding-inline: var(--header-gutter);
 }
 
 :root[data-editor] .panel-main {
@@ -87,13 +91,14 @@ svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColo
 .icon-button:disabled { opacity: .5; }
 .error { margin: 8px 12px; padding: 8px 10px; border-radius: 6px; color: var(--danger); background: var(--danger-soft); overflow-wrap: anywhere; }
 
-.project-heading { position: relative; padding: 8px var(--task-gutter) 4px; }
-.project-heading h1 { min-width: 0; }
-.project-chooser { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 2px 5px 2px 0; border-radius: 6px; }
-.project-chooser:not([aria-disabled="true"]):hover, .project-chooser[aria-expanded="true"] { background: var(--hover); }
-.project-chooser > svg { color: var(--muted); }
+.panel-heading, .project-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.panel-heading { gap: 12px; }
+.panel-heading > .brand, .project-chooser { flex: none; }
+.project-chooser[aria-disabled="true"] { cursor: default; }
+.icon-button.project-chooser[aria-disabled="true"]:hover { background: transparent; color: var(--muted); }
+.project-chooser[aria-expanded="true"] { background: var(--quiet-hover); color: var(--text); }
 .project-chooser[aria-expanded="true"] > svg { transform: rotate(180deg); }
-.editor-project-title { font-size: 19px; font-weight: 650; line-height: 1.25; }
+.editor-project-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 19px; }
 .project-result { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; border-radius: 6px; }
 .project-result:not(:disabled):hover { background: var(--hover); }
 .project-result-name, .project-result-name small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -109,11 +114,11 @@ svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColo
   position: absolute;
   z-index: 1;
   inset-block-start: 100%;
-  inset-inline-start: var(--task-gutter);
+  inset-inline-start: var(--header-gutter);
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: min(360px, calc(100% - 2 * var(--task-gutter)));
+  width: min(360px, calc(100% - 2 * var(--header-gutter)));
   max-height: min(400px, 55vh);
   padding: 8px;
   background: var(--detail-surface);
@@ -124,6 +129,10 @@ svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColo
 .project-picker .search-field { flex: 0 0 auto; }
 .project-results { min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
 .project-result[aria-disabled="true"] { cursor: default; }
+
+@media (max-width: 340px) {
+  .project-heading-mark { display: none; }
+}
 
 .task-header { position: sticky; inset-block-start: 0; z-index: 2; background: var(--chrome); }
 .task-controls { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 4px var(--task-gutter) 6px; }
@@ -406,7 +415,6 @@ button.section-toggle:is(:hover, :focus-visible) > svg { background: var(--quiet
 .editor-workspace:has(.column-splitter[data-dragging]) { cursor: col-resize; user-select: none; }
 .editor-workspace .panel-main { container-type: inline-size; }
 .editor-workspace .panel-main[data-screen="tasks"] { --task-gutter: 16px; min-width: 0; padding-inline: 0; }
-.editor-project-title { overflow-wrap: anywhere; }
 .editor-task-line {
   --tree-offset: calc(34px + var(--subtask-depth, 0) * 14px);
   position: relative;
