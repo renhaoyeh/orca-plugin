@@ -65,7 +65,7 @@ spacing:
 
 ## Overview
 
-The center editor and Orca right sidebar are read-only surfaces for finding a project, scanning its tasks, and reading one task in context. The center editor keeps Projects and the task list visible. The sidebar shows the selected task. When there is no selection in the current workspace, center a single button that opens or focuses its Asana editor.
+The center editor and Orca right sidebar are read-only surfaces for finding a project, scanning its tasks, and reading one task in context. The center editor keeps the task list visible while the project selector is open. The sidebar shows the selected task. When there is no selection in the current workspace, center a single button that opens or focuses its Asana editor.
 
 Use Asana's desktop product as the reference for the two-row project header, filled active view, flat task rows, and task-detail hierarchy. Apply the community iOS spec's circular completion marks and muted field chips. Panoptisana provides a working example of concise navigation and aligned task metadata across the list and detail views. The tokens above describe the plugin's light and dark palettes.
 
@@ -77,7 +77,7 @@ Use Asana's desktop product as the reference for the two-row project header, fil
 
 ## Colors
 
-The center editor and Orca sidebar share a light and dark palette. Use distinct surfaces for navigation, task lists, and details. Use a quiet tint and coral edge for the current row, and keep the keyboard focus ring distinct. Reserve stronger color for status, due dates, project icons, and data-backed field values. Pair status colors with a glyph or readable label, and check text and focus contrast in both themes.
+The center editor and Orca sidebar share a light and dark palette. Use distinct surfaces for navigation, task lists, and details. Use a tinted background for the current row and a distinct keyboard focus ring. Reserve stronger color for status, due dates, project icons, and data-backed field values. Pair status colors with a glyph or readable label, and check text and focus contrast in both themes.
 
 ## Typography
 
@@ -87,11 +87,10 @@ Use the system font with platform fallbacks for Latin and CJK text. Keep project
 
 | Pane | Content and behavior |
 | --- | --- |
-| Left | Use project navigation with search and a compact project list. Highlight the active project in place, preserving the API order and scroll position when selected. |
-| Center | Show the project icon and title above compact `Mine / All` view buttons. Give the active view a tinted fill. Place task search beside the views when space allows. Group flat task rows under section headings and align the task, assignee, and due-date columns. |
+| Center | Use the project title as the trigger for a searchable dropdown. Highlight the active project in its original order. Give the active `Mine / All` view a tinted fill, and place task search beside the views when space allows. Group flat task rows under section headings and align the task, assignee, and due-date columns. |
 | Right | Open the selected task in Orca's right sidebar and keep the list in place. Use a sticky toolbar with a read-only completion badge and actions. Below it, show the wrapping title, primary fields, a grid of additional fields, description, subtasks, attachments, and activity. Show the editor button after the task closes. |
 
-Retain the draggable, keyboard-adjustable Projects width and restore it when the editor reopens. Use the task list's available width to decide when to compact secondary columns. If the native sidebar is unavailable, use the editor's own inspector, which replaces the task list at narrow widths.
+Use the task list's available width to decide when to compact secondary columns. If the native sidebar is unavailable, use the editor's own resizable inspector, which replaces the task list at narrow widths.
 
 ## Elevation & Depth
 

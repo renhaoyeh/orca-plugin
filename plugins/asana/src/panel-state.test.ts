@@ -112,10 +112,13 @@ test('switching back before the other workspace loads restores only the current 
 
 test('editor project navigation preserves the task list until another project is chosen', async () => {
   const other = { ...project, id: '99', name: 'Another project' }
+  let finishSearch: (value: typeof projects) => void = () => {}
+  const delayedSearch = new Promise<typeof projects>(resolve => { finishSearch = resolve })
   const model = createModel({
     'connection.read': () => ({ ...bound, showSubtasks: false }),
     'projects.list': ({ query }) => {
       if (query === 'offline') throw Error('Project search unavailable.')
+      if (query === 'late') return delayedSearch
       return { items: query ? [other] : [project, other], next: null }
     },
     'project.bind': () => other,
@@ -123,9 +126,9 @@ test('editor project navigation preserves the task list until another project is
       if (cursor) throw Error('Task pagination unavailable.')
       return id === project.id ? { items: issues.items, next: 'more' } : { items: [], next: null }
     },
-  }, undefined, { projectsAlongsideTasks: true })
+  }, undefined, { editor: true })
   await model.reload()
-  assert.deepEqual(model.state.projects, [project, other])
+  assert.equal(model.recorded.some(({ name }) => name === 'projects.list'), false)
   assert.deepEqual(model.state.issues, issues.items)
   assert.equal(model.recorded.some(({ name }) => name === 'issues.subtasks'), false)
   await model.loadSubtasks(detail.id)
@@ -133,6 +136,8 @@ test('editor project navigation preserves the task list until another project is
   await model.selectTab('all')
   await model.more()
   assert.equal(model.state.paginationFailed, true)
+  await model.chooseProject()
+  assert.deepEqual(model.state.projects, [project, other])
   model.searchProjects('offline', true)
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.equal(model.state.projectProblem, 'Project search unavailable.')
@@ -141,8 +146,16 @@ test('editor project navigation preserves the task list until another project is
   model.searchProjects(other.name, true)
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.deepEqual(model.state.projects, [other])
-  assert.equal(model.state.picker, false)
+  assert.equal(model.state.picker, true)
   assert.equal(model.state.project?.id, project.id)
+  model.searchProjects('late', true)
+  model.closeProjectPicker()
+  finishSearch({ items: [project], next: null })
+  await delayedSearch
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(model.state.picker, false)
+  assert.deepEqual(model.state.projects, [other])
+  assert.deepEqual(model.state.issues, issues.items)
   await model.openTask(detail.id)
   const refreshStart = model.recorded.length
   await model.refresh()

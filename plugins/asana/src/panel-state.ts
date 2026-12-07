@@ -8,7 +8,7 @@ function sameSidebar(left: EditorSidebar | null, right: EditorSidebar | null) {
     && left?.task?.project === right?.task?.project
 }
 
-export function createPanelState(request: Request, changed: () => void, { projectsAlongsideTasks = false, editorSidebarOnly = false } = {}) {
+export function createPanelState(request: Request, changed: () => void, { editor = false, editorSidebarOnly = false } = {}) {
   const state = {
     config: null as ConnectionState | null, settings: false, busy: false, problem: '', paginationFailed: false, status: '',
     token: '', projects: [] as Project[], project: null as Project | null, picker: true,
@@ -78,7 +78,7 @@ export function createPanelState(request: Request, changed: () => void, { projec
   }
   function loadSubtasks(id: string, retry = false) {
     const project = state.project?.id
-    if ((!projectsAlongsideTasks && !state.showSubtasks) || !project || state.subtasks.has(id)) return Promise.resolve()
+    if ((!editor && !state.showSubtasks) || !project || state.subtasks.has(id)) return Promise.resolve()
     const key = `${subtaskEpoch}\0${project}\0${id}`
     const existing = subtaskInflight.get(key)
     if (existing) return existing
@@ -145,7 +145,7 @@ export function createPanelState(request: Request, changed: () => void, { projec
   }
 
   function canSearchProjects() {
-    return !state.settings && (state.picker || projectsAlongsideTasks)
+    return !state.settings && state.picker
   }
 
   async function loadProjects(current: () => boolean) {
@@ -154,7 +154,7 @@ export function createPanelState(request: Request, changed: () => void, { projec
       const page = await request('projects.list', { cursor: null, query })
       if (current() && query === state.projectQuery) patch({ projects: page.items, projectProblem: '' })
     } catch (error) {
-      if (!projectsAlongsideTasks) throw error
+      if (!editor) throw error
       if (current() && query === state.projectQuery) patch({ projects: [], projectProblem: error instanceof Error ? error.message : String(error) })
     }
   }
@@ -169,7 +169,7 @@ export function createPanelState(request: Request, changed: () => void, { projec
     const version = ++projectSearchVersion
     const current = () => version === projectSearchVersion
     patch({ projectLoading: true })
-    void loadProjects(current).finally(() => {
+    return loadProjects(current).finally(() => {
       if (current()) patch({ projectLoading: false })
     })
   }
@@ -179,7 +179,7 @@ export function createPanelState(request: Request, changed: () => void, { projec
     clearTimeout(searchTimer)
     const search = () => {
       if (!canSearchProjects()) return
-      if (projectsAlongsideTasks) searchEditorProjects()
+      if (editor) void searchEditorProjects()
       else if (state.busy) pendingSearch = true
       else void run(loadProjects)
     }
@@ -204,21 +204,35 @@ export function createPanelState(request: Request, changed: () => void, { projec
   }
 
   function chooseProject() {
+    if (editor) {
+      if (state.busy) return
+      patch({ picker: true, projectQuery: '', projects: [], projectProblem: '' })
+      return searchEditorProjects()
+    }
     return run(async current => {
       patch({ picker: true, projectQuery: '', projects: [], projectProblem: '' })
       await loadProjects(current)
     })
   }
 
+  function closeProjectPicker() {
+    if (!state.picker || bindingProject) return
+    cancelProjectSearch()
+    patch({ picker: false, projectLoading: false, projectProblem: '' })
+  }
+
   function bindProject(project: Project) {
     if (state.project?.id === project.id) {
-      if (state.detailId) back(true)
+      if (editor && state.picker) closeProjectPicker()
+      else if (state.detailId) back(true)
       else patch({ picker: false })
       return
     }
     clearSubtaskState()
     return run(async current => {
       bindingProject = true
+      cancelProjectSearch()
+      patch({ projectLoading: false, projectProblem: '' })
       const previous = state.detailId
       const clearSelection = previous ? persistSelection(null, previous) : undefined
       let saved: Project
@@ -227,6 +241,10 @@ export function createPanelState(request: Request, changed: () => void, { projec
         saved = await request('project.bind', { scope: state.config?.scope || 'source:asana', id: project.id })
       } catch (error) {
         if (clearSelection && current()) void persistSelection(previous, null)
+        if (editor && state.picker) {
+          if (current()) patch({ projectProblem: error instanceof Error ? error.message : String(error) })
+          return
+        }
         throw error
       } finally {
         bindingProject = false
@@ -318,14 +336,16 @@ export function createPanelState(request: Request, changed: () => void, { projec
 
   async function loadCurrent(current: () => boolean) {
     if (state.detailId) {
-      if (!projectsAlongsideTasks || editorTask) return loadDetail(current, state.detailId)
+      if (!editor || editorTask) return loadDetail(current, state.detailId)
       const results = await Promise.allSettled([loadIssues(current), loadDetail(current, state.detailId)])
       for (const result of results) if (result.status === 'rejected') throw result.reason
       return
     }
     if (editorSidebarOnly || state.editorSidebar) return
-    if (projectsAlongsideTasks) searchEditorProjects()
-    else if (state.picker) return loadProjects(current)
+    if (state.picker) {
+      if (!editor) return loadProjects(current)
+      void searchEditorProjects()
+    }
     return loadIssues(current)
   }
 
@@ -338,7 +358,7 @@ export function createPanelState(request: Request, changed: () => void, { projec
       const preferencePendingAtStart = preferencePending
       const saved = await request('connection.read')
       if (!current()) return
-      const editorSidebar = projectsAlongsideTasks || !saved.configured ? null : saved.editorSidebar ?? null
+      const editorSidebar = editor || !saved.configured ? null : saved.editorSidebar ?? null
       const preservePreference = preferencePendingAtStart || preferenceWrite !== preferenceVersion
       const showSubtasks = preservePreference ? state.showSubtasks : saved.showSubtasks !== false
       if (!preservePreference) savedShowSubtasks = showSubtasks
@@ -430,7 +450,7 @@ export function createPanelState(request: Request, changed: () => void, { projec
   }
 
   return {
-    state, reload, onWorkspace, chooseProject, bindProject, searchProjects, selectTab, openTask, back, followEditor,
+    state, reload, onWorkspace, chooseProject, closeProjectPicker, bindProject, searchProjects, selectTab, openTask, back, followEditor,
     toggleSettings, editToken, saveToken, disconnect,
     setQuery: (query: string) => patch({ query }),
     loadSubtasks,

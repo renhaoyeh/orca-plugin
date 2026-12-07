@@ -8,15 +8,15 @@ task details, and loading placeholders.
 
 Select **Asana** in Orca's right sidebar. Click **Open Asana in editor** to open
 the active workspace's Asana tab. You can also click **Asana** in the status bar.
-The editor shows projects on the left and the selected project's tasks beside it.
+The editor shows the selected project's tasks. Click the project name to search
+for and select another project from the dropdown above the list.
 Selecting a task opens its details in Orca's right sidebar and keeps the list
 in place. Use **Open in Asana** in the task toolbar to open its web page.
 Closing the details returns the sidebar to its editor button. The same button
 is shown when the active workspace has no task selected in its editor.
-Use the chevron next to a parent task to expand its
-subtasks in the list. Drag the Projects divider or use its arrow keys to resize it.
+Use the chevron next to a parent task to expand its subtasks in the list.
 If Orca's sidebar cannot be opened, the editor uses its own task details pane.
-Asana restores both editor column widths when you open the editor again. You can
+Asana restores the editor's task details width when you open the editor again. You can
 also choose **Open Asana in Editor** from the command palette.
 The launcher uses the `workspace:write` grant to open a reusable
 `.orca/Asana.asana-view` launcher in the current local workspace. The launcher
@@ -83,7 +83,7 @@ Custom-field and due-date colors use accessible palettes for each theme.
 Requires Orca 1.4.259+ and its trusted Node worker. Host capabilities:
 
 - `secrets:own`: this plugin's encrypted token (`connection.v1`), never returned to the panel.
-- `storage:own`: nonsecret repository/project bindings, Mine/All preference, and editor column widths.
+- `storage:own`: nonsecret repository/project bindings, Mine/All preference, and the editor's task details width.
 - `workspace:read`: identify the active repository/folder/host, not read project files.
 - `agent:launch`: list installed Agents and launch a new Agent in the current workspace
   only after the person reviews the prompt and clicks Launch.

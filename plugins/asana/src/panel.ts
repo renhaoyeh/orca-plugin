@@ -110,7 +110,7 @@ function avatar(name: string, key = name, photo = '') {
 }
 
 const model = createPanelState(frame.plugin.request.bind(frame.plugin), scheduleRender, {
-  projectsAlongsideTasks: Boolean(editorDocument),
+  editor: Boolean(editorDocument),
   editorSidebarOnly: !editorDocument,
 })
 const { state } = model
@@ -216,29 +216,24 @@ const taskInspector = element('aside', 'panel-main task-inspector')
 taskInspector.setAttribute('aria-label', t('Task details'))
 taskInspector.dataset.screen = 'detail'
 taskInspector.hidden = true
-const projectNav = element('nav', 'editor-projects', element('h2', '', t('Projects')))
-projectNav.setAttribute('aria-label', t('Projects'))
-projectNav.hidden = true
-const updateProjectNav = editorDocument ? projectSearch(projectNav) : undefined
 const editorWorkspace = editorDocument ? element('div', 'editor-workspace') : main
 if (editorDocument) {
-  projectNav.id = 'asana-projects'
   taskInspector.id = 'asana-task-details'
-  editorWorkspace.append(projectNav, columnSplitter('projects', projectNav, taskInspector, t('Resize projects')),
-    main, columnSplitter('inspector', taskInspector, projectNav, t('Resize task details')), taskInspector)
+  editorWorkspace.append(main, inspectorSplitter(), taskInspector)
 }
 
-function columnSplitter(column: 'projects' | 'inspector', pane: HTMLElement, opposite: HTMLElement, label: string) {
-  const handle = element('div', `column-splitter column-splitter--${column}`)
+function inspectorSplitter() {
+  const label = t('Resize task details')
+  const pane = taskInspector
+  const handle = element('div', 'column-splitter')
   handle.tabIndex = 0
   handle.title = label
   handle.setAttribute('role', 'separator')
   handle.setAttribute('aria-orientation', 'vertical')
   handle.setAttribute('aria-controls', pane.id)
   handle.setAttribute('aria-label', label)
-  const direction = column === 'projects' ? 1 : -1
-  const storageKey = `editor.columnWidth.${column}.v1`
-  const widthProperty = `--${column}-width`
+  const storageKey = 'editor.columnWidth.inspector.v1'
+  const widthProperty = '--inspector-width'
   let adjusted = false
   let drag: {
     pointerId: number
@@ -265,10 +260,9 @@ function columnSplitter(column: 'projects' | 'inspector', pane: HTMLElement, opp
 
   function limits() {
     const styles = getComputedStyle(editorWorkspace)
-    const minimum = Number.parseFloat(styles.getPropertyValue(`--${column}-min`))
+    const minimum = Number.parseFloat(styles.getPropertyValue('--inspector-min'))
     const listMinimum = Number.parseFloat(styles.getPropertyValue('--task-list-min'))
-    const reserved = main.offsetWidth && opposite.offsetWidth ? opposite.offsetWidth + handle.offsetWidth : 0
-    const maximum = Math.max(minimum, editorWorkspace.clientWidth - reserved - handle.offsetWidth - listMinimum)
+    const maximum = Math.max(minimum, editorWorkspace.clientWidth - handle.offsetWidth - listMinimum)
     return { minimum, maximum }
   }
 
@@ -286,7 +280,6 @@ function columnSplitter(column: 'projects' | 'inspector', pane: HTMLElement, opp
   })
   sizes.observe(editorWorkspace)
   sizes.observe(pane)
-  sizes.observe(opposite)
   window.addEventListener('pagehide', () => sizes.disconnect(), { once: true })
 
   handle.addEventListener('pointerdown', event => {
@@ -299,7 +292,7 @@ function columnSplitter(column: 'projects' | 'inspector', pane: HTMLElement, opp
   })
   handle.addEventListener('pointermove', event => {
     if (drag?.pointerId !== event.pointerId) return
-    const size = clampWidth(drag.width + direction * (event.clientX - drag.x))
+    const size = clampWidth(drag.width + drag.x - event.clientX)
     if (size === pane.offsetWidth) return
     drag.initialPreference ??= editorWorkspace.style.getPropertyValue(widthProperty)
     drag.latestWidth = size
@@ -317,8 +310,8 @@ function columnSplitter(column: 'projects' | 'inspector', pane: HTMLElement, opp
     const step = event.shiftKey ? 40 : 10
     const width = pane.offsetWidth
     let nextWidth: number
-    if (event.key === 'ArrowLeft') nextWidth = width - direction * step
-    else if (event.key === 'ArrowRight') nextWidth = width + direction * step
+    if (event.key === 'ArrowLeft') nextWidth = width + step
+    else if (event.key === 'ArrowRight') nextWidth = width - step
     else if (event.key === 'Home') nextWidth = limits().minimum
     else if (event.key === 'End') nextWidth = limits().maximum
     else return
@@ -334,7 +327,7 @@ function columnSplitter(column: 'projects' | 'inspector', pane: HTMLElement, opp
 let subtaskObserver: IntersectionObserver | undefined
 let subtaskObserverGeneration = 0
 function checkPagination() {
-  if (state.busy || state.problem || state.paginationFailed || screen !== 'tasks' || state.tab !== 'all' || !state.next || !main.clientHeight) return
+  if (state.busy || state.picker || state.problem || state.paginationFailed || screen !== 'tasks' || state.tab !== 'all' || !state.next || !main.clientHeight) return
   const remaining = main.scrollHeight - main.scrollTop - main.clientHeight
   if (remaining <= 96) void model.more()
 }
@@ -382,23 +375,51 @@ function taskTable() {
   const head = element('div', 'list-head', element('span', '', t('Task name')), element('span', '', t('Assignee')), element('span', '', t('Due date')))
   const rows = element('div', 'task-groups')
   const filter = searchField(t('Filter tasks'), model.setQuery)
-  const projectLabel = element('h1', 'editor-project-title')
+  const projectLabel = element('span', 'editor-project-title')
   const mark = element('span', 'project-mark project-heading-mark', icon('project'))
+  const choose = button('project-chooser', () => state.picker ? model.closeProjectPicker() : model.chooseProject(),
+    mark, projectLabel, icon('down'))
+  choose.title = t('Choose Asana project')
+  choose.dataset.focus = 'choose-project'
+  const picker = projectPicker()
+  choose.setAttribute('aria-controls', picker.panel.id)
+  const heading = element('div', 'project-heading', element('h1', '', choose), picker.panel)
+  heading.addEventListener('keydown', event => {
+    if (!state.picker) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      model.closeProjectPicker()
+      choose.focus({ preventScroll: true })
+    }
+    if (event.key === 'Tab') setTimeout(() => {
+      if (heading.isConnected && !heading.contains(document.activeElement)) model.closeProjectPicker()
+    }, 0)
+  })
   const mine = button('view-button', () => model.selectTab('mine'), t('Mine'))
   const all = button('view-button', () => model.selectTab('all'), t('All'))
   const viewBar = element('nav', 'view-bar', mine, all)
   const expandedTasks = new Set<string>()
   let projectId: string | undefined
+  let pickerOpen = false
   viewBar.setAttribute('aria-label', t('Task views'))
   const more = button('more-button', () => model.more(), t('Retry'))
-  main.append(element('header', 'task-header', element('div', 'project-heading', mark, projectLabel),
-    element('div', 'task-controls', viewBar, filter.form), head), rows, more)
+  const controls = element('div', 'task-controls', viewBar, filter.form)
+  main.append(element('header', 'task-header', heading, controls, head), rows, more)
   return () => {
     if (projectId !== state.project?.id) {
       projectId = state.project?.id
       expandedTasks.clear()
     }
     projectLabel.textContent = state.project?.name || t('Choose Asana project')
+    choose.setAttribute('aria-expanded', String(state.picker))
+    choose.setAttribute('aria-disabled', String(state.busy))
+    picker.panel.hidden = !state.picker
+    if (state.picker) {
+      picker.update()
+      if (!pickerOpen) picker.input.focus({ preventScroll: true })
+    }
+    pickerOpen = state.picker
+    controls.hidden = head.hidden = !state.project
     mine.disabled = all.disabled = more.disabled = state.busy
     mine.setAttribute('aria-pressed', String(state.tab === 'mine'))
     all.setAttribute('aria-pressed', String(state.tab === 'all'))
@@ -421,7 +442,7 @@ function taskTable() {
     subtaskObserver?.disconnect()
     if (state.busy && !state.issues.length) rows.replaceChildren(skeleton('tasks', 5))
     else if (!groups.size) {
-      rows.replaceChildren(...(state.problem ? [] : [element('p', 'empty', t(words.length ? 'No tasks match this filter.' : 'No tasks found.'))]))
+      rows.replaceChildren(...(state.problem || !state.project ? [] : [element('p', 'empty', t(words.length ? 'No tasks match this filter.' : 'No tasks found.'))]))
     } else {
       rows.replaceChildren(...Array.from(groups, ([section]) => {
         const expanded = !!expandedSections.get(section)
@@ -494,37 +515,30 @@ function taskTable() {
 }
 
 function projectPicker() {
-  main.append(element('div', 'editor-empty-project', element('h1', '', t('Choose Asana project'))))
-  return () => {}
-}
-
-function projectSearch(target: HTMLElement) {
   const search = searchField(t('Search projects'), model.searchProjects, value => model.searchProjects(value, true))
   const projects = element('div', 'project-results')
-  const filters = element('div', 'filters', search.form)
-  target.append(filters, projects)
+  const panel = element('section', 'project-picker', search.form, projects)
+  panel.id = 'asana-project-picker'
+  panel.setAttribute('aria-label', t('Choose Asana project'))
+  panel.hidden = true
   let displayedQuery = ''
-  return () => {
-    const linkedDetail = linkedTask?.id === state.detailId && linkedTask.project === state.project?.id
-    filters.hidden = linkedDetail
+  function update() {
     if (search.input.value !== state.projectQuery) search.input.value = state.projectQuery
     const current = state.projectQuery.trim() ? null : state.project
-    const list = current && !state.projects.some(project => project.id === current.id)
+    const results = current && !state.projects.some(project => project.id === current.id)
       ? [...state.projects, current] : state.projects
-    const results = linkedDetail && state.project ? [state.project] : list
     const message = state.projectProblem ? translateError(state.projectProblem, locale) : t('No matching projects.')
     const scroll = displayedQuery === state.projectQuery ? projects.scrollTop : 0
     displayedQuery = state.projectQuery
     if (state.projectLoading && !results.length) projects.replaceChildren(skeleton('projects'))
     else {
-      const notices = state.projectProblem || (!results.length && !state.problem) ? [element('p', state.projectProblem ? 'error' : 'empty', message)] : []
+      const notices = state.projectProblem || !results.length ? [element('p', state.projectProblem ? 'error' : 'empty', message)] : []
       projects.replaceChildren(...results.map(project => {
         const name = element('span', 'project-result-name', project.name)
         if (project.workspaceName) name.append(element('small', '', project.workspaceName))
         const node = button('project-result', () => {
           if (state.busy) return
-          if (linkedDetail) void openInEditor(node)
-          else void model.bindProject(project)
+          void model.bindProject(project)
         }, element('span', 'project-mark', icon('project')), name)
         node.dataset.focus = `project-${project.id}`
         node.setAttribute('aria-disabled', String(state.busy))
@@ -534,6 +548,7 @@ function projectSearch(target: HTMLElement) {
     }
     projects.scrollTop = scroll
   }
+  return { panel, input: search.input, update }
 }
 
 function imageAttachments(images: NonNullable<IssueDetail['images']>, inline = false) {
@@ -955,7 +970,7 @@ function waitingForTask() {
   return () => {}
 }
 
-const screens = { tasks: taskTable, projects: projectPicker, detail: taskDetail, settings: connectionSettings, waiting: waitingForTask }
+const screens = { tasks: taskTable, detail: taskDetail, settings: connectionSettings, waiting: waitingForTask }
 let screen: keyof typeof screens | 'loading' | undefined
 let updating = false
 let update = () => {}
@@ -978,11 +993,9 @@ function render() {
   const inspecting = Boolean(editorDocument && !linkedTask && !state.settings && state.detailId)
   const wasInspecting = !taskInspector.hidden
   const next = state.settings ? 'settings' : state.detailId && !inspecting ? 'detail' : !editorDocument ? 'waiting'
-    : !state.config ? 'loading' : state.picker ? 'projects' : 'tasks'
+    : !state.config ? 'loading' : 'tasks'
   taskInspector.hidden = !inspecting
   editorWorkspace.toggleAttribute('data-task-inspector', inspecting)
-  projectNav.hidden = !editorDocument || next === 'loading' || next === 'settings'
-  editorWorkspace.toggleAttribute('data-projects-visible', !projectNav.hidden)
   refresh.hidden = !state.config?.configured || state.settings || next === 'waiting'
   openEditor.hidden = next === 'waiting' || Boolean(state.editorSidebar)
   refresh.disabled = state.busy
@@ -991,7 +1004,9 @@ function render() {
   error.hidden = !state.problem
   error.textContent = state.problem ? translateError(state.problem, locale) : ''
   const previous = screen
-  const focus = (document.activeElement as HTMLElement | null)?.dataset.focus
+  const active = document.activeElement
+  const focus = active instanceof HTMLElement ? active.dataset.focus : undefined
+  const focusWasInPicker = Boolean(active?.closest('.project-picker'))
   if (next !== screen) {
     if (screen === 'tasks') { subtaskObserver?.disconnect(); subtaskObserver = undefined }
     if (screen === 'tasks') listScroll = main.scrollTop
@@ -1008,18 +1023,17 @@ function render() {
     taskInspector.replaceChildren()
     updateInspector = undefined
   }
-  if (!projectNav.hidden) updateProjectNav?.()
   if (next !== previous) {
     main.scrollTop = next === 'tasks' ? listScroll : 0
-    if (next === 'tasks' && listTask) {
+    if (next === 'tasks' && listTask && !state.picker) {
       main.querySelector<HTMLElement>(`[data-focus="task-${CSS.escape(listTask)}"]`)?.focus({ preventScroll: true })
-    } else if (next === 'projects' && previous === 'tasks') {
-      main.querySelector<HTMLInputElement>('input')?.focus()
     }
   }
-  if (focus && (next === previous || focus.startsWith('project-'))) {
+  if (focusWasInPicker && next === 'tasks' && !state.picker) {
+    main.querySelector<HTMLElement>('[data-focus="choose-project"]')?.focus({ preventScroll: true })
+  } else if (focus && next === previous && (document.activeElement === active || document.activeElement === document.body)) {
     const target = editorWorkspace.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focus)}"]`)
-    const search = !projectNav.hidden && focus.startsWith('project-') ? projectNav.querySelector('input') : null
+    const search = state.picker && focus.startsWith('project-') ? main.querySelector<HTMLInputElement>('.project-picker input') : null
     const restoreFocus = target ?? search
     restoreFocus?.focus({ preventScroll: true })
   }
@@ -1041,6 +1055,12 @@ function render() {
   }
   checkPagination()
 }
+
+document.addEventListener('click', event => {
+  if (screen === 'tasks' && state.picker && event.target instanceof Element && !event.target.closest('.project-heading')) {
+    model.closeProjectPicker()
+  }
+})
 
 const workspace = frame.on('workspace.changed', ({ context }) => {
   const id = context?.workspaceId || null

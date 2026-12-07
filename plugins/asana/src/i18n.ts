@@ -45,7 +45,6 @@ const messages = new Map([
   ['Disconnect', { 'zh-TW': '中斷連線', 'zh-CN': '断开连接' }],
   ['Back to tasks', { 'zh-TW': '返回任務列表', 'zh-CN': '返回任务列表' }],
   ['Close task', { 'zh-TW': '關閉任務詳情', 'zh-CN': '关闭任务详情' }],
-  ['Resize projects', { 'zh-TW': '調整專案欄寬度', 'zh-CN': '调整项目栏宽度' }],
   ['Resize task details', { 'zh-TW': '調整任務詳情寬度', 'zh-CN': '调整任务详情宽度' }],
   ['Expand subtasks', { 'zh-TW': '展開子任務', 'zh-CN': '展开子任务' }],
   ['Collapse subtasks', { 'zh-TW': '收合子任務', 'zh-CN': '收起子任务' }],
