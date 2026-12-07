@@ -147,6 +147,13 @@ svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColo
 .section-toggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 38px; padding: 0 var(--task-gutter, 12px); font-size: 14px; overflow-wrap: anywhere; }
 button.section-toggle:hover { background: var(--hover); }
 .section-toggle svg, .section-count { color: var(--muted); }
+button.section-toggle > svg {
+  box-sizing: content-box;
+  margin: -6px -2px;
+  padding: 6px 2px;
+  border-radius: 6px;
+}
+button.section-toggle:is(:hover, :focus-visible) > svg { background: var(--quiet-hover); color: var(--text); }
 .section-count { font-weight: 400; font-size: 11px; }
 .task-row {
   --task-inset: calc(var(--task-gutter, 16px) + var(--task-depth, 0) * var(--task-indent, 18px));
