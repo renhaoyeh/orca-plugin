@@ -15,7 +15,7 @@ const modelSelection = `**Model selection**
 
 **Worker launch** (overrides the orchestration guide's "add --model only if the user named one"; these tiers count as the user naming a model)
 
-Every \`worker-start\` and \`agent launch\` MUST pass \`--model\` and \`--effort\`. Omitting \`--model\` launches the agent's default, which can be its top tier (Claude defaults to Opus).
+Every \`worker-start\` and \`agent launch\` MUST pass \`--model\` and \`--effort\`. Omitting \`--model\` launches whatever default Orca lists for that agent, often a higher tier than the task needs.
 
 - Run \`orca agent models --agent <agent>\` once per session before the first launch.
 - Pass the tier's family alias when the list has one (Claude: \`haiku\` / \`sonnet\` / \`opus\`); otherwise pass the newest listed ID of the tier family (Codex: Luna / Sol / Terra).
