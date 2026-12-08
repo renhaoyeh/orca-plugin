@@ -14,19 +14,20 @@ const modelSelection = `**Model selection**
 
 **Worker launch** (overrides the orchestration guide's "add --model only if the user named one"; these tiers count as the user naming a model)
 
-Every \`worker-start\` and \`agent launch\` MUST pass \`--model\` and \`--effort\`. Omitting \`--model\` launches the agent's default, which is the top tier.
+Every \`worker-start\` and \`agent launch\` MUST pass \`--model\` and \`--effort\`. Omitting \`--model\` launches the agent's default, which can be its top tier (Claude defaults to Opus).
 
 - Run \`orca agent models --agent <agent>\` once per session before the first launch.
-- Pass the tier's family alias when the list has one (Claude: \`haiku\` / \`sonnet\` / \`opus\`); otherwise pass the newest listed ID of the tier family (Codex: Luna / Sol / Astra).
+- Pass the tier's family alias when the list has one (Claude: \`haiku\` / \`sonnet\` / \`opus\`); otherwise pass the newest listed ID of the tier family (Codex: Luna / Sol / Terra).
 - Never copy model IDs or version numbers from memory or these instructions; Orca's list changes as models update. If a family is not listed, use the closest available model for the task's complexity.
 
-| Task                                                  | Claude          | Codex       |
-| ----------------------------------------------------- | --------------- | ----------- |
-| Small, well-defined or mechanical change              | \`haiku\` low     | Luna low    |
-| Routine implementation, focused tests, routine review | \`sonnet\` medium | Sol medium  |
-| Complex design or high-risk review                    | \`opus\` medium   | Astra high  |
+| Task                                                          | Claude          | Codex        |
+| ------------------------------------------------------------- | --------------- | ------------ |
+| Small, well-defined or mechanical change                      | \`haiku\` low     | Luna low     |
+| Routine implementation, focused tests, routine review         | \`sonnet\` medium | Sol medium   |
+| Browser verification of a running site through Orca's browser | \`sonnet\` medium | Terra medium |
+| Complex design or high-risk review                            | \`opus\` medium   | Sol high     |
 
-When unsure, use the middle row.`
+When unsure, use the routine row. The verification worker reports evidence; the coordinator decides the verdict.`
 
 const verification = `**Verification**
 
