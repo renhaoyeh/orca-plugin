@@ -2,7 +2,9 @@ const ruleHeading = 'orca-agent-rule'
 const workflow = `## ${ruleHeading}
 
 - In an Orca worktree or with an Orca Task and Dispatch ID, use Orca's built-in orchestration guide for the dispatch procedure. Run "orca skills get orchestration" to read the guide shipped with the CLI.
-- Follow the user's model, effort, account, and delegation preferences. When delegation fits, assign bounded implementation and focused tests to one worker. The coordinator owns planning, scope, and final verification.`
+- Follow the user's model, effort, account, and delegation preferences. The coordinator clarifies requirements, sets scope and acceptance criteria, and decides what to dispatch. The worker implements the assignment, runs focused tests, and reports results or blockers.
+- After Orca confirms the dispatch and you have handled any immediate follow-up in its receipt, briefly tell the user what was assigned and end the current turn. Leave progress monitoring to Orca so the user can keep using the chat.
+- When Orca wakes the coordinator with a question or blocker, resolve it or ask the user for the decision needed. When the worker reports completion, verify the result against the acceptance criteria and report the outcome to the user.`
 
 const modelSelection = `**Model selection**
 
