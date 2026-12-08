@@ -10,13 +10,18 @@ test('lists all gh accounts as safe metadata only and does not switch accounts o
   assert.deepEqual(accounts, [{ host: 'github.com', login: 'personal', available: true }, { host: 'github.com', login: 'work', available: false }])
   assert.deepEqual(command, ['gh', 'auth', 'status', '--json', 'hosts', '--jq', '[.hosts[][] | {host,login,state}]'])
 })
-test('loads the selected public profile even if it is not the active gh account; private email stays blank', async () => {
+test('loads the selected public profile even if it is not the active gh account', async () => {
   const author = await readGitHubAuthor({ host: 'github.com', login: 'work' }, { execute: async (bin, args) => {
-    assert.deepEqual(args, ['api', 'users/work', '--hostname', 'github.com', '--jq', '{login,name,email}'])
-    return { stdout: JSON.stringify({ login: 'work', name: null, email: null }) }
+    assert.deepEqual(args, ['api', 'users/work', '--hostname', 'github.com', '--jq', '{id,login,name,email}'])
+    return { stdout: JSON.stringify({ id: 42, login: 'work', name: 'Work Name', email: 'work@example.test' }) }
   } })
-  assert.deepEqual(author, { name: 'work', email: '' })
+  assert.deepEqual(author, { name: 'Work Name', email: 'work@example.test' })
   await assert.rejects(readGitHubAuthor({ host: 'github.com', login: 'work' }, { execute: async () => ({ stdout: '{"login":"wrong"}' }) }), /does not match/)
+})
+test('a private email becomes the noreply address on github.com and stays blank on other hosts', async () => {
+  const execute = async () => ({ stdout: JSON.stringify({ id: 42, login: 'Work', name: null, email: null }) })
+  assert.deepEqual(await readGitHubAuthor({ host: 'github.com', login: 'work' }, { execute }), { name: 'work', email: '42+Work@users.noreply.github.com' })
+  assert.deepEqual(await readGitHubAuthor({ host: 'git.example.test', login: 'work' }, { execute }), { name: 'work', email: '' })
 })
 test('invalid account input never executes a command; CLI failures do not leak output', async () => {
   let ran = false

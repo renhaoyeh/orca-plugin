@@ -25,10 +25,13 @@ export async function listGitHubAccounts(options: CommandOptions = {}) {
 }
 export async function readGitHubAuthor(account: PushAccount, options: CommandOptions = {}) {
   if (!parsePushAccount(account)) throw Error('Invalid GitHub account.')
-  const profile = record(await gh(['api', `users/${account.login}`, '--hostname', account.host, '--jq', '{login,name,email}'], options))
+  const profile = record(await gh(['api', `users/${account.login}`, '--hostname', account.host, '--jq', '{id,login,name,email}'], options))
   if (typeof profile.login !== 'string' || profile.login.toLowerCase() !== account.login.toLowerCase()) throw Error('GitHub profile does not match the selected account.')
+  const email = typeof profile.email === 'string' ? profile.email.trim() : ''
+  // github.com accepts this address for commits when the account keeps its email private.
+  const noreply = account.host === 'github.com' && Number.isSafeInteger(profile.id) ? `${profile.id}+${profile.login}@users.noreply.github.com` : ''
   return {
     name: typeof profile.name === 'string' && profile.name.trim() ? profile.name.trim() : account.login,
-    email: typeof profile.email === 'string' ? profile.email.trim() : '',
+    email: email || noreply,
   }
 }

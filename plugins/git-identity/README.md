@@ -1,7 +1,7 @@
 # Git Identity
 
-Inspect and edit a repository's commit author, import a public profile from a
-`gh` account, and save an author or push binding in Orca on macOS and Windows.
+Pick the `gh` account a repository pushes with and set its commit author from that
+account's profile, in Orca on macOS and Windows.
 Open the Git Identity panel from its command or panel entry.
 
 ## Development
@@ -21,21 +21,22 @@ for optional checking with a separately installed TypeScript (`tsc -p .`).
 
 ## Usage
 
-1. Open the Git Identity panel. The compact panel shows only the account picker and
-   name/email fields. The repository caption, technical scope, config origin and full paths stay
-   out of the normal UI. Switching workspaces refreshes the current repository;
-   Refresh also reloads external config changes and `gh` accounts. No polling.
-2. Select an available **GitHub account** discovered by `gh auth status`. Switching
-   immediately sets this repository's default account; there is no extra Apply button.
-   Opening/refreshing restores the stored selection without writing config again.
-   Failed switches restore the prior selection. Its public profile then fills the
-   author draft: missing public name falls back to login, and missing public email
-   stays blank for manual entry. A failed profile read does not undo the account switch.
-3. **Save** explicitly saves the name/email draft. Account switching does not
-   automatically save author edits.
-4. Choose **Default** in the account picker to use the previous Git settings again.
-   There is no separate remove-binding button. Choose Default before uninstalling
-   if you want this plugin's repository routing removed.
+1. Open the Git Identity panel. It shows one card per account discovered by
+   `gh auth status`, with the commit author that account would set. The repository
+   caption, technical scope, config origin and full paths stay out of the normal UI.
+   Switching workspaces refreshes the current repository; Refresh also reloads external
+   config changes, `gh` accounts and their profiles. No polling.
+2. **Use** applies an account immediately: this repository pushes with it, and the commit
+   author is set from its `gh` profile (the login when there is no public name). When the
+   email is private, github.com accounts use `<id>+<login>@users.noreply.github.com`; on
+   other hosts the author is left unchanged. With a worktree or command-level author
+   override, only the push account changes.
+3. The bound account is marked **Active** and shows the author Git uses now. If it
+   switches but the author cannot be saved, or the author is changed elsewhere, the Active
+   card keeps **Use** to set its profile author again without rebinding.
+4. The last card, **None**, removes the push binding so Git uses your existing
+   credentials; the author stays as it is. It is Active when no account is bound. Choose
+   None before uninstalling if you want this plugin's repository routing removed.
 
 ## Git logo attribution
 
@@ -70,27 +71,27 @@ been edited externally, switching/removing refuses to overwrite them.
 Explicit per-command credentials, other applications' own authentication, worktree
 config overrides or more-specific URL rules can take precedence. Orca's native Push
 has not been end-to-end verified; a config binding is not proof it uses these rules.
-No push, commit, login or real credential lookup is performed automatically on Save.
+No push, commit, login or real credential lookup is performed when switching accounts.
 
-## Author editing and safety
+## Commit author and safety
 
-- Name/email saves affect future commits only; global/system settings and history stay
+- Name/email writes affect future commits only; global/system settings and history stay
   unchanged. Worktree/command-level author overrides are read-only rather than pretending
-  a repository-level edit wins. Worker identity environment overrides are flagged;
+  a repository-level write wins. Worker identity environment overrides are flagged;
   separate terminals or agents can have their own environments.
-- Both author edits and push binding changes use the standard Git `config.lock`, edit
+- Both author writes and push binding changes use the standard Git `config.lock`, edit
   a temporary config and publish atomically. Failed edits leave the original intact.
   Revisions, workspace changes, external locks and malformed input are checked.
 - SSH/paired/WSL workspaces, bare repositories and non-Git folders are unavailable.
   Symlinked repository config is refused rather than followed or replaced.
-- External config changes need Refresh; a stale draft is rejected when saving.
+- External config changes need Refresh; a write based on stale config is rejected.
 
 ## Access and verification
 
 Runs a trusted Node worker with the user's OS access. Its sole host capability is
 `workspace:read`, to find/revalidate the working tree. Git and gh subprocesses run
 outside host capability enforcement. Repository config is written only when the user
-switches the account, saves the author, or removes a binding. No terminal, agent, secret-storage or
+chooses Use on a card. No terminal, agent, secret-storage or
 plugin-storage capabilities are needed. The official `orca plugin open` CLI opens the
 panel. The worker restores missing macOS HOME or Windows profile paths so Git and
 gh can use the local user's configuration. On macOS the worker searches its
