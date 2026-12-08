@@ -28,7 +28,7 @@ Every \`worker-start\` and \`agent launch\` MUST pass \`--model\` and \`--effort
 | Browser verification of a running site through Orca's browser | \`sonnet\` medium | Terra medium |
 | Complex design or high-risk review                            | \`opus\` medium   | Sol high     |
 
-When unsure, use the routine row. The verification worker reports evidence; the coordinator decides the verdict.`
+When unsure, use the routine row.`
 
 const verification = `**Verification**
 
