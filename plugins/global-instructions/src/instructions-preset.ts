@@ -12,7 +12,9 @@ const modelSelection = `**Model selection**
 - Small, well-defined tasks: work directly with Luna (Codex) or Haiku (Claude) at low effort when supported. Use a lightweight worker at medium effort only if handing off bounded work saves time or tokens.
 - Routine work and routine reviews: favor Sol (Codex) or Sonnet (Claude) at medium effort. Keep straightforward work in one session. Escalate a blocked implementation from a lightweight worker to this tier if the work still warrants delegation.
 - Complex decisions or high-risk review: use Astra (Codex, high effort) or Opus (Claude, medium effort) when the risk or complexity justifies the cost.
-- Keep the coordinator's model family for workers by default. Use Standard speed and available model IDs when dispatching; honor explicit user choices first. If a named model is unavailable, select the closest available model in that family for the task's complexity.`
+- Keep the coordinator's model family for workers by default and use Standard speed; honor explicit user choices first.
+- Pass both --model and --effort on every "orca orchestration worker-start" and "orca agent launch". Without --model a worker runs the agent's default model, usually the top tier. The tiers above are the user's named model choice for the orchestration guide's "--model" rule.
+- Before the first launch in a session, run "orca agent models --agent <agent>" and pass the newest listed ID in the chosen tier's family. Never copy model IDs or version numbers from memory or these instructions; Orca's list changes as models update. If the family is not listed, select the closest available model for the task's complexity.`
 
 const verification = `**Verification**
 
