@@ -9,12 +9,24 @@ const workflow = `## ${ruleHeading}
 const modelSelection = `**Model selection**
 
 - Start with task complexity and minimize total tokens, including repeated context, reviews, and rework. Keep a tiny follow-up in the current session when handing it off would cost more. The current session's model is the coordinator; change it through Orca's model picker when appropriate.
-- Small, well-defined tasks: work directly with Luna (Codex) or Haiku (Claude) at low effort when supported. Use a lightweight worker at medium effort only if handing off bounded work saves time or tokens.
-- Routine work and routine reviews: favor Sol (Codex) or Sonnet (Claude) at medium effort. Keep straightforward work in one session. Escalate a blocked implementation from a lightweight worker to this tier if the work still warrants delegation.
-- Complex decisions or high-risk review: use Astra (Codex, high effort) or Opus (Claude, medium effort) when the risk or complexity justifies the cost.
+- Keep straightforward work in one session. Escalate a blocked implementation from a lightweight worker to the next tier if the work still warrants delegation.
 - Keep the coordinator's model family for workers by default and use Standard speed; honor explicit user choices first.
-- Pass both --model and --effort on every "orca orchestration worker-start" and "orca agent launch". Without --model a worker runs the agent's default model, usually the top tier. The tiers above are the user's named model choice for the orchestration guide's "--model" rule.
-- Before the first launch in a session, run "orca agent models --agent <agent>" and pass the newest listed ID in the chosen tier's family. Never copy model IDs or version numbers from memory or these instructions; Orca's list changes as models update. If the family is not listed, select the closest available model for the task's complexity.`
+
+**Worker launch** (overrides the orchestration guide's "add --model only if the user named one"; these tiers count as the user naming a model)
+
+Every \`worker-start\` and \`agent launch\` MUST pass \`--model\` and \`--effort\`. Omitting \`--model\` launches the agent's default, which is the top tier.
+
+- Run \`orca agent models --agent <agent>\` once per session before the first launch.
+- Pass the tier's family alias when the list has one (Claude: \`haiku\` / \`sonnet\` / \`opus\`); otherwise pass the newest listed ID of the tier family (Codex: Luna / Sol / Astra).
+- Never copy model IDs or version numbers from memory or these instructions; Orca's list changes as models update. If a family is not listed, use the closest available model for the task's complexity.
+
+| Task                                                  | Claude          | Codex       |
+| ----------------------------------------------------- | --------------- | ----------- |
+| Small, well-defined or mechanical change              | \`haiku\` low     | Luna low    |
+| Routine implementation, focused tests, routine review | \`sonnet\` medium | Sol medium  |
+| Complex design or high-risk review                    | \`opus\` medium   | Astra high  |
+
+When unsure, use the middle row.`
 
 const verification = `**Verification**
 
