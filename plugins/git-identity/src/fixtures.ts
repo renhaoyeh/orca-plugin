@@ -3,4 +3,4 @@ export const identity = {
   nameSource: { scope: 'global', origin: 'file:C:/Users/demo/.gitconfig' }, emailSource: { scope: 'local', origin: 'file:.git/config' },
   canSave: true, environmentOverride: false,
 }
-export const state = { workspaceId: 'w', workspaceName: 'Demo project', identity, problem: '' }
+export const state = { workspaceId: 'w', workspaceName: 'Demo project', identity, problem: '', pushBinding: null }

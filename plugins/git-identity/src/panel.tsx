@@ -52,8 +52,8 @@ async function applyAccount(account: PushAccount | null) {
       set(state, bound)
       if (bound.workspaceId !== workspaceId || !bound.identity) return
       current = bound.identity
+      switched = true
     }
-    switched = true
     if (account && current.canSave) {
       const known = read(profiles)[accountKey(account)]
       const author = known?.kind === 'loaded' ? known.author : await plugin.request('github.author', account)
@@ -87,7 +87,7 @@ export function setup(ctx: PanelContext) {
   ctx.subscriptions.push(on('workspace.changed', ({ context }) => {
     const key = context?.workspaceId ?? null
     if (key === previous || key === read(state)?.workspaceId) { previous = key; return }
-    previous = key; void refresh()
+    previous = key; void refresh(); void refreshAccounts()
   }))
   void refresh(); void refreshAccounts()
   return () => { revision++; accountRevision++ }
@@ -141,7 +141,8 @@ export default function Panel() {
         const usable = (!active || stale) && !unmanaged && row.available
         return card(key, row.login, describe(row, active), active, usable ? () => applyAccount({ host: row.host, login: row.login }) : undefined)
       })}
-      {card('none', t('None'), bound ? t('Push with your existing Git credentials') : authorText(identity), !bound, bound && !unmanaged ? () => applyAccount(null) : undefined)}
+      {/* `undefined` means the binding could not be read (the problem callout says why), so None is not claimed. */}
+      {card('none', t('None'), bound === null ? authorText(identity) : t('Push with your existing Git credentials'), bound === null, bound && !unmanaged ? () => applyAccount(null) : undefined)}
       {loading && <Text muted size="sm">{t('Reading gh accounts…')}</Text>}
       {read(githubProblem) && <Text muted size="sm">{t(read(githubProblem))}</Text>}
       {!loading && !read(githubProblem) && rows.length === 0 && <Text muted size="sm">{t('No gh accounts found. Run gh auth login, then refresh.')}</Text>}

@@ -30,8 +30,10 @@ export async function readGitHubAuthor(account: PushAccount, options: CommandOpt
   const email = typeof profile.email === 'string' ? profile.email.trim() : ''
   // github.com accepts this address for commits when the account keeps its email private.
   const noreply = account.host === 'github.com' && Number.isSafeInteger(profile.id) ? `${profile.id}+${profile.login}@users.noreply.github.com` : ''
+  const name = typeof profile.name === 'string' ? profile.name.trim() : ''
   return {
-    name: typeof profile.name === 'string' && profile.name.trim() ? profile.name.trim() : account.login,
+    // Git rejects these display names as authors, so use the login instead.
+    name: name && name.length <= 200 && !/[\x00-\x1f\x7f<>]/.test(name) ? name : account.login,
     email: email || noreply,
   }
 }

@@ -100,7 +100,7 @@ test('a failed bind keeps the previous account active and saves nothing', async 
   await view.press(use('other'))
   assert.equal(saves, 0)
   assert.ok(view.find(none))
-  assert.ok(view.find(use('other')))
+  assert.equal(view.find(use('other'))?.props.disabled, false, 'buttons are enabled again after a failure')
   assert.ok(shows(view, /Git config locked/))
   assert.equal(view.find({ text: 'Saved.' }), null)
   await view.unmount()
@@ -187,6 +187,94 @@ test('externally changed push settings hide every Use button', async () => {
   assert.equal(view.find({ type: 'Button' }), null)
   assert.ok(shows(view, 'Active'))
   assert.ok(shows(view, /changed externally/))
+  await view.unmount()
+})
+
+test('Use skips the author write when the profile already matches', async () => {
+  const calls: string[] = []
+  const matching = { ...state, identity: { ...state.identity, ...workAuthor() } }
+  const view = await mount(panel, { host: mockHost({ requests: {
+    'identity.read': () => matching,
+    'github.accounts': workRows,
+    'github.author': workAuthor,
+    'github.bind': () => { calls.push('bind'); return { ...matching, pushBinding: { ...work, managed: true } } },
+    'identity.save': () => { calls.push('save'); return matching },
+  } }) })
+  await view.press(use('work'))
+  assert.deepEqual(calls, ['bind'])
+  assert.ok(shows(view, 'Saved.'))
+  await view.unmount()
+})
+
+test('the active card offers Use only for a savable profile author with an email', async () => {
+  const cases = [
+    { identity: { ...boundState.identity, canSave: false }, author: workAuthor() },
+    { identity: boundState.identity, author: { name: 'Work Author', email: '' } },
+  ]
+  for (const { identity, author } of cases) {
+    const view = await mount(panel, { host: mockHost({ requests: {
+      'identity.read': () => ({ ...boundState, identity }),
+      'github.accounts': workRows,
+      'github.author': () => author,
+    } }) })
+    assert.ok(shows(view, 'Active'))
+    assert.equal(view.find(use('work')), null)
+    await view.unmount()
+  }
+})
+
+test('a failed author save on the active card does not claim an account switch', async () => {
+  const view = await mount(panel, { host: mockHost({ requests: {
+    'identity.read': () => boundState,
+    'github.accounts': workRows,
+    'github.author': workAuthor,
+    'identity.save': () => { throw Error('Config is locked') },
+  } }) })
+  await view.press(use('work'))
+  assert.ok(shows(view, /Config is locked/))
+  assert.equal(view.find({ text: /account was switched/ }), null)
+  await view.unmount()
+})
+
+test('a binding that cannot be read does not mark None active or offer it', async () => {
+  const view = await mount(panel, { host: mockHost({ requests: {
+    'identity.read': () => ({ ...state, pushBinding: undefined, problem: 'GitHub binding metadata is invalid. Inspect repository config before changing the binding.' }),
+    'github.accounts': workRows,
+    'github.author': workAuthor,
+  } }) })
+  assert.equal(view.find({ text: 'Active' }), null)
+  assert.equal(view.find(none), null)
+  await view.unmount()
+})
+
+test('a response for a previous workspace is ignored after the workspace changes', async () => {
+  let finishBind: ((value: unknown) => void) | undefined
+  let saves = 0
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+  const within = <T,>(promise: Promise<T>) => Promise.race([promise, new Promise<never>((_, reject) => setTimeout(() => reject(Error('Timed out')), 5000))])
+  const other = { ...state, workspaceId: 'w2', identity: { ...state.identity, name: 'Other Author', revision: 'other' } }
+  let current: typeof state = state
+  const view = await mount(panel, { host: mockHost({ requests: {
+    'identity.read': () => current,
+    'github.accounts': workRows,
+    'github.author': workAuthor,
+    'github.bind': () => new Promise(resolve => { finishBind = resolve }),
+    'identity.save': () => { saves++; return current },
+  } }) })
+  // Neither press nor emit settles while bind is pending, so resolve bind before awaiting them.
+  const pressing = view.press(use('work'))
+  for (let i = 0; !finishBind && i < 100; i++) await tick()
+  assert.ok(finishBind, 'bind was requested')
+  current = other
+  const emitting = view.emit('workspace.changed', { context: { workspaceId: 'w2', branch: 'main', displayName: 'Other', terminals: [] } })
+  await tick()
+  finishBind(boundState)
+  await within(Promise.all([pressing, emitting]))
+  await within(view.settled())
+  assert.equal(saves, 0)
+  assert.ok(shows(view, 'Other Author <demo@example.test>'))
+  assert.equal(view.find({ text: 'Active' }) !== null && view.find(none) === null, true, 'None stays active for the new workspace')
+  assert.equal(view.find(use('work'))?.props.disabled, false)
   await view.unmount()
 })
 

@@ -22,6 +22,14 @@ test('a private email becomes the noreply address on github.com and stays blank 
   const execute = async () => ({ stdout: JSON.stringify({ id: 42, login: 'Work', name: null, email: null }) })
   assert.deepEqual(await readGitHubAuthor({ host: 'github.com', login: 'work' }, { execute }), { name: 'work', email: '42+Work@users.noreply.github.com' })
   assert.deepEqual(await readGitHubAuthor({ host: 'git.example.test', login: 'work' }, { execute }), { name: 'work', email: '' })
+  const noId = async () => ({ stdout: JSON.stringify({ id: 'x', login: 'work', name: null, email: null }) })
+  assert.deepEqual(await readGitHubAuthor({ host: 'github.com', login: 'work' }, { execute: noId }), { name: 'work', email: '' })
+})
+test('a display name Git cannot store as an author falls back to the login', async () => {
+  for (const name of ['Jane <JD>', 'Tab\tName', 'x'.repeat(201)]) {
+    const execute = async () => ({ stdout: JSON.stringify({ id: 1, login: 'jane', name, email: 'jane@example.test' }) })
+    assert.deepEqual(await readGitHubAuthor({ host: 'github.com', login: 'jane' }, { execute }), { name: 'jane', email: 'jane@example.test' })
+  }
 })
 test('invalid account input never executes a command; CLI failures do not leak output', async () => {
   let ran = false

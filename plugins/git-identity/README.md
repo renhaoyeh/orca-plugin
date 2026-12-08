@@ -33,7 +33,9 @@ for optional checking with a separately installed TypeScript (`tsc -p .`).
    override, only the push account changes.
 3. The bound account is marked **Active** and shows the author Git uses now. If it
    switches but the author cannot be saved, or the author is changed elsewhere, the Active
-   card keeps **Use** to set its profile author again without rebinding.
+   card keeps **Use** to set its profile author again without rebinding. If the profile
+   itself could not be read, choose Refresh first. Display names Git cannot store (angle
+   brackets, control characters, over 200 characters) are replaced by the login.
 4. The last card, **None**, removes the push binding so Git uses your existing
    credentials; the author stays as it is. It is Active when no account is bound. Choose
    None before uninstalling if you want this plugin's repository routing removed.
