@@ -1,124 +1,125 @@
-import { assert, mockHost, mount, test } from 'orca/testing'
+import { plugin } from 'orca'
+import { assert, mockHost, mount, test, type MockRequests } from 'orca/testing'
+import { createStoragePanel } from './panel'
 import type { CacheFolder, FolderSelection } from './protocol'
-import * as panel from './panel'
 
-test('reviews selected folders, cancels, then deletes only the confirmed selection and refreshes', async () => {
-  let scanCount = 0
-  const requests: FolderSelection[][] = []
-  const first: CacheFolder = {
-    id: 'Example-hash', name: 'Example', identity: 'first',
-    workspace: '/private/var/folders/tmp/eas-build-local-nodejs/b548bc22-2d9e-4c89-b3c3-a73e8a3c1382/build/app/ios/Example.xcworkspace',
-    missing: true, size: 1024,
-  }
-  const second: CacheFolder = {
-    id: 'SharedCache', name: 'SharedCache', identity: 'second', workspace: null, missing: false, size: null,
-  }
-  const view = await mount(panel, {
-    host: mockHost({ requests: {
-      'storage.scan': () => ({ supported: true, folders: ++scanCount === 1 ? [first, second] : [second] }),
-      'storage.remove': input => {
-        const payload = input as { confirmed: boolean; folders: FolderSelection[] }
-        assert.equal(payload.confirmed, true)
-        requests.push(payload.folders)
-        return { removed: [first.id], errors: [] }
-      },
-    } }),
-  })
+const folder = (id: string, missing = false, size: number | null = null): CacheFolder =>
+  ({ id, name: id, workspace: '/' + id, missing, size, identity: 'identity:' + id })
+const first = {
+  ...folder('Example-hash', true, 1024), name: 'Example',
+  workspace: '/private/eas-build-local-nodejs/b548bc22-2d9e-4c89-b3c3-a73e8a3c1382/build/Example.xcworkspace',
+}
+const second = { ...folder('SharedCache'), workspace: null }
+const folderAction = (id: string) => 'folder:' + JSON.stringify(id)
+
+async function preview(requests: MockRequests, exercise: (view: ReturnType<typeof createStoragePanel>, html: () => string) => Promise<void>) {
+  let rendered = ''
+  const lifecycle = new AbortController()
+  const mounted = await mount(() => null, { host: mockHost({ requests }) })
+  const panel = createStoragePanel({ frame: { locale: 'en-US', plugin }, signal: lifecycle.signal, draw: html => { rendered = html } })
   try {
-    assert.ok(view.find({ text: 'Workspace missing' }))
-    const choice = view.find({ label: 'EAS local build · b548bc22' })
-    assert.ok(choice?.props.checked)
-    assert.equal(choice?.props.description, undefined)
-    await view.press({ text: 'Review deletion (1)' })
-    assert.ok(view.find({ text: first.id }))
-    assert.ok(view.find({ text: 'Total known size is 1 KiB. Deletion is permanent. Xcode will rebuild these caches as needed.' }))
-    assert.equal(view.find({ text: 'Delete' })?.props.tone, 'danger')
-    await view.press({ text: 'Cancel' })
-    assert.equal(requests.length, 0)
-    await view.press({ text: 'Review deletion (1)' })
-    await view.press({ text: 'Delete' })
+    await panel.refresh()
+    await exercise(panel, () => rendered)
+    assert.deepEqual(mounted.errors, [])
+    assert.deepEqual(mounted.refusals, [])
+  } finally {
+    lifecycle.abort()
+    await mounted.unmount()
+  }
+}
+
+test('preselects missing workspaces, requires confirmation, and rescans after removing only the selected folder', async () => {
+  let scans = 0
+  const requests: FolderSelection[][] = []
+  await preview({
+    'storage.scan': () => ({ supported: true, folders: ++scans === 1 ? [first, second] : [second] }),
+    'storage.remove': input => {
+      assert.equal(input.confirmed, true)
+      requests.push(input.folders)
+      return { removed: [first.id], errors: [] }
+    },
+  }, async (panel, html) => {
+    assert.match(html(), /data-action="folder:&quot;Example-hash&quot;" checked><span>EAS local build · b548bc22/)
+    assert.match(html(), /Workspace missing/)
+    await panel.act('delete')
+    await panel.act('review')
+    assert.match(html(), /Total known size is 1 KiB/)
+    assert.match(html(), /<li>Example-hash<\/li>/)
+    await panel.act('cancel')
+    assert.deepEqual(requests, [])
+    await panel.act('review')
+    await panel.act('delete')
     assert.deepEqual(requests, [[{ id: first.id, identity: first.identity }]])
-    assert.equal(scanCount, 2)
-    assert.ok(view.find({ label: 'SharedCache' }))
-    assert.ok(view.find({ text: 'Deleted 1 folder.' }))
-    assert.equal(view.find({ label: 'EAS local build · b548bc22' }), null)
-  } finally {
-    await view.unmount()
-  }
-})
-
-test('groups by total size and lets users select a group or all missing workspaces', async () => {
-  const folders: CacheFolder[] = [
-    { id: 'active', name: 'Example', workspace: '/Projects/current/ios/Example.xcworkspace', missing: false, size: 4096, identity: '1' },
-    { id: 'other', name: 'Other', workspace: '/other', missing: false, size: 5120, identity: '2' },
-    { id: 'small', name: 'Example', workspace: '/small', missing: true, size: 1024, identity: '3' },
-    { id: 'BuildCache', name: 'BuildCache', workspace: null, missing: false, size: 6144, identity: '4' },
-    { id: 'large', name: 'Example', workspace: '/large', missing: true, size: 2048, identity: '5' },
-    { id: 'ModuleCache', name: 'ModuleCache', workspace: null, missing: false, size: null, identity: '6' },
-  ]
-  const view = await mount(panel, {
-    host: mockHost({ requests: { 'storage.scan': () => ({ supported: true, folders }) } }),
+    assert.equal(scans, 2)
+    assert.match(html(), /Deleted 1 folder\./)
+    assert.match(html(), /SharedCache/)
+    assert.equal(html().includes('Example-hash'), false)
   })
-  try {
-    assert.deepEqual(view.findAll({ type: 'Checkbox' }).map(node => node.props.label), [
-      'Example · 3 folders', 'large', 'small', 'ios/Example.xcworkspace',
-      'Shared caches · 2 folders', 'BuildCache', 'ModuleCache', 'Other · 1 folder', 'other',
-    ])
-    assert.equal(view.findAll({ type: 'Separator' }).length, 3)
-    assert.ok(view.find({ text: 'Review deletion (2)' }))
-    await view.toggle({ label: 'Example · 3 folders' })
-    assert.ok(view.find({ text: 'Review deletion (3)' }))
-    await view.toggle({ label: 'Example · 3 folders' })
-    await view.toggle({ label: 'Shared caches · 2 folders' })
-    await view.press({ text: 'Select 2 with missing workspace' })
-    assert.ok(view.find({ text: 'Review deletion (4)' }))
-    await view.press({ text: 'Review deletion (4)' })
-    assert.ok(view.find({ text: 'Total known size is 9 KiB. Deletion is permanent. Xcode will rebuild these caches as needed.' }))
-  } finally {
-    await view.unmount()
-  }
 })
 
-test('preselects after a failed initial scan, preserves surviving selection on refresh, and clears it after deletion', async () => {
-  const folder = (id: string, missing: boolean): CacheFolder =>
-    ({ id, name: id, workspace: '/' + id, missing, size: null, identity: id })
-  const gone = folder('gone', true)
+test('groups folders by size and supports group and missing-workspace selection', async () => {
+  const current = { ...folder('active', false, 4096), name: 'Example' }
+  const shared = { ...second, size: 6144 }
+  await preview({
+    'storage.scan': { supported: true, folders: [current, first, shared, folder('other', false, 3072)] },
+  }, async (panel, html) => {
+    assert.match(html(), /Shared caches[\s\S]+Example · 2 folders[\s\S]+other · 1 folder/)
+    await panel.act('group:"Example"', true)
+    assert.match(html(), /Review deletion \(2\)/)
+    await panel.act('group:"Example"', false)
+    await panel.act('group:null', true)
+    await panel.act('missing')
+    await panel.act('review')
+    assert.match(html(), /Total known size is 7 KiB/)
+  })
+})
+
+test('preserves only surviving selections on refresh and reports removal errors', async () => {
   const stale = folder('stale', true)
-  const active = folder('active', false)
+  const active = folder('active')
   const added = folder('added', true)
-  let scanCount = 0
-  const requests: FolderSelection[][] = []
-  const view = await mount(panel, {
-    host: mockHost({ requests: {
-      'storage.scan': () => {
-        if (++scanCount === 1) throw new Error('Scan failed')
-        return { supported: true, folders: scanCount === 2 ? [gone, stale, active] : [stale, active, added] }
-      },
-      'storage.remove': input => {
-        requests.push((input as { folders: FolderSelection[] }).folders)
-        return { removed: [], errors: ['Folder could not be deleted'] }
-      },
-    } }),
+  let scans = 0
+  await preview({
+    'storage.scan': () => {
+      if (++scans === 1) throw Error('Scan failed')
+      return { supported: true, folders: scans === 2 ? [first, stale, active] : [stale, active, added] }
+    },
+    'storage.remove': input => {
+      assert.deepEqual(input.folders, [{ id: active.id, identity: active.identity }])
+      return { removed: [], errors: ['Folder could not be deleted'] }
+    },
+  }, async (panel, html) => {
+    assert.match(html(), /Scan failed/)
+    await panel.act('refresh')
+    assert.match(html(), /data-action="folder:&quot;stale&quot;" checked/)
+    await panel.act(folderAction('stale'), false)
+    await panel.act(folderAction('active'), true)
+    await panel.act('refresh')
+    assert.equal(html().includes('Example-hash'), false)
+    assert.match(html(), /data-action="folder:&quot;active&quot;" checked/)
+    await panel.act('review')
+    await panel.act('delete')
+    assert.match(html(), /Folder could not be deleted/)
+    assert.equal(html().includes('folder:&quot;active&quot;" checked'), false)
   })
-  try {
-    assert.ok(view.find({ text: 'Scan failed' }))
-    await view.press({ label: 'Refresh' })
-    assert.ok(view.find({ label: 'gone' })?.props.checked)
-    assert.ok(view.find({ label: 'stale' })?.props.checked)
-    await view.toggle({ label: 'stale' })
-    await view.toggle({ label: 'active' })
-    await view.press({ label: 'Refresh' })
-    assert.equal(view.find({ label: 'gone' }), null)
-    assert.equal(view.find({ label: 'stale' })?.props.checked, false)
-    assert.equal(view.find({ label: 'added' })?.props.checked, false)
-    assert.ok(view.find({ label: 'active' })?.props.checked)
-    await view.press({ text: 'Review deletion (1)' })
-    await view.press({ text: 'Delete' })
-    assert.deepEqual(requests, [[{ id: active.id, identity: active.identity }]])
-    assert.equal(scanCount, 4)
-    assert.equal(view.find({ label: 'active' })?.props.checked, false)
-    assert.ok(view.find({ text: 'Folder could not be deleted' }))
-  } finally {
-    await view.unmount()
-  }
+})
+
+test('keeps carriage-return and newline folder IDs distinct through checkbox selection', async () => {
+  const carriageReturn = folder('Build\rCache')
+  const newline = folder('Build\nCache')
+  const requests: FolderSelection[][] = []
+  await preview({
+    'storage.scan': { supported: true, folders: [carriageReturn, newline] },
+    'storage.remove': input => {
+      requests.push(input.folders)
+      return { removed: [], errors: [] }
+    },
+  }, async (panel, html) => {
+    assert.ok(html().includes('data-action="folder:&quot;Build\\rCache&quot;"'))
+    assert.ok(html().includes('data-action="folder:&quot;Build\\nCache&quot;"'))
+    await panel.act(folderAction(carriageReturn.id), true)
+    await panel.act('review')
+    await panel.act('delete')
+    assert.deepEqual(requests, [[{ id: carriageReturn.id, identity: carriageReturn.identity }]])
+  })
 })

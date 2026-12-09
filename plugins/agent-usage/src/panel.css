@@ -2,11 +2,20 @@
   color-scheme: light dark;
   font: 13px/1.5 var(--orca-font-sans, system-ui, sans-serif);
   color: var(--orca-foreground, light-dark(#171717, #eee));
-  background: var(--orca-background, light-dark(#fff, #181818));
+  background: light-dark(
+    color-mix(in srgb, var(--orca-background, #fff), var(--orca-foreground, #0a0a0a) 2%),
+    color-mix(in srgb, var(--orca-card, #171717), var(--orca-foreground, #f0f0f0) 2.5%)
+  );
   --border: var(--orca-border, light-dark(#ddd, #383838));
   --muted: var(--orca-muted-foreground, light-dark(#616161, #a8a8a8));
+  --surface: light-dark(
+    var(--orca-card, #fff),
+    color-mix(in srgb, var(--orca-card, #171717), var(--orca-foreground, #f0f0f0) 4%)
+  );
   --ring: var(--orca-ring, light-dark(#275cba, #9bbbff));
 }
+:root.dark { color-scheme: dark }
+:root.light { color-scheme: light }
 * { box-sizing: border-box }
 [hidden] { display: none !important }
 body { margin: 0; padding: 12px }
@@ -73,7 +82,7 @@ details p { margin-top: 4px }
 .column-label { margin-inline-end: 10px }
 .cards { display: grid; gap: 6px }
 .card {
-  background: var(--orca-card, light-dark(#fff, #1c1c1c));
+  background: var(--surface);
   color: var(--orca-card-foreground, light-dark(#171717, #eee));
   border: 1px solid var(--border);
   border-radius: 8px;

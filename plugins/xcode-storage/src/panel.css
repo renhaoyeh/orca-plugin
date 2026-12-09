@@ -1,0 +1,53 @@
+:root {
+  color-scheme: light dark;
+  font: 13px/1.5 var(--orca-font-sans, system-ui, sans-serif);
+  color: var(--orca-foreground, light-dark(#171717, #eee));
+  background: light-dark(
+    color-mix(in srgb, var(--orca-background, #fff), var(--orca-foreground, #0a0a0a) 2%),
+    color-mix(in srgb, var(--orca-card, #171717), var(--orca-foreground, #f0f0f0) 2.5%)
+  );
+  --border: var(--orca-border, light-dark(#ddd, #383838));
+  --muted: var(--orca-muted-foreground, light-dark(#616161, #a8a8a8));
+  --surface: light-dark(
+    var(--orca-card, #fff),
+    color-mix(in srgb, var(--orca-card, #171717), var(--orca-foreground, #f0f0f0) 4%)
+  );
+  --subtle: var(--orca-muted, light-dark(#f3f3f3, #222));
+  --ring: var(--orca-ring, light-dark(#275cba, #9bbbff));
+}
+:root.dark { color-scheme: dark }
+:root.light { color-scheme: light }
+* { box-sizing: border-box }
+body { margin: 0; padding: 12px }
+main { display: grid; gap: 10px; min-width: 0 }
+h1, h2, h3, p, pre { margin: 0; overflow-wrap: anywhere }
+h1 { font-size: 14px }
+h2, h3 { font-size: 13px }
+.row, .actions { display: flex; align-items: center; gap: 6px }
+.row { justify-content: space-between }
+.actions { flex-wrap: wrap }
+.cards { display: grid; gap: 6px }
+.card { padding: 7px 9px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px }
+.muted { color: var(--muted); font-size: 12px }
+button { padding: 3px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: inherit; font: inherit; cursor: pointer }
+button:hover:not(:disabled) { background: var(--orca-accent, light-dark(#ececec, #333)); color: var(--orca-accent-foreground, light-dark(#171717, #fff)) }
+button:disabled { opacity: .55; cursor: default }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px }
+.refresh { background: transparent; border-color: transparent; color: var(--muted); font-size: 16px; line-height: 1.25 }
+.badge { padding: 1px 6px; border-radius: 10px; background: var(--subtle); font-size: 11px }
+.callout { padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--subtle) }
+.danger { color: var(--orca-destructive, light-dark(#a22b37, #fb8894)) }
+.success { color: var(--orca-success, light-dark(#14623b, #86d6a8)) }
+section, .callout { display: grid; gap: 7px }
+.card { padding: 0; overflow: clip }
+.card:has(> h2) { padding: 7px 9px }
+.group, .folder { padding: 5px 8px }
+.group { background: var(--subtle) }
+.folder + .folder { border-top: 1px solid var(--border) }
+.folder-label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0 }
+.choice { display: flex; align-items: start; gap: 6px; cursor: pointer; min-width: 0 }
+.choice span { overflow-wrap: anywhere }
+.choice input { width: 15px; height: 15px; margin: 2px 0 0; flex: none; accent-color: var(--orca-primary, light-dark(#222, #ddd)) }
+.size { text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; flex: none }
+ul { margin: 0; padding-inline-start: 18px; overflow-wrap: anywhere }
+.delete { color: light-dark(#fff, #171717); background: var(--orca-destructive, light-dark(#a22b37, #fb8894)) }

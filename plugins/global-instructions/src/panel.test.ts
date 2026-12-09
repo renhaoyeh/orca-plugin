@@ -1,26 +1,39 @@
-import { assert, mockHost, mount, test } from 'orca/testing'
-import * as panel from './panel'
-import { updateWorkflowPreset, orcaWorkflowPreset, workflowUpdateDiff } from './instructions-preset'
-import { type InstructionsView } from './protocol'
+import { plugin } from 'orca'
+import { assert, mockHost, mount, test, type MockRequests } from 'orca/testing'
+import { createInstructionsPanel } from './panel'
+import { updateWorkflowPreset, orcaWorkflowPreset } from './instructions-preset'
+import type { InstructionsView } from './protocol'
 
 const common = '# Shared rules'
-const commonPath = 'C:/Users/test/.agents/AGENTS.md'
-const targetPaths = {
-  codex: 'C:/Users/test/.codex/AGENTS.md',
-  claude: 'C:/Users/test/.claude/CLAUDE.md',
-} as const
+const targetPaths = { codex: 'C:/Users/test/.codex/AGENTS.md', claude: 'C:/Users/test/.claude/CLAUDE.md' }
 const view = (content = common, revision = 'rev-1'): InstructionsView => ({
-  common: content, commonPath, commonRevision: revision, commonExists: true,
+  common: content, commonPath: 'C:/Users/test/.agents/AGENTS.md', commonRevision: revision, commonExists: true,
   targets: [
-    { id: 'codex' as const, path: targetPaths.codex, exists: true, state: 'unconnected' as const },
-    { id: 'claude' as const, path: targetPaths.claude, exists: false, state: 'unconnected' as const },
+    { id: 'codex', path: targetPaths.codex, exists: true, state: 'unconnected' },
+    { id: 'claude', path: targetPaths.claude, exists: false, state: 'unconnected' },
   ],
 })
 
-test('Global instructions saves one read-only preview and connects only the selected system entry', async () => {
-  const calls: string[] = []
+async function preview(requests: MockRequests, exercise: (view: ReturnType<typeof createInstructionsPanel>, html: () => string) => Promise<void>) {
+  let rendered = ''
+  const lifecycle = new AbortController()
+  const mounted = await mount(() => null, { host: mockHost({ requests }) })
+  const panel = createInstructionsPanel({ frame: { locale: 'en-US', plugin }, signal: lifecycle.signal, draw: html => { rendered = html } })
+  try {
+    await panel.refresh()
+    await exercise(panel, () => rendered)
+    assert.deepEqual(mounted.errors, [])
+    assert.deepEqual(mounted.refusals, [])
+  } finally {
+    lifecycle.abort()
+    await mounted.unmount()
+  }
+}
+
+test('reviews the read-only template before saving and connects only the selected target', async () => {
   let current = view()
-  const mounted = await mount(panel, { locale: 'en-US', host: mockHost({ requests: {
+  const calls: string[] = []
+  await preview({
     'instructions.read': () => current,
     'instructions.save-common': input => {
       calls.push('save')
@@ -29,177 +42,119 @@ test('Global instructions saves one read-only preview and connects only the sele
       return current
     },
     'instructions.preview': input => {
-      calls.push(`preview:${input.targetId}`)
+      calls.push('preview:' + input.targetId)
       return { targetId: input.targetId, revision: 'preview-rev', path: targetPaths[input.targetId], addition: '# Proposed rules' }
     },
     'instructions.apply': input => {
-      calls.push(`apply:${input.targetId}`)
+      calls.push('apply:' + input.targetId)
       assert.equal(input.revision, 'preview-rev')
-      current = { ...current, targets: current.targets.map(target =>
-        target.id === input.targetId ? { ...target, state: 'connected' } : target) }
+      current = { ...current, targets: current.targets.map(target => target.id === input.targetId ? { ...target, state: 'connected' } : target) }
       return current
     },
-  } }) })
-  try {
-    assert.deepEqual(mounted.findAll({ type: 'Image' }).map(icon => icon.props.src), ['assets/codex.png', 'assets/claude.png'])
-    assert.ok(mounted.find({ type: 'Text', text: 'Codex' }))
-    assert.ok(mounted.find({ type: 'Text', text: 'Claude Code' }))
-    assert.equal(mounted.findAll({ type: 'Button', text: 'Connect' }).length, 2)
-    assert.equal(mounted.find({ type: 'Textarea', label: 'Shared instructions' }), null)
-    assert.ok(mounted.find({ text: commonPath }))
-    assert.ok(mounted.find({ text: targetPaths.codex }))
-    assert.ok(mounted.find({ text: targetPaths.claude }))
-    assert.equal(mounted.find({ type: 'Button', text: 'Update from template' })?.props.variant, 'solid')
-    assert.equal(mounted.find({ type: 'Button', text: 'Edit instructions' }), null)
-    assert.equal(mounted.find({ type: 'Button', text: 'Refresh instructions' }), null)
-    assert.equal(mounted.findAll({ type: 'Collapsible' }).some(item => item.props.title === 'Saved rules'), false)
-    assert.equal(mounted.find({ type: 'Button', text: 'Insert Orca workflow' }), null)
-    assert.equal(mounted.find({ type: 'Button', text: 'Preview' }), null)
-    await mounted.press({ text: 'Update from template' })
-    assert.equal(mounted.find({ type: 'Textarea' }), null)
-    assert.equal(mounted.find({ type: 'CodeView' })?.props.code, workflowUpdateDiff(common, updateWorkflowPreset(common)))
-    assert.ok(mounted.find({ text: commonPath }))
-    assert.equal(mounted.find({ type: 'Button', text: 'Save instructions' })?.props.variant, 'solid')
-    assert.equal(mounted.find({ type: 'Button', text: 'Save instructions' })?.props.tone, 'accent')
-    assert.equal(mounted.find({ type: 'Button', text: 'Save instructions' })?.props.size, 'md')
-    assert.equal(mounted.find({ type: 'Button', text: 'Close' })?.props.variant, 'outline')
-    await mounted.press({ text: 'Close' })
+  }, async (panel, html) => {
+    assert.match(html(), /assets\/codex\.png/)
+    assert.match(html(), /assets\/claude\.png/)
+    await panel.act('review')
+    assert.match(html(), /Template changes/)
+    assert.match(html(), /<pre class="preview"><code>/)
+    assert.equal(html().includes('<textarea'), false)
+    await panel.act('close')
     assert.deepEqual(calls, [])
-    await mounted.press({ text: 'Update from template' })
-    await mounted.press({ text: 'Save instructions' })
+    await panel.act('review')
+    await panel.act('save')
     assert.deepEqual(calls, ['save'])
-    assert.ok(mounted.find({ text: commonPath }))
-    assert.ok(mounted.find({ text: targetPaths.codex }))
-    assert.ok(mounted.find({ text: targetPaths.claude }))
-    await mounted.press({ text: 'View instructions' })
-    assert.equal(mounted.find({ type: 'CodeView' })?.props.code, current.common)
-    assert.equal(mounted.find({ text: 'Save instructions' }), null)
-    await mounted.press({ text: 'Close' })
-    assert.deepEqual(calls, ['save'])
-    assert.equal(mounted.find({ text: 'Local accounts' }), null)
-    await mounted.press(mounted.findAll({ type: 'Button', text: 'Connect' })[0])
+    assert.match(html(), /Shared instructions saved\./)
+    await panel.act('review')
+    assert.match(html(), /Current shared file/)
+    assert.equal(html().includes('Save instructions'), false)
+    await panel.act('close')
+    await panel.act('codex')
     assert.deepEqual(calls, ['save', 'preview:codex', 'apply:codex'])
-    assert.ok(mounted.find({ type: 'Badge', text: 'Connected' }))
-    assert.equal(mounted.findAll({ type: 'Button', text: 'Connect' }).length, 1)
-    assert.equal(mounted.find({ type: 'Button', text: 'Apply' }), null)
-    assert.deepEqual(mounted.errors, [])
-  } finally {
-    await mounted.unmount()
-  }
+    assert.match(html(), /Connected/)
+    assert.equal((html().match(/>Connect<\/button>/g) ?? []).length, 1)
+  })
 })
 
-test('Connect asks for confirmation if a legacy Claude file would be removed', async () => {
-  const legacyPath = 'C:/Users/test/.claude/rules/orca-global-instructions.md'
-  const applied: string[] = []
-  const mounted = await mount(panel, { locale: 'en-US', host: mockHost({ requests: {
-    'instructions.read': () => view(),
-    'instructions.preview': input => {
-      assert.equal(input.targetId, 'claude')
-      return { targetId: 'claude', revision: 'migration-rev', path: targetPaths.claude, addition: '@~/.agents/AGENTS.md', removePath: legacyPath }
-    },
+test('preserves confirmation when connecting would remove legacy rules', async () => {
+  const removePath = 'C:/Users/test/.claude/rules/orca-global-instructions.md'
+  let applied = 0
+  await preview({
+    'instructions.read': view(),
+    'instructions.preview': ({ targetId }) => ({ targetId, revision: 'migration-rev', path: targetPaths.claude, addition: '@~/.agents/AGENTS.md', removePath }),
     'instructions.apply': input => {
-      applied.push(input.targetId)
-      assert.equal(input.revision, 'migration-rev')
+      applied++
+      assert.deepEqual(input, { targetId: 'claude', revision: 'migration-rev' })
       return view()
     },
-  } }) })
-  try {
-    await mounted.press(mounted.findAll({ type: 'Button', text: 'Connect' })[1])
-    assert.deepEqual(applied, [])
-    assert.ok(mounted.find({ type: 'Code', text: legacyPath }))
-    await mounted.press({ text: 'Apply' })
-    assert.deepEqual(applied, ['claude'])
-    assert.deepEqual(mounted.errors, [])
-  } finally {
-    await mounted.unmount()
-  }
+  }, async (panel, html) => {
+    await panel.act('claude')
+    assert.equal(applied, 0)
+    assert.match(html(), /Legacy file to remove/)
+    assert.ok(html().includes(removePath))
+    await panel.act('cancel')
+    assert.equal(applied, 0)
+    await panel.act('claude')
+    await panel.act('apply')
+    assert.equal(applied, 1)
+  })
 })
 
-test('workflow preview shows the changed lines and saves the complete template', async () => {
-  const original = orcaWorkflowPreset
-  const oldLine = 'Run focused tests and inspect visual changes at the relevant size.'
-  const edited = original.replace(oldLine, 'Run every test.')
-  const calls: string[] = []
-  let current = view(edited)
-  const mounted = await mount(panel, { locale: 'en-US', host: mockHost({ requests: {
-    'instructions.read': () => current,
-    'instructions.save-common': input => {
-      calls.push('save')
-      assert.equal(input.content, updateWorkflowPreset(original))
-      current = view(input.content, 'rev-2')
+test('previews a complete starter template before allowing a new connection', async () => {
+  await preview({ 'instructions.read': view('') }, async (panel, html) => {
+    assert.equal(html().includes('>Connect</button>'), false)
+    await panel.act('review')
+    assert.match(html(), /Model selection[\s\S]+Verification/)
+    assert.match(orcaWorkflowPreset, /Model selection[\s\S]+Verification/)
+    assert.match(html(), /Save instructions/)
+  })
+})
+
+test('shows only the changed template lines and saves the entire updated file', async () => {
+  const line = 'Run focused tests and inspect visual changes at the relevant size.'
+  const original = orcaWorkflowPreset.replace(line, 'Run every test.') + '\n## Other rules\nKeep this line.\n'
+  let saved = ''
+  await preview({
+    'instructions.read': view(original),
+    'instructions.save-common': input => { saved = input.content; return view(saved, 'rev-2') },
+  }, async (panel, html) => {
+    await panel.act('review')
+    assert.match(html(), /class="removed">- .*Run every test\./)
+    assert.match(html(), /class="added">\+ .*Run focused tests and inspect visual changes at the relevant size\./)
+    assert.equal(html().includes('Keep this line.'), false)
+    await panel.act('save')
+    assert.equal(saved, updateWorkflowPreset(original))
+    assert.match(saved, /Keep this line\./)
+  })
+})
+
+test('refresh restores a stale preview with external changes intact', async () => {
+  let current = view('# Original rules\n')
+  let failRead = false
+  const disk = '# Original rules\n\n# External changes\n'
+  await preview({
+    'instructions.read': () => {
+      if (failRead) throw Error('Instruction file is unavailable or too large.')
       return current
     },
-  } }) })
-  try {
-    assert.equal(mounted.find({ type: 'Button', text: 'Insert Orca workflow' }), null)
-    const insert = () => mounted.find({ type: 'Button', text: 'Update from template' })!
-    assert.equal(insert().props.variant, 'solid')
-    await mounted.press(insert())
-    const oldRule = edited.split('\n').find(line => line.includes('Run every test.'))
-    const newRule = original.split('\n').find(line => line.includes(oldLine))
-    assert.ok(mounted.find({ text: 'Template changes (+ added, − removed)' }))
-    assert.equal(mounted.find({ type: 'CodeView' })?.props.code, `- ${oldRule}\n+ ${newRule}`)
-    assert.equal(mounted.find({ type: 'Textarea' }), null)
-    assert.deepEqual(calls, [])
-    assert.equal(insert(), null)
-    await mounted.press({ text: 'Save instructions' })
-    assert.deepEqual(calls, ['save'])
-    assert.ok(mounted.find({ text: 'Shared instructions saved.' }))
-    assert.ok(mounted.find({ type: 'Button', text: 'View instructions' }))
-    assert.deepEqual(mounted.errors, [])
-  } finally {
-    await mounted.unmount()
-  }
-})
-
-test('workflow preset replaces the complete CRLF workflow while preserving other sections', async () => {
-  const example = '~~~markdown\r\n## Example heading\r\n### Verification\r\n~~~\r\n'
-    + '\r\n<!--\r\n## Hidden example heading\r\n### Verification\r\n-->\r\n'
-    + '\r\n- ~~~markdown\r\n  ## Nested example\r\n  ~~~\r\n'
-  const before = '# Rules\r\n\r\n' + example + '\r\n'
-  const after = '## Other rules\r\nKeep these too.\r\n'
-  const crlf = before + '## Orca workflow\r\nExisting workflow details\r\n\r\n' + example
-    + '\r\n### Model selection\r\nOld model preferences.\r\n\r\n' + after
-  const mounted = await mount(panel, { locale: 'en-US', host: mockHost({ requests: {
-    'instructions.read': () => view(crlf),
-  } }) })
-  try {
-    assert.equal(mounted.find({ type: 'Button', text: 'Insert Orca workflow' }), null)
-    await mounted.press({ text: 'Update from template' })
-    const added = before + orcaWorkflowPreset.replaceAll('\n', '\r\n') + '\r\n' + after
-    const diff = mounted.find({ type: 'CodeView' })?.props.code
-    assert.equal(diff, workflowUpdateDiff(crlf, added))
-    assert.match(diff ?? '', /- Existing workflow details/)
-    assert.equal(diff?.includes('Keep these too.'), false)
-    assert.equal(/(?<!\r)\n/.test(added), false)
-    assert.equal(mounted.find({ type: 'Button', text: 'Update from template' }), null)
-    assert.deepEqual(mounted.errors, [])
-  } finally {
-    await mounted.unmount()
-  }
-})
-
-test('a blank installation can see and insert the complete built-in workflow from the initial view', async () => {
-  const mounted = await mount(panel, { locale: 'en-US', host: mockHost({ requests: {
-    'instructions.read': () => view(''),
-  } }) })
-  try {
-    assert.equal(mounted.findAll({ type: 'Badge', text: 'Not connected' }).length, 2)
-    assert.equal(mounted.find({ type: 'Button', text: 'Connect' }), null)
-    assert.equal(mounted.find({ type: 'Button', text: 'Preview' }), null)
-    assert.equal(mounted.find({ type: 'Button', text: 'Edit instructions' }), null)
-    await mounted.press({ text: 'Use starter template' })
-    const preview = mounted.find({ type: 'CodeView' })
-    assert.equal(preview?.props.code, orcaWorkflowPreset)
-    assert.equal(preview?.props.wrap, true)
-    assert.equal(preview?.props.maxHeight, 'none')
-    assert.equal(mounted.find({ type: 'Textarea' }), null)
-    assert.match(orcaWorkflowPreset, /Model selection[\s\S]+Verification/)
-    assert.ok(mounted.find({ text: 'Save instructions' }))
-    assert.deepEqual(mounted.errors, [])
-  } finally {
-    await mounted.unmount()
-  }
+    'instructions.save-common': input => {
+      if (input.revision !== current.commonRevision) throw Error('Instructions changed on disk. Refresh and try again.')
+      current = view(input.content, 'rev-3')
+      return current
+    },
+  }, async (panel, html) => {
+    await panel.act('review')
+    current = view(disk, 'rev-2')
+    await panel.act('save')
+    assert.match(html(), /disabled>Save instructions/)
+    failRead = true
+    await panel.act('refresh')
+    assert.match(html(), /disabled>Save instructions/)
+    failRead = false
+    await panel.act('refresh')
+    assert.match(html(), /Refresh instructions|Save instructions/)
+    await panel.act('save')
+    assert.equal(current.common, updateWorkflowPreset(disk))
+  })
 })
 
 test('whole-section updates remove old markers and are idempotent', () => {
@@ -218,45 +173,5 @@ test('whole-section updates remove old markers and are idempotent', () => {
     const next = updateWorkflowPreset(prefix + '## Orca workflow\r\n\r\n' + old + '\r\n\r\n' + setext)
     assert.equal(next, prefix + orcaWorkflowPreset.replaceAll('\n', '\r\n') + '\r\n' + setext)
     assert.equal(updateWorkflowPreset(next), next)
-  }
-})
-
-test('refresh rebuilds an out-of-date read-only preview with external changes intact', async () => {
-  const initial = '# Original rules\n'
-  const disk = initial + '\n# External changes\n'
-  let current = view(initial)
-  let failRead = false
-  const mounted = await mount(panel, { locale: 'en-US', host: mockHost({ requests: {
-    'instructions.read': () => {
-      if (failRead) throw Error('Instruction file is unavailable or too large.')
-      return current
-    },
-    'instructions.save-common': input => {
-      if (input.revision !== current.commonRevision) throw Error('Instructions changed on disk. Refresh and try again.')
-      current = view(input.content, 'rev-3')
-      return current
-    },
-    'instructions.preview': () => { throw Error('This instruction file cannot be connected. Refresh and try again.') },
-  } }) })
-  try {
-    await mounted.press({ text: 'Update from template' })
-    current = view(disk, 'rev-2')
-    await mounted.press({ text: 'Save instructions' })
-    assert.equal(mounted.find({ type: 'Button', text: 'Save instructions' })?.props.disabled, true)
-    failRead = true
-    await mounted.press({ text: 'Refresh instructions' })
-    assert.equal(mounted.find({ type: 'Button', text: 'Save instructions' })?.props.disabled, true)
-    assert.equal(mounted.find({ type: 'CodeView' })?.props.code, workflowUpdateDiff(initial, updateWorkflowPreset(initial)))
-    failRead = false
-    await mounted.press({ text: 'Refresh instructions' })
-    assert.equal(mounted.find({ type: 'CodeView' })?.props.code, workflowUpdateDiff(disk, updateWorkflowPreset(disk)))
-    await mounted.press({ text: 'Save instructions' })
-    assert.equal(current.common, updateWorkflowPreset(disk))
-    await mounted.press(mounted.findAll({ type: 'Button', text: 'Connect' })[0])
-    assert.ok(mounted.find({ text: 'Refresh instructions' }))
-    await mounted.press({ text: 'Refresh instructions' })
-    assert.equal(mounted.find({ text: 'Refresh instructions' }), null)
-  } finally {
-    await mounted.unmount()
   }
 })

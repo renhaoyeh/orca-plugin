@@ -14,6 +14,16 @@
   --radius: var(--orca-radius, 6px);
   font: 13px/1.4 var(--orca-font-sans, system-ui, sans-serif);
 }
+:root[data-sidebar] {
+  --bg: light-dark(
+    color-mix(in srgb, var(--orca-background, #fff), var(--orca-foreground, #0a0a0a) 2%),
+    color-mix(in srgb, var(--orca-card, #171717), var(--orca-foreground, #f0f0f0) 2.5%)
+  );
+  --card: light-dark(
+    var(--orca-card, #fff),
+    color-mix(in srgb, var(--orca-card, #171717), var(--orca-foreground, #f0f0f0) 4%)
+  );
+}
 :root.dark { color-scheme: dark; }
 :root.light { color-scheme: light; }
 *, *::before, *::after { box-sizing: border-box; }

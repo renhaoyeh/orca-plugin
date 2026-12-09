@@ -9,6 +9,6 @@
   "pluginApi": 1,
   "main": "src/worker.ts",
   "contributes": {
-    "panels": [{ "id": "storage", "title": "Xcode Storage", "icon": "database", "entry": "src/panel.tsx", "ui": "components" }]
+    "panels": [{ "id": "storage", "title": "Xcode Storage", "icon": "database", "entry": "src/panel.html", "ui": "html" }]
   }
 }
