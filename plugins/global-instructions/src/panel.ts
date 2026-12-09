@@ -1,5 +1,5 @@
 import type { OrcaFrameApi } from 'orca/frame'
-import type { InstructionPreview, InstructionsView } from './protocol'
+import type { InstructionPreview, InstructionsView, McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest } from './protocol'
 import { translate } from './i18n'
 import { updateWorkflowPreset, workflowUpdateDiff } from './instructions-preset'
 
@@ -9,17 +9,34 @@ const stateLabels = {
 }
 const targetLabels = { codex: 'Codex', claude: 'Claude Code' }
 const knownErrors = [
+  'Open a workspace before launching an Agent.', "Allow Agent launch in this plugin's access review first.",
   'Instructions changed on disk. Refresh and try again.', 'Save shared instructions before connecting an account.',
   'This account is no longer available.', 'This instruction file cannot be connected. Refresh and try again.',
   'Close the Markdown code block or comment in CLAUDE.md before connecting.', 'Instruction path is unavailable or contains a link.',
   'Instruction file is unavailable or too large.', 'Instruction files must be UTF-8 Markdown.',
 ]
+const toolActionNames: readonly McpToolAction[] = ['install', 'update', 'uninstall']
+const mcpTools: readonly { id: McpToolId; server: string; name: string; repo: string }[] = [
+  { id: 'vs-mcp', server: 'visual-studio', name: 'VS MCP', repo: 'https://github.com/renhaoyeh/vs-mcp' },
+  { id: 'rl-devtools', server: 'rl-devtools', name: 'RL DevTools', repo: 'https://github.com/rldev2/rl-devtools' },
+]
+const toolStateLabels = {
+  installed: 'Installed', partial: 'Needs attention', missing: 'Not installed', unsupported: 'Not supported',
+}
+// GitHub mark from Octicons (MIT).
+const githubMark = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>'
+const serverStateLabels = { on: 'On', partial: 'Partly off', off: 'Off' }
+const testFailures = {
+  'not-installed': 'Not installed', 'no-response': 'No response', 'invalid-response': 'Invalid response',
+}
+const pluginStatusLabels: Record<string, string> = { running: 'Running', idle: 'Idle' }
+const pluginStatusLabel = (status: string) => pluginStatusLabels[status] ?? status.charAt(0).toUpperCase() + status.slice(1)
 const escapeHtml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 
 export function createInstructionsPanel({
   frame, signal, draw,
 }: {
-  frame: Pick<OrcaFrameApi, 'locale' | 'plugin'>
+  frame: Pick<OrcaFrameApi, 'locale' | 'plugin' | 'shell'>
   signal: AbortSignal
   draw: (html: string) => void
 }) {
@@ -27,6 +44,12 @@ export function createInstructionsPanel({
   const t = (key: string) => escapeHtml(translate(key, frame.locale))
   let current: InstructionsView | undefined
   let preview: InstructionPreview | undefined
+  let toolStatuses: McpToolStatus[] = []
+  let updatable: McpToolId[] = []
+  let mcpServers: McpServerView[] = []
+  const toolTests: Partial<Record<McpToolId, McpToolTest>> = {}
+  let othersOpen = true
+  let testing: McpToolId | undefined
   let busy = false
   let reviewing = false
   let stale = false
@@ -35,6 +58,30 @@ export function createInstructionsPanel({
 
   const button = (action: string, label: string, tone = '', disabled = busy) =>
     `<button type="button" data-action="${action}" class="${tone}" ${disabled ? 'disabled' : ''}>${t(label)}</button>`
+  const toolState = (id: McpToolId) => toolStatuses.find(status => status.id === id)?.state ?? 'unsupported'
+  const offered = (name: string) => mcpServers.find(server => server.name === name)
+  const badge = (tone: string, label: string) => `<span class="badge ${tone}">${t(label)}</span>`
+  // One badge per tool: the first thing that needs attention, otherwise "Installed".
+  const toolBadge = (tool: { id: McpToolId; server: string }) => {
+    const state = toolState(tool.id)
+    const offer = offered(tool.server)
+    if (state !== 'installed') return badge(state, toolStateLabels[state])
+    if (!offer) return badge('removed', 'Not offered')
+    return offer.state === 'on' ? badge('installed', toolStateLabels.installed) : badge('partial', serverStateLabels[offer.state])
+  }
+  const serverBadge = (server: McpServerView) => server.state !== 'on' ? badge('partial', serverStateLabels[server.state])
+    : badge(server.pluginStatus === 'running' ? 'installed' : '', server.pluginStatus ? pluginStatusLabel(server.pluginStatus) : 'On')
+  const offNote = (server: McpServerView | undefined) => server?.agentsOff.length
+    ? ` · ${t('Off for')} ${escapeHtml(server.agentsOff.join(', '))}` : ''
+  // The test button doubles as the result so nothing is added to the layout.
+  const testButton = (id: McpToolId) => {
+    const result = toolTests[id]
+    const label = testing === id ? t('Testing…') : !result ? t('Test connection') : result.connected
+      ? `${t('Connected')} · ${escapeHtml(result.version || result.server)}` : t(testFailures[result.reason])
+    const tone = testing === id || !result ? '' : result.connected ? 'success' : 'danger'
+    return `<button type="button" data-action="test-${id}" class="ghost test ${tone}" ${busy ? 'disabled' : ''}>${label}</button>`
+  }
+  const otherServers = () => mcpServers.filter(server => !mcpTools.some(tool => tool.server === server.name))
   const code = (value: string) => `<pre><code>${escapeHtml(value)}</code></pre>`
   const needsRefresh = () => stale || !!error && (!current || error === 'This instruction file cannot be connected. Refresh and try again.' || error === 'Could not read instructions.')
   const canApply = () => !!current?.common.trim() && !reviewing && !needsRefresh()
@@ -62,23 +109,23 @@ export function createInstructionsPanel({
             ${reviewing ? button('close', 'Close') : ''}
           </div>
         </header>
-        ${current ? code(current.commonPath) : ''}
+        ${current ? `<p class="path muted">${escapeHtml(current.commonPath)}</p>` : ''}
         ${reviewing ? `<p class="muted">${t(showDiff ? 'Template changes (+ added, − removed)' : canMerge ? 'This preview uses the template from the orca-plugin project.' : 'Current shared file')}</p>
           <pre class="preview"><code>${showDiff ? diff() : escapeHtml(draft)}</code></pre>`
           : current && showDiff ? `<p class="muted">${t('A template update is available. Review it before saving.')}</p>` : ''}
         ${current && !common.trim() && current.targets.some(target => target.state === 'unconnected' || target.state === 'migration')
           ? `<p class="muted">${t('Save shared instructions to connect Codex or Claude Code.')}</p>` : ''}
       </section>
-      ${current ? `<section><h2>${t('System instruction files')}</h2>
+      ${current ? `<section><h2>${t('System instruction files')}</h2><div class="card group">
         ${current.targets.map(target => {
           const proposed = preview?.targetId === target.id ? preview : undefined
           const connect = canApply() && !proposed && target.state === 'unconnected'
-          return `<article class="card">
-            <header class="row">
-              <h3><img src="../assets/${target.id}.png" alt="">${t(targetLabels[target.id])}</h3>
-              ${connect ? button(target.id, 'Connect', 'primary') : `<span class="badge ${target.state}">${t(stateLabels[target.state])}</span>`}
-            </header>
-            ${code(target.path)}
+          return `<div class="item">
+            <div class="item-main">
+              <img src="../assets/${target.id}.png" alt="">
+              <div class="item-text"><span class="item-title">${t(targetLabels[target.id])}</span><span class="item-desc path">${escapeHtml(target.path)}</span></div>
+              ${connect ? button(target.id, 'Connect', 'primary') : badge(target.state, stateLabels[target.state])}
+            </div>
             ${target.state === 'migration' && canApply() && !proposed ? button(target.id, 'Preview migration') : ''}
             ${proposed ? `<div class="migration-preview">
               ${proposed.path !== target.path ? `<p class="muted">${t('Target path')}</p>${code(proposed.path)}` : ''}
@@ -86,9 +133,35 @@ export function createInstructionsPanel({
               ${proposed.removePath ? `<p class="muted">${t('Legacy file to remove')}</p>${code(proposed.removePath)}` : ''}
               <div class="actions">${button('apply', 'Apply', 'primary', busy || !canApply())}${button('cancel', 'Cancel preview')}</div>
             </div>` : ''}
-          </article>`
+          </div>`
         }).join('')}
-      </section>` : ''}`)
+      </div></section>` : ''}
+      ${toolStatuses.some(status => status.state !== 'unsupported') || otherServers().length ? `<section><h2>${t('MCP')}</h2><div class="card group">
+        ${toolStatuses.some(status => status.state !== 'unsupported') ? mcpTools.map(tool => {
+          const state = toolState(tool.id)
+          return `<div class="item">
+            <div class="item-main">
+              <div class="item-text">
+                <span class="item-title">${t(tool.name)}<button type="button" class="link" data-action="github-${tool.id}" aria-label="GitHub" title="GitHub">${githubMark}</button></span>
+                <span class="item-desc"><code>${tool.server}</code>${offNote(offered(tool.server))}</span>
+              </div>
+              ${toolBadge(tool)}
+            </div>
+            <div class="actions">${state === 'unsupported' ? '' : toolActions(tool.id, state)}</div>
+          </div>`
+        }).join('') : ''}
+        ${otherServers().length ? `<div class="item">
+          <button type="button" class="item-main item-toggle" data-action="toggle-others" aria-expanded="${othersOpen}">
+            <span class="item-text"><span class="item-title">${t('Other MCP servers')}</span><span class="item-desc">${otherServers().map(server => escapeHtml(server.plugin ?? server.name)).join(', ')}</span></span>
+            ${otherServers().some(server => server.state !== 'on') ? badge('partial', 'Needs attention') : badge('', String(otherServers().length))}
+            <svg class="chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="${othersOpen ? 'M3 10l5-5 5 5' : 'M3 6l5 5 5-5'}"/></svg>
+          </button>
+          ${othersOpen ? `<div class="sub">${otherServers().map(server => `<div class="item-main">
+            <div class="item-text"><span class="item-title">${escapeHtml(server.plugin ?? server.name)}</span><span class="item-desc"><code>${escapeHtml(server.name)}</code>${offNote(server)}</span></div>
+            ${serverBadge(server)}
+          </div>`).join('')}</div>` : ''}
+        </div>` : ''}
+      </div></section>` : ''}`)
   }
 
   async function run(action: () => Promise<void>, fallback: string) {
@@ -111,12 +184,33 @@ export function createInstructionsPanel({
     }
   }
 
-  function refresh() {
-    return run(async () => {
+  function toolActions(id: McpToolId, state: McpToolStatus['state']) {
+    const install = button(`install-${id}`, 'Install', 'primary')
+    const update = updatable.includes(id) ? button(`update-${id}`, 'Update', 'ghost') : ''
+    const uninstall = button(`uninstall-${id}`, 'Uninstall', 'ghost')
+    if (state === 'installed') return testButton(id) + update + uninstall
+    return state === 'partial' ? install + uninstall : install
+  }
+
+  // The release lookup is slow, so the panel renders first and shows Update once it answers.
+  async function loadUpdates() {
+    try {
+      updatable = await plugin.request('tools.updates', undefined, { signal })
+    } catch {
+      updatable = []
+    }
+    if (!signal.aborted) render()
+  }
+
+  async function refresh() {
+    await run(async () => {
       preview = undefined
       current = await plugin.request('instructions.read', undefined, { signal })
       stale = false
+      toolStatuses = await plugin.request('tools.status', undefined, { signal })
+      mcpServers = await plugin.request('mcp.servers', undefined, { signal })
     }, 'Could not read instructions.')
+    await loadUpdates()
   }
 
   async function apply(change: InstructionPreview) {
@@ -129,7 +223,33 @@ export function createInstructionsPanel({
     refresh,
     act(action: string) {
       if (busy || signal.aborted) return
+      const repo = mcpTools.find(tool => action === `github-${tool.id}`)?.repo
+      if (repo) return void frame.shell?.openExternal(repo).catch(() => {})
+      if (action === 'toggle-others') {
+        othersOpen = !othersOpen
+        return render()
+      }
       if (action === 'refresh') return refresh()
+      const testId = mcpTools.find(tool => action === `test-${tool.id}`)?.id
+      if (testId) {
+        if (busy) return
+        testing = testId
+        delete toolTests[testId]
+        return run(async () => {
+          try {
+            toolTests[testId] = await plugin.request('tools.test', { toolId: testId }, { signal })
+          } finally {
+            testing = undefined
+          }
+        }, 'Could not test the connection.')
+      }
+      const managed = toolActionNames.flatMap(name => mcpTools.filter(tool => action === `${name}-${tool.id}`).map(tool => ({ toolId: tool.id, action: name })))[0]
+      if (managed) {
+        return run(async () => {
+          await plugin.request('tools.manage', managed, { signal })
+          notice = 'An agent session started in the current workspace. Follow its steps, then refresh this panel.'
+        }, 'Could not start the install agent.')
+      }
       if (action === 'review' && current && !needsRefresh()) {
         reviewing = true
         preview = undefined

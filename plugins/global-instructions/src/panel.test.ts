@@ -14,11 +14,12 @@ const view = (content = common, revision = 'rev-1'): InstructionsView => ({
   ],
 })
 
+const opened: string[] = []
 async function preview(requests: MockRequests, exercise: (view: ReturnType<typeof createInstructionsPanel>, html: () => string) => Promise<void>) {
   let rendered = ''
   const lifecycle = new AbortController()
-  const mounted = await mount(() => null, { host: mockHost({ requests }) })
-  const panel = createInstructionsPanel({ frame: { locale: 'en-US', plugin }, signal: lifecycle.signal, draw: html => { rendered = html } })
+  const mounted = await mount(() => null, { host: mockHost({ requests: { 'tools.status': [], 'mcp.servers': [], 'tools.updates': [], ...requests } }) })
+  const panel = createInstructionsPanel({ frame: { locale: 'en-US', plugin, shell: { openExternal: async url => { opened.push(url); return { opened: true } } } }, signal: lifecycle.signal, draw: html => { rendered = html } })
   try {
     await panel.refresh()
     await exercise(panel, () => rendered)
@@ -72,6 +73,91 @@ test('reviews the read-only template before saving and connects only the selecte
     assert.deepEqual(calls, ['save', 'preview:codex', 'apply:codex'])
     assert.match(html(), /Connected/)
     assert.equal((html().match(/>Connect<\/button>/g) ?? []).length, 1)
+  })
+})
+
+test('shows installed tools and starts the install agent for the chosen one', async () => {
+  const launched: string[] = []
+  await preview({
+    'instructions.read': view(),
+    'tools.status': [{ id: 'vs-mcp', state: 'installed' }, { id: 'rl-devtools', state: 'missing' }],
+    'mcp.servers': [{ name: 'visual-studio', plugin: 'Global Instructions', pluginStatus: 'running', state: 'on', agentsOff: [] }],
+    'tools.updates': ['vs-mcp'],
+    'tools.manage': ({ toolId, action }) => { launched.push(`${action}:${toolId}`); return { started: true } },
+  }, async (panel, html) => {
+    assert.match(html(), /<h2>MCP<\/h2>/)
+    assert.match(html(), /badge installed">Installed/)
+    assert.match(html(), /badge missing">Not installed/)
+    assert.match(html(), /data-action="update-vs-mcp"[^>]*>Update</)
+    assert.match(html(), /data-action="uninstall-vs-mcp"[^>]*>Uninstall</)
+    assert.doesNotMatch(html(), /data-action="update-rl-devtools"/)
+    assert.match(html(), /data-action="github-vs-mcp" aria-label="GitHub" title="GitHub"><svg [^>]*aria-hidden="true">.*<\/svg><\/button>/)
+    await panel.act('github-rl-devtools')
+    assert.deepEqual(opened, ['https://github.com/rldev2/rl-devtools'])
+    await panel.act('install-rl-devtools')
+    await panel.act('uninstall-vs-mcp')
+    assert.deepEqual(launched, ['install:rl-devtools', 'uninstall:vs-mcp'])
+    assert.match(html(), /An agent session started/)
+  })
+})
+
+test('offers Update only for tools with a newer release', async () => {
+  await preview({
+    'instructions.read': view(),
+    'tools.status': [{ id: 'vs-mcp', state: 'installed' }, { id: 'rl-devtools', state: 'installed' }],
+    'tools.updates': ['rl-devtools'],
+  }, async (_panel, html) => {
+    assert.doesNotMatch(html(), /data-action="update-vs-mcp"/)
+    assert.match(html(), /data-action="update-rl-devtools"/)
+    assert.match(html(), /data-action="uninstall-vs-mcp"/)
+  })
+})
+
+test('shows how Orca offers each server and tests the connection on demand', async () => {
+  const tested: string[] = []
+  await preview({
+    'instructions.read': view(),
+    'tools.status': [{ id: 'vs-mcp', state: 'installed' }, { id: 'rl-devtools', state: 'installed' }],
+    'mcp.servers': [
+      { name: 'rl-devtools', plugin: 'Global Instructions', pluginStatus: 'running', state: 'on', agentsOff: [] },
+      { name: 'visual-studio', plugin: 'Global Instructions', pluginStatus: 'running', state: 'partial', agentsOff: ['codex'] },
+      { name: 'asana', plugin: 'Asana', pluginStatus: 'idle', state: 'on', agentsOff: [] },
+    ],
+    'tools.test': ({ toolId }) => {
+      tested.push(toolId)
+      return toolId === 'rl-devtools'
+        ? { connected: true, server: 'rl-devtools', version: '0.3.0' }
+        : { connected: false, reason: 'no-response' }
+    },
+  }, async (panel, html) => {
+    assert.match(html(), /Other MCP servers/)
+    assert.match(html(), /item-title">Asana</)
+    assert.match(html(), /<code>asana<\/code>/)
+    assert.match(html(), /badge ">Idle</)
+    assert.match(html(), /badge installed">Installed/)
+    assert.match(html(), /badge partial">Partly off/)
+    assert.match(html(), /Off for codex/)
+    await panel.act('toggle-others')
+    assert.equal(html().includes('<code>asana</code>'), false)
+    await panel.act('toggle-others')
+    // The test button carries the result, so no extra line appears in the layout.
+    assert.match(html(), /data-action="test-rl-devtools" class="ghost test " >Test connection</)
+    const before = html().split('\n').length
+    await panel.act('test-rl-devtools')
+    await panel.act('test-vs-mcp')
+    assert.deepEqual(tested, ['rl-devtools', 'vs-mcp'])
+    assert.match(html(), /class="ghost test success" >Connected · 0\.3\.0</)
+    assert.match(html(), /class="ghost test danger" >No response</)
+    assert.equal(html().split('\n').length, before)
+  })
+})
+
+test('hides the MCP tools section where they are unsupported', async () => {
+  await preview({
+    'instructions.read': view(),
+    'tools.status': [{ id: 'vs-mcp', state: 'unsupported' }, { id: 'rl-devtools', state: 'unsupported' }],
+  }, async (_panel, html) => {
+    assert.equal(html().includes('<h2>MCP</h2>'), false)
   })
 })
 

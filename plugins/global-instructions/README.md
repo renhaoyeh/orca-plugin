@@ -58,3 +58,4 @@ orca plugin dev load ./plugins/global-instructions --json
 
 Provider icons come from [Lobe Icons](https://github.com/lobehub/lobe-icons)
 (`@lobehub/icons-static-png` 2.10.0, MIT).
+The GitHub mark comes from [Octicons](https://github.com/primer/octicons) (MIT).

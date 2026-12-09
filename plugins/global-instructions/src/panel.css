@@ -41,15 +41,13 @@ button {
 button:hover:not(:disabled) { background: var(--button-hover) }
 button:disabled { opacity: .55; cursor: default }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px }
-.badge { padding: 1px 7px; border-radius: 999px; background: var(--subtle); font-size: 11px; font-weight: 500 }
+.badge { padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); font-size: 11px; font-weight: 500; white-space: nowrap }
 .callout { padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--subtle) }
 .danger { color: var(--orca-destructive, light-dark(#a22b37, #fb8894)) }
 .success { color: var(--orca-success, light-dark(#14623b, #86d6a8)) }
 section, article, .migration-preview { display: grid; gap: 8px; min-width: 0 }
 header.row { flex-wrap: wrap }
 header .actions { margin-inline-start: auto }
-h3 { display: flex; align-items: center; gap: 6px }
-h3 img { width: 16px; height: 16px; object-fit: contain }
 pre { padding: 5px 7px; border: 1px solid var(--border); border-radius: 5px; background: var(--subtle); white-space: pre-wrap; tab-size: 2 }
 code { font: 11px/1.55 var(--orca-font-mono, monospace) }
 .preview { padding: 8px }
@@ -58,6 +56,26 @@ code { font: 11px/1.55 var(--orca-font-mono, monospace) }
   background: color-mix(in srgb, var(--orca-primary, light-dark(#222, #eee)) 90%, var(--surface));
   color: var(--orca-primary-foreground, light-dark(#fff, #171717));
 }
-.added, .badge.connected { color: var(--orca-success, light-dark(#14623b, #86d6a8)) }
+.added, .badge.connected, .badge.installed { color: var(--orca-success, light-dark(#14623b, #86d6a8)) }
 .removed, .badge.unavailable { color: var(--orca-destructive, light-dark(#a22b37, #fb8894)) }
 .migration-preview { padding-top: 5px; border-top: 1px solid var(--border) }
+.link { min-height: 0; padding: 2px; border: 0; border-radius: 4px; background: none; color: var(--muted) }
+.link:hover:not(:disabled) { background: none; color: inherit }
+.badge.partial { color: var(--orca-warning, light-dark(#8a5a00, #f0c36a)) }
+.ghost { min-height: 26px; padding: 3px 9px; background: none; border-color: var(--border); font-weight: 400 }
+.ghost:hover:not(:disabled) { background: var(--subtle) }
+.card.group { padding: 0; gap: 0; overflow: hidden }
+.item { display: grid; gap: 8px; padding: 10px 12px; min-width: 0 }
+.item + .item { border-top: 1px solid var(--border) }
+.item-main { display: flex; align-items: center; gap: 8px; min-width: 0 }
+.item-main > img { width: 16px; height: 16px; object-fit: contain; flex: none }
+.item-text { display: grid; gap: 1px; min-width: 0; flex: 1 }
+.item-title { display: flex; align-items: center; gap: 8px; font-weight: 600 }
+.item-desc { color: var(--muted); font-size: 12px; overflow-wrap: anywhere }
+.path { font: 11px/1.5 var(--orca-font-mono, monospace); overflow-wrap: anywhere }
+p.path { margin: 0 }
+.item-toggle { width: 100%; min-height: 0; padding: 0; border: 0; background: none; justify-content: flex-start; text-align: left; font-weight: 400 }
+.item-toggle:hover:not(:disabled) { background: none }
+.chevron { flex: none; color: var(--muted) }
+.sub { display: grid; gap: 10px; margin-top: 2px; padding-top: 10px; border-top: 1px dashed var(--border) }
+.test { min-width: 9em }

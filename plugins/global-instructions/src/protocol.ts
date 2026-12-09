@@ -13,5 +13,24 @@ declare module 'orca' {
     'instructions.save-common': { input: { content: string; revision: string }; output: InstructionsView }
     'instructions.preview': { input: { targetId: InstructionTarget['id'] }; output: InstructionPreview }
     'instructions.apply': { input: { targetId: InstructionTarget['id']; revision: string }; output: InstructionsView }
+    'tools.status': { output: McpToolStatus[] }
+    'tools.updates': { output: McpToolId[] }
+    'tools.manage': { input: { toolId: McpToolId; action: McpToolAction }; output: { started: true } }
+    'tools.test': { input: { toolId: McpToolId }; output: McpToolTest }
+    'mcp.servers': { output: McpServerView[] }
   }
 }
+
+export type McpToolId = 'vs-mcp' | 'rl-devtools'
+export type McpToolAction = 'install' | 'update' | 'uninstall'
+export type McpToolTest =
+  | { connected: true; server: string; version: string }
+  | { connected: false; reason: 'not-installed' | 'no-response' | 'invalid-response' }
+export type McpServerView = {
+  name: string
+  plugin: string | undefined
+  pluginStatus: string | undefined
+  state: 'on' | 'partial' | 'off'
+  agentsOff: string[]
+}
+export type McpToolStatus = { id: McpToolId; state: 'installed' | 'partial' | 'missing' | 'unsupported' }
