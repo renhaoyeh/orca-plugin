@@ -9,9 +9,9 @@ export type ProjectBrowse = { query: string; workspace_gid?: string; cursor?: st
 export type TaskBrowse = { project_gid?: string; workspace_gid?: string; cursor?: string; assigned_to_me: boolean; include_completed: boolean };
 type Comment = { gid: string; author: string; authorGid: string | null; authorIdentified: boolean; authorNamed: boolean; authorPhotoUrl: string; authorPhoto?: string; at: string | null; text: string };
 type Activity = Comment & { subtype: string; fallback: string };
-export type TaskRow = ReturnType<typeof normalize> & { completed?: boolean; parent?: { gid: string; name: string } | null };
+export type TaskRow = ReturnType<typeof normalize> & { parent?: { gid: string; name: string } | null };
 
-const taskFields = 'name,due_on,assignee.name,assignee.gid,num_subtasks,permalink_url,memberships.project.gid,memberships.section.name,custom_fields.gid,custom_fields.name,custom_fields.resource_subtype,custom_fields.display_value,custom_fields.number_value,custom_fields.text_value,custom_fields.enum_value,custom_fields.multi_enum_values,custom_fields.date_value,custom_fields.people_value.name';
+const taskFields = 'name,completed,due_on,assignee.name,assignee.gid,num_subtasks,permalink_url,memberships.project.gid,memberships.section.name,custom_fields.gid,custom_fields.name,custom_fields.resource_subtype,custom_fields.display_value,custom_fields.number_value,custom_fields.text_value,custom_fields.enum_value,custom_fields.multi_enum_values,custom_fields.date_value,custom_fields.people_value.name';
 const customField = (field: CustomField) => ({ gid: field.gid, name: field.name || 'Custom field', type: field.resource_subtype || field.type || 'text',
   color: field.number_value == null && field.text_value == null ? field.enum_value?.color || '' : '',
   displayValue: field.display_value ?? field.enum_value?.name ?? field.multi_enum_values?.map(value => value.name).join(', ') ?? field.text_value ?? (field.number_value == null ? '' : String(field.number_value)),
@@ -34,7 +34,7 @@ async function asanaList<T>(readPage: (offset: string | null) => Promise<ListPag
 }
 
 const normalize = (task: Task, project?: string | null) => ({
-  gid: task.gid, name: task.name || 'Untitled task', url: task.permalink_url || '', due: task.due_on || null,
+  gid: task.gid, name: task.name || 'Untitled task', url: task.permalink_url || '', completed: task.completed === true, due: task.due_on || null,
   assignee: task.assignee?.name || null, assigneeGid: task.assignee?.gid || null, subtasks: task.num_subtasks || 0,
   section: task.memberships?.find(item => item.project?.gid === project)?.section?.name || null,
   customFields: (task.custom_fields || []).map(customField),
@@ -109,9 +109,9 @@ export async function searchProjects(token: string, query: string, request: Fetc
   return lists.flat();
 }
 
-// All: one page of the project's open tasks at a time; `next` continues it.
+// All: one page of the project's tasks, completed included, at a time; `next` continues it.
 export async function projectTasksPage(token: string, project: string, offset: string | null = null, request: Fetch = fetch) {
-  const page = await asanaApi.listProjectTasks(token, project, { completed_since: 'now', limit: 100, opt_fields: taskFields, offset: offset || null }, request);
+  const page = await asanaApi.listProjectTasks(token, project, { limit: 100, opt_fields: taskFields, offset: offset || null }, request);
   return { tasks: (page.data || []).map(task => normalize(task, project)), next: page.next_page?.offset || null };
 }
 
@@ -121,21 +121,21 @@ export async function projectWorkspace(token: string, project: string, request: 
 
 // Mine: Asana returns only the tasks assigned to the token owner; those in this project are kept.
 export async function myProjectTasks(token: string, project: string, workspace: string, request: Fetch = fetch) {
-  return (await asanaList(offset => asanaApi.listTasks(token, { assignee: 'me', workspace, completed_since: 'now', limit: 100, opt_fields: taskFields, offset }, request)))
+  return (await asanaList(offset => asanaApi.listTasks(token, { assignee: 'me', workspace, limit: 100, opt_fields: taskFields, offset }, request)))
     .filter(task => task.memberships?.some(item => item.project?.gid === project)).map(task => normalize(task, project));
 }
 
-export async function openSubtasks(token: string, parent: string, request: Fetch = fetch) {
-  return (await asanaList(offset => asanaApi.listSubtasks(token, parent, { limit: 100, opt_fields: `completed,${taskFields}`, offset }, request)))
-    .filter(task => !task.completed).map(task => normalize(task));
+export async function taskSubtasks(token: string, parent: string, request: Fetch = fetch) {
+  return (await asanaList(offset => asanaApi.listSubtasks(token, parent, { limit: 100, opt_fields: taskFields, offset }, request)))
+    .map(task => normalize(task));
 }
 
 // Resolves null when the task was deleted.
 export async function taskDetails(token: string, gid: string, project: string | null, request: Fetch = fetch) {
   try {
-    const task = (await asanaApi.getTask(token, gid, { opt_fields: `notes,html_notes,completed,projects.gid,parent.name,parent.permalink_url,${taskFields}` }, request)).data;
+    const task = (await asanaApi.getTask(token, gid, { opt_fields: `notes,html_notes,projects.gid,parent.name,parent.permalink_url,${taskFields}` }, request)).data;
     if (!task) throw Error('Asana did not return the task.');
-    return { ...normalize({ ...task, gid }, project), notes: task.notes || '', htmlNotes: task.html_notes || '', completed: Boolean(task.completed),
+    return { ...normalize({ ...task, gid }, project), notes: task.notes || '', htmlNotes: task.html_notes || '',
       projects: (task.projects || []).map(item => item.gid),
       parent: task.parent ? { gid: task.parent.gid, name: task.parent.name || 'Untitled task', url: task.parent.permalink_url || '' } : null };
   } catch (error) {

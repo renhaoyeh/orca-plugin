@@ -36,9 +36,9 @@ share the task detail layout.
   Reopening restores it; switching workspaces reloads the appropriate binding. Binding
   writes revalidate the scope after reading project information. A linked worktree uses
   the parent Orca project identity when available, matching the host project's scope.
-- Mine is the default. It reads assigned open tasks across all pages of the Asana
-  workspace, then filters project membership. All loads project open tasks a page at a
-  time. Both use the original `completed_since=now` policy. Mine/All preference persists;
+- Mine is the default. It reads assigned tasks across all pages of the Asana
+  workspace, then filters project membership. All loads project tasks a page at a
+  time. Both include completed tasks. Mine/All preference persists;
   the panel caches their loaded pages separately until refresh, reconnect or scope change.
 - Tasks group by collapsible Asana Sections, retaining source order. Searching
   reveals matching tasks in every section. Dates are red when overdue and amber
@@ -47,10 +47,10 @@ share the task detail layout.
   assignees and sections. Rows include assignee, due date and subtask count.
 - Clicking a task opens its notes, assignee, due date, Section, project, all returned
   custom fields, comments and Activity history inside the plugin. Enum fields use semantic colors when
-  Asana provides an option color. Parent links and open subtasks navigate internally;
+  Asana provides an option color. Parent links and subtasks navigate internally;
   Back restores the prior detail or filtered list. Comment dates are displayed.
-  Comments and subtasks use the original all-page/open-item policies. Completed/deleted
-  task previews are rejected. Detail history is in memory only.
+  Comments and subtasks use the original all-page policies; completed subtasks are included. Completed
+  tasks open normally; deleted task previews are rejected. Detail history is in memory only.
 - **Start work** below the task title opens a dialog with the Agents available for the
   focused workspace. Choose the task details or share its title and link, then select
   **Start session**.

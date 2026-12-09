@@ -74,7 +74,7 @@ test('stdio MCP supports four read-only tools and bounded task history', { timeo
       case 'current': return selected
       case 'projects': return fixtureClient.browseProjects(request.input)
       case 'tasks': return fixtureClient.browseTasks(request.input)
-      case 'detail': return fixtureClient.detail(request.input.task_gid, null, { includeCompleted: true, includeImages: false })
+      case 'detail': return fixtureClient.detail(request.input.task_gid, null, { includeImages: false })
       default: assert.fail(`Unexpected method ${request.method}`)
     }
   }, directory)

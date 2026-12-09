@@ -715,7 +715,7 @@ function details(entry: IssueDetail) {
       child.disabled = state.busy
       return element('li', '', child)
     }))
-    const children = state.children.length ? list : state.busy ? skeleton('subtasks', Math.min(entry.subtasks, 2)) : element('p', 'muted', state.problem ? '' : t('No open subtasks.'))
+    const children = state.children.length ? list : state.busy ? skeleton('subtasks', Math.min(entry.subtasks, 2)) : element('p', 'muted', state.problem ? '' : t('No subtasks.'))
     content.append(element('section', 'detail-section detail-subtasks', element('h2', '', t('Subtasks')), children))
   }
   const attachments = entry.images?.filter(image => !inlineIds.has(image.id))

@@ -1,7 +1,7 @@
 import type { Fetch, ResourceId } from './transport.ts'
 import type { ProjectBrowse, TaskBrowse, TaskRow } from './source.ts'
 
-type DetailOptions = { includeCompleted?: boolean; includeImages?: boolean; includeAuthorPhotos?: boolean; includeAllComments?: boolean }
+type DetailOptions = { includeImages?: boolean; includeAuthorPhotos?: boolean; includeAllComments?: boolean }
 import * as source from './source.ts'
 import * as api from './transport.ts'
 import { record } from './json.ts'
@@ -113,11 +113,11 @@ export function asanaClient(config: { token: string }, request: Fetch = fetch) {
       const page = await source.projectTasksPage(token, gid, cursor, request)
       return { items: page.tasks.map(task), next: page.next }
     },
-    async subtasks(gid: string) { return (await source.openSubtasks(token, id(gid), request)).map(task) },
+    async subtasks(gid: string) { return (await source.taskSubtasks(token, id(gid), request)).map(task) },
 
     async detail(gid: string, projectId: string | null = null, options: DetailOptions = {}) {
       const item = await source.taskDetails(token, id(gid), projectId ? id(projectId) : null, request)
-      if (!item || (item.completed && options.includeCompleted !== true)) throw Error('This task was completed or deleted in Asana.')
+      if (!item) throw Error('This task was deleted in Asana.')
       let { comments, activities }: Awaited<ReturnType<typeof source.taskActivity>> = { comments: [], activities: [] }
       let commentsError = '', activitiesError = ''
       const imagesRequest = options.includeImages === false ? Promise.resolve([]) : taskImages(token, gid, request).catch(() => [])

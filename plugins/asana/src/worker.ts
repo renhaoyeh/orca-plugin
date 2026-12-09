@@ -43,7 +43,7 @@ type AsanaClient = Pick<ReturnType<typeof asanaClient>, 'browseProjects' | 'brow
   projects(cursor: null, query: string): Promise<Page<Project>>
   projectInfo(id: string): Promise<Project>
   issues(project: string, cursor: string | null, scope: 'mine' | 'all'): Promise<Page<Issue>>
-  detail(id: string, project?: string | null, options?: { includeAllComments?: boolean; includeImages?: boolean; includeAuthorPhotos?: boolean; includeCompleted?: boolean }): Promise<IssueDetail>
+  detail(id: string, project?: string | null, options?: { includeAllComments?: boolean; includeImages?: boolean; includeAuthorPhotos?: boolean }): Promise<IssueDetail>
   subtasks(id: string): Promise<Issue[]>
   image(id: string): Promise<string>
 }
@@ -319,7 +319,7 @@ export function createWorker(
           switch (request.method) {
             case 'projects': result = await client.browseProjects(request.input); break
             case 'tasks': result = await client.browseTasks(request.input); break
-            case 'detail': result = await client.detail(request.input.task_gid, null, { ...mcpDetailOptions, includeCompleted: true }); break
+            case 'detail': result = await client.detail(request.input.task_gid, null, mcpDetailOptions); break
           }
           const latest = await saved()
           if (!latest || latest.token !== config.token) throw Error('Asana connection changed while reading. Retry the request.')

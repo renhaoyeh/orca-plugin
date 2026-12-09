@@ -24,34 +24,39 @@ test('Mine fetches all assigned open tasks in the workspace, then filters projec
     if (url.pathname.endsWith('/projects/12')) return json({ data: { gid: '12', workspace: { gid: '1' } } })
     assert.equal(url.pathname, '/api/1.0/tasks')
     assert.equal(url.searchParams.get('assignee'), 'me'); assert.equal(url.searchParams.get('workspace'), '1')
-    assert.equal(url.searchParams.get('completed_since'), 'now')
+    assert.equal(url.searchParams.has('completed_since'), false)
     pages++
-    return json({ data: pages === 1 ? [task('42'), task('90', '99')] : [task('43')], next_page: pages === 1 ? { offset: 'next' } : null })
+    return json({ data: pages === 1 ? [task('42'), task('90', '99')] : [{ ...task('43'), completed: true }], next_page: pages === 1 ? { offset: 'next' } : null })
   })
   const result = await api.issues('12', null, 'mine')
   assert.equal(pages, 2); assert.deepEqual(result.items.map(item => item.id), ['42', '43'])
+  assert.deepEqual(result.items.map(item => item.status), ['Open', 'Completed'])
   assert.equal(result.items[0].section, 'Doing'); assert.equal(result.items[0].due, '2027-01-01')
   assert.equal(result.items[0].customFields[0].displayValue, 'High')
   assert.equal(result.items[0].customFields[0].color, 'red')
 })
-test('All loads one original open-task page and preserves Asana offset semantics', async () => {
+test('All loads one task page, completed included, and preserves Asana offset semantics', async () => {
   const api = asanaClient({ token: 'test-only-token' }, async value => {
     const url = new URL(value)
     assert.equal(url.pathname, '/api/1.0/projects/12/tasks')
-    assert.equal(url.searchParams.get('completed_since'), 'now'); assert.equal(url.searchParams.get('offset'), 'opaque next')
-    return json({ data: [task('42')], next_page: { offset: 'last' } })
+    assert.equal(url.searchParams.has('completed_since'), false); assert.equal(url.searchParams.get('offset'), 'opaque next')
+    assert.match(url.searchParams.get('opt_fields')!, /(?:^|,)completed(?:,|$)/)
+    return json({ data: [task('42'), { ...task('44'), completed: true }], next_page: { offset: 'last' } })
   })
   const result = await api.issues('12', 'opaque next', 'all')
   assert.equal(result.next, 'last'); assert.equal(result.items[0].subtasks, 2)
+  assert.deepEqual(result.items.map(item => item.status), ['Open', 'Completed'])
 })
-test('subtasks use original all-page traversal and exclude completed children', async () => {
+test('subtasks use original all-page traversal and include completed children', async () => {
   let pages = 0
   const api = asanaClient({ token: 'test-only-token' }, async value => {
     const url = new URL(value); assert.equal(url.pathname, '/api/1.0/tasks/42/subtasks')
     pages++
     return json({ data: pages === 1 ? [{ ...task('43'), completed: false }, { ...task('44'), completed: true }] : [{ ...task('45'), completed: false }], next_page: pages === 1 ? { offset: 'next' } : null })
   })
-  assert.deepEqual((await api.subtasks('42')).map(item => item.id), ['43', '45'])
+  const subtasks = await api.subtasks('42')
+  assert.deepEqual(subtasks.map(item => item.id), ['43', '44', '45'])
+  assert.deepEqual(subtasks.map(item => item.status), ['Open', 'Completed', 'Open'])
   assert.equal(pages, 2)
 })
 
@@ -109,7 +114,7 @@ test('one paginated task story traversal separates comments and system activity'
   assert.equal(storyCalls, 4)
   assert.equal(attachmentCalls, 1)
   completed = true
-  await assert.rejects(api.detail('42'), /completed or deleted/)
+  assert.equal((await api.detail('42')).status, 'Completed')
 })
 
 test('activity stories with missing text remain activities and a story failure reports both collections', async () => {
