@@ -28,7 +28,6 @@ const messages = new Map([
   ['The Agent prompt is too long. Shorten it before launching.', { 'zh-TW': 'Agent 提示內容過長，請縮短後再啟動。', 'zh-CN': 'Agent 提示内容过长，请缩短后再启动。' }],
   ['Could not find Agents.', { 'zh-TW': '無法尋找可用的 Agent。', 'zh-CN': '无法查找可用的 Agent。' }],
   ['Agent launch failed.', { 'zh-TW': 'Agent 啟動失敗。', 'zh-CN': 'Agent 启动失败。' }],
-  ['Task name', { 'zh-TW': '任務名稱', 'zh-CN': '任务名称' }],
   ['Task views', { 'zh-TW': '任務檢視', 'zh-CN': '任务视图' }],
   ['No tasks match this filter.', { 'zh-TW': '沒有符合篩選條件的任務。', 'zh-CN': '没有符合筛选条件的任务。' }],
   ['Open in Asana', { 'zh-TW': '在 Asana 開啟', 'zh-CN': '在 Asana 中打开' }],

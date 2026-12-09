@@ -86,10 +86,25 @@ function searchField(label: string, onInput: (value: string) => void, onSubmit?:
   return { input, form }
 }
 
-function skeleton(view: 'tasks' | 'detail' | 'projects' | 'subtasks', count = 3) {
+const skeletonNameWidths = [62, 48, 70, 54, 40]
+// `section` adds a section heading above the rows, for a first load; a page appended to a list has none.
+function skeleton(view: 'tasks' | 'detail' | 'projects' | 'subtasks', count = 3, section = false) {
   const shape = element('div', `skeleton skeleton--${view}`)
   shape.setAttribute('role', 'status')
   shape.setAttribute('aria-label', t(view === 'subtasks' ? 'Loading subtasks…' : 'Loading'))
+  if (view === 'tasks') {
+    // Same classes as the real rows, so the grid, gutter and narrow layouts match what replaces it.
+    if (section) shape.append(element('div', 'section-toggle skeleton-section', element('span', 'skeleton-mark'), element('span', 'skeleton-bar')))
+    for (let row = 0; row < count; row++) {
+      const name = element('span', 'skeleton-bar')
+      name.style.width = `${skeletonNameWidths[row % skeletonNameWidths.length]}%`
+      shape.append(element('div', 'task-row skeleton-task-row',
+        element('span', 'task-summary', element('span', 'skeleton-mark'), name),
+        element('span', 'task-assignee', element('span', 'skeleton-avatar'), element('span', 'skeleton-bar')),
+        element('span', 'task-date', element('span', 'skeleton-bar'))))
+    }
+    return shape
+  }
   for (let row = 0; row < count; row++) {
     shape.append(element('div', 'skeleton-row', element('span', 'skeleton-mark'), element('span', 'skeleton-bar'), element('span', 'skeleton-bar')))
   }
@@ -428,7 +443,6 @@ function editorProjectHeader() {
 }
 
 function taskTable() {
-  const head = element('div', 'list-head', element('span', '', t('Task name')), element('span', '', t('Assignee')), element('span', '', t('Due date')))
   const rows = element('div', 'task-groups')
   const filter = searchField(t('Filter tasks'), model.setQuery)
   const mine = button('view-button', () => model.selectTab('mine'), t('Mine'))
@@ -439,13 +453,13 @@ function taskTable() {
   viewBar.setAttribute('aria-label', t('Task views'))
   const more = button('more-button', () => model.more(), t('Retry'))
   const controls = element('div', 'task-controls', viewBar, filter.form)
-  main.append(element('header', 'task-header', controls, head), rows, more)
+  main.append(element('header', 'task-header', controls), rows, more)
   return () => {
     if (projectId !== state.project?.id) {
       projectId = state.project?.id
       expandedTasks.clear()
     }
-    controls.hidden = head.hidden = !state.project
+    controls.hidden = !state.project
     mine.disabled = all.disabled = more.disabled = state.busy
     mine.setAttribute('aria-pressed', String(state.tab === 'mine'))
     all.setAttribute('aria-pressed', String(state.tab === 'all'))
@@ -466,7 +480,7 @@ function taskTable() {
     const rowTrees = taskRowsWithSubtasks(groups, visibleSubtasks, expandedSections, matchesFilter)
     const generation = ++subtaskObserverGeneration
     subtaskObserver?.disconnect()
-    if (state.busy && !state.issues.length) rows.replaceChildren(skeleton('tasks', 5))
+    if (state.busy && !state.issues.length) rows.replaceChildren(skeleton('tasks', 5, true))
     else if (!groups.size) {
       rows.replaceChildren(...(state.problem || !state.project ? [] : [element('p', 'empty', t(words.length ? 'No tasks match this filter.' : 'No tasks found.'))]))
     } else {
@@ -1113,7 +1127,7 @@ function render() {
     main.replaceChildren()
     main.dataset.screen = next
     screen = next
-    update = next === 'loading' ? () => main.replaceChildren(...(state.busy ? [skeleton('tasks', 5)] : [])) : screens[next]()
+    update = next === 'loading' ? () => main.replaceChildren(...(state.busy ? [skeleton('tasks', 5, true)] : [])) : screens[next]()
   }
   update()
   projectHeader?.update(next === 'tasks')
