@@ -58,7 +58,7 @@ export function renderUsagePanel({ snapshot, mode, theme, highlighted, refreshin
 
   const text = (key: string) => escape(t(key))
   const format = (key: string, field: string, value: string) => escape(t(key).replace(field, value))
-  const badge = (key: string) => `<span class="badge">${text(key)}</span>`
+  const badge = (key: string, tone = '') => `<span class="badge ${tone}">${text(key)}</span>`
   const codexKey = (id: string) => `codex:${id}`
 
   function providerIcon(provider: Provider) {
@@ -184,10 +184,10 @@ export function renderUsagePanel({ snapshot, mode, theme, highlighted, refreshin
       const toggle = account ? `<label class="membership"><input type="checkbox" id="pool-${escape(row.key)}"
         data-account="${escape(account.id)}" aria-label="${format('Include {account} in automatic switching', '{account}', label)}"
         ${selected.has(account.id) ? 'checked' : ''} ${saving ? 'disabled' : ''}></label>` : ''
-      return `<article class="card${isHighlighted ? ' highlight' : ''}">
+      return `<article class="item${isHighlighted ? ' highlight' : ''}">
         <header class="card-head"><div class="identity"><strong>${escape(label)}</strong>
         ${plan ? `<span class="plan">${escape(plan)}</span>` : ''}
-        ${row.active ? badge('Active') : row === next ? badge('Next candidate') : ''}
+        ${row.active ? badge('Active', 'active') : row === next ? badge('Next candidate') : ''}
         ${isHighlighted ? badge('Highlighted') : ''}</div>${toggle}</header>
         ${detail ? `<p class="label">${escape(detail)}</p>` : ''}
         ${row.status !== 'available' ? `<p class="label">${text(statusText[row.status])}</p>` : ''}
@@ -197,15 +197,14 @@ export function renderUsagePanel({ snapshot, mode, theme, highlighted, refreshin
     }).join('')
     return `<section aria-label="${providers[provider]}"><header class="list-head">
       <h2>${providerIcon(provider)}${providers[provider]}</h2>${column ? `<span class="column-label">${column}</span>` : ''}
-    </header><div class="cards">${details}</div></section>`
+    </header><div class="card group">${details}</div></section>`
   }).join('')
 
   return `<header class="panel-head"><h1>${text('Agent Usage')}</h1>
     <div class="header-actions">
-      <button type="button" class="toolbar-button" id="mode" title="${text(mode === 'used' ? 'Show remaining usage' : 'Show used usage')}">
+      <button type="button" class="toolbar-button ghost" id="mode" title="${text(mode === 'used' ? 'Show remaining usage' : 'Show used usage')}">
         ${text(mode === 'used' ? 'Used' : 'Left')} ⇅
       </button>
-      <button type="button" class="toolbar-button" id="refresh" aria-label="${text('Refresh usage')}" title="${text('Refresh usage')}" ${refreshing ? 'disabled' : ''}>↻</button>
     </div>
   </header>
   ${loadError ? `<p class="message danger" role="alert">${text(loadError)}</p>` : ''}

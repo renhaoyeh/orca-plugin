@@ -84,8 +84,6 @@ app.addEventListener('click', event => {
     mode = mode === 'used' ? 'remaining' : 'used'
     render()
     void frame.storage.set(quotaDisplayKey, mode).catch(() => {})
-  } else if (button.id === 'refresh') {
-    void refresh()
   }
 })
 
@@ -124,6 +122,8 @@ const countdownTimer = setInterval(() => {
   })
 }, 60_000)
 
+// Usage changes while the person works elsewhere, so reload it when they come back.
+window.addEventListener('focus', () => void refresh())
 window.addEventListener('pagehide', () => {
   lifecycle.abort()
   changed.dispose()

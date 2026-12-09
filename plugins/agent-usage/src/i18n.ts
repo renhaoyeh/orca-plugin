@@ -1,6 +1,5 @@
 const messages: Record<string, [string, string]> = {
   'Agent Usage': ['帳號用量', '账号用量'],
-  'Refresh usage': ['重新讀取用量', '重新读取用量'],
   'System default': ['系統預設帳號', '系统默认账号'],
   'Active': ['使用中', '使用中'],
   '5 hours': ['5 小時', '5 小时'],

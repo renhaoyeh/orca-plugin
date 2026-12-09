@@ -47,9 +47,9 @@ test('highlights only the exact Codex card and keeps the cards in place', () => 
     rateLimits: { ...snapshot.rateLimits, claude: { status: 'ok', weekly: weekly(10) } },
   })
   const html = view(result, { highlighted: 'codex:work' })
-  assert.match(html, /class="card highlight">\s*<header[^>]*><div[^>]*><strong>Work<\/strong>/)
+  assert.match(html, /class="item highlight">\s*<header[^>]*><div[^>]*><strong>Work<\/strong>/)
   assert.match(html, /<strong>Work<\/strong>[\s\S]+<strong>Personal<\/strong>[\s\S]+<strong>Claude account<\/strong>/)
-  assert.equal(html.match(/class="card highlight"/g)?.length, 1)
+  assert.equal(html.match(/class="item highlight"/g)?.length, 1)
   assert.match(html, />Highlighted<\/span>/)
 })
 
