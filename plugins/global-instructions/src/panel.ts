@@ -102,10 +102,12 @@ export function createInstructionsPanel({
       return `<span class="${tone}">${escapeHtml(line)}</span>`
     }).join('\n')
     draw(`
+      <header class="row"><h1>${t('Agent Setup')}</h1>
+      </header>
       ${error ? `<p class="callout danger" role="alert">${t(error)}</p>` : ''}
       ${notice ? `<p class="callout success" role="status">${t(notice)}</p>` : ''}
       <section>
-        <header class="row"><h1>${t('Shared instructions')}</h1>
+        <header class="row"><h2>${t('Shared instructions')}</h2>
           <div class="actions">
             ${refresh ? button('refresh', 'Refresh instructions') : ''}
             ${!reviewing && !refresh ? button('review', canMerge ? common.trim() ? 'Update from template' : 'Use starter template' : 'View instructions', 'primary', busy || !current) : ''}
@@ -258,7 +260,7 @@ export function createInstructionsPanel({
       if (managed) {
         return run(async () => {
           await plugin.request('tools.manage', managed, { signal })
-          notice = 'An agent session started in the current workspace. Follow its steps, then refresh this panel.'
+          notice = 'An agent session started in the current workspace. Follow its steps; this panel updates when you return to it.'
         }, 'Could not start the install agent.')
       }
       if (action === 'review' && current && !needsRefresh()) {
@@ -319,6 +321,8 @@ if (typeof window !== 'undefined') {
       const button = event.target instanceof Element ? event.target.closest('button[data-action]') : null
       if (button instanceof HTMLButtonElement && button.dataset.action) void panel.act(button.dataset.action)
     })
+    // Installs and updates happen in an agent session, so reload the status when the person comes back.
+    window.addEventListener('focus', () => void panel.refresh())
     window.addEventListener('pagehide', () => lifecycle.abort(), { once: true })
     void panel.refresh()
   }

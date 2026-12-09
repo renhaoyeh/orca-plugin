@@ -1,6 +1,5 @@
 const messages = new Map([
   ['Git Identity', { 'zh-TW': 'Git 身分', 'zh-CN': 'Git 身份' }],
-  ['Refresh identity', { 'zh-TW': '重新整理 Git 身分', 'zh-CN': '刷新 Git 身份' }],
   ['Could not complete', { 'zh-TW': '無法完成', 'zh-CN': '无法完成' }],
   ['Reading Git identity', { 'zh-TW': '正在讀取 Git 身分', 'zh-CN': '正在读取 Git 身份' }],
   ['The account was switched, but the author was not saved.', { 'zh-TW': '帳號已切換，但作者資訊未儲存。', 'zh-CN': '账号已切换，但作者信息未保存。' }],
@@ -12,7 +11,7 @@ const messages = new Map([
   ['Not set', { 'zh-TW': '未設定', 'zh-CN': '未设置' }],
   ['profile unavailable', { 'zh-TW': '無法載入個人資料', 'zh-CN': '无法加载个人资料' }],
   ['Reading gh accounts…', { 'zh-TW': '正在讀取 gh 帳號…', 'zh-CN': '正在读取 gh 账号…' }],
-  ['No gh accounts found. Run gh auth login, then refresh.', { 'zh-TW': '找不到 gh 帳號。請執行 gh auth login，再重新整理。', 'zh-CN': '找不到 gh 账号。请运行 gh auth login，然后刷新。' }],
+  ['No gh accounts found. Run gh auth login, then reopen this panel.', { 'zh-TW': '找不到 gh 帳號。請執行 gh auth login，再重新開啟此面板。', 'zh-CN': '找不到 gh 账号。请运行 gh auth login，然后再重新打开此面板。' }],
   ['Push settings were changed externally. Refresh or inspect Git config; the plugin will not overwrite them.', { 'zh-TW': '推送設定已從外部變更。請重新整理或檢查 Git 設定。外掛會保留這些設定。', 'zh-CN': '推送设置已在外部更改。请刷新或检查 Git 配置。插件会保留这些设置。' }],
   ['A worktree or command-level setting overrides the repository. Resolve that override before saving.', { 'zh-TW': '工作樹或命令層級的設定覆蓋了儲存庫設定，請先處理再儲存。', 'zh-CN': '工作树或命令级设置覆盖了仓库设置，请先处理再保存。' }],
   ['Identity environment variables are set in the worker. They can override Git config; other terminals may have different overrides.', { 'zh-TW': '外掛程序已設定身分環境變數，可能覆蓋 Git 設定。其他終端也可能有不同設定。', 'zh-CN': '插件进程已设置身份环境变量，可能覆盖 Git 配置。其他终端也可能有不同设置。' }],

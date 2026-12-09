@@ -44,21 +44,20 @@ export function createIdentityPanel({
     const authorText = ({ name, email }: Author) => (email ? `${name} <${email}>` : name) || t('Not set')
     const callout = (text: string) => `<p class="callout">${tr(text)}</p>`
     const card = (key: string, title: string, description: string, active: boolean, usable: boolean) =>
-      `<article class="card row">
+      `<article class="item row">
         <div class="identity"><h2>${escapeHtml(title)}</h2><p class="muted">${escapeHtml(description)}</p></div>
         <div class="actions">
-          ${active ? `<span class="badge">${tr('Active')}</span>` : ''}
+          ${active ? `<span class="badge active">${tr('Active')}</span>` : ''}
           ${usable ? `<button type="button" data-action="${escapeHtml(key)}" ${busy || loadingAccounts ? 'disabled' : ''}>${tr('Use')}</button>` : ''}
         </div>
       </article>`
 
     draw(`<header class="row"><h1>${tr('Git Identity')}</h1>
-      <button type="button" class="refresh" data-action="refresh" aria-label="${tr('Refresh identity')}" title="${tr('Refresh identity')}" ${busy || loadingAccounts ? 'disabled' : ''}>↻</button>
     </header>
     ${error ? `<p class="callout danger" role="alert"><strong>${tr('Could not complete')}</strong> ${tr(error)}</p>` : ''}
     ${!state && !error ? `<p class="muted" role="status">${tr('Reading Git identity')}</p>` : ''}
     ${state?.problem ? callout(state.problem) : ''}
-    ${identity ? `<div class="cards">${listed.map(row => {
+    ${identity ? `<div class="card group">${listed.map(row => {
       const key = accountKey(row)
       const active = !!bound && accountKey(bound) === key
       const profile = profiles.get(key)
@@ -72,14 +71,14 @@ export function createIdentityPanel({
       return card(key, row.login, description, active, (!active || stale) && !unmanaged && row.available)
     }).join('')}
     ${card('none', t('None'), bound === null ? authorText(identity) : t('Push with your existing Git credentials'), bound === null, !!bound && !unmanaged)}
+    </div>
     ${loadingAccounts ? `<p class="muted" role="status">${tr('Reading gh accounts…')}</p>` : ''}
     ${githubProblem ? `<p class="muted">${tr(githubProblem)}</p>` : ''}
-    ${!loadingAccounts && !githubProblem && !rows.length ? `<p class="muted">${tr('No gh accounts found. Run gh auth login, then refresh.')}</p>` : ''}
+    ${!loadingAccounts && !githubProblem && !rows.length ? `<p class="muted">${tr('No gh accounts found. Run gh auth login, then reopen this panel.')}</p>` : ''}
     ${unmanaged ? callout('Push settings were changed externally. Refresh or inspect Git config; the plugin will not overwrite them.') : ''}
     ${status ? `<p class="muted" role="status">${tr(status)}</p>` : ''}
     ${!identity.canSave ? callout('A worktree or command-level setting overrides the repository. Resolve that override before saving.') : ''}
-    ${identity.environmentOverride ? callout('Identity environment variables are set in the worker. They can override Git config; other terminals may have different overrides.') : ''}
-    </div>` : ''}`)
+    ${identity.environmentOverride ? callout('Identity environment variables are set in the worker. They can override Git config; other terminals may have different overrides.') : ''}` : ''}`)
   }
 
   async function refreshAccounts() {
