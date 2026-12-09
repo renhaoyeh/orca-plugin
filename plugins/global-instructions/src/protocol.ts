@@ -23,7 +23,7 @@ declare module 'orca' {
   }
 }
 
-export type PluginUpdate = { kind: 'current' } | { kind: 'newer'; installed: string; latest: string }
+export type PluginUpdate = { kind: 'current'; installed: string | undefined } | { kind: 'newer'; installed: string; latest: string }
 
 export type McpToolId = 'vs-mcp' | 'rl-devtools'
 export type McpToolVersion = { id: McpToolId; version: string; updateAvailable: boolean }

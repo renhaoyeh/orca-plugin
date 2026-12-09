@@ -18,7 +18,7 @@ const opened: string[] = []
 async function preview(requests: MockRequests, exercise: (view: ReturnType<typeof createInstructionsPanel>, html: () => string) => Promise<void>) {
   let rendered = ''
   const lifecycle = new AbortController()
-  const mounted = await mount(() => null, { host: mockHost({ requests: { 'tools.status': [], 'mcp.servers': [], 'tools.versions': [], 'plugin.version': { kind: 'current' }, ...requests } }) })
+  const mounted = await mount(() => null, { host: mockHost({ requests: { 'tools.status': [], 'mcp.servers': [], 'tools.versions': [], 'plugin.version': { kind: 'current', installed: undefined }, ...requests } }) })
   const panel = createInstructionsPanel({ frame: { locale: 'en-US', plugin, shell: { openExternal: async url => { opened.push(url); return { opened: true } } } }, signal: lifecycle.signal, draw: html => { rendered = html } })
   try {
     await panel.refresh()
@@ -104,6 +104,14 @@ test('shows installed tools and starts the install agent for the chosen one', as
 test('offers a plugin update only when GitHub has a newer version, and starts the update agent', async () => {
   await preview({ 'instructions.read': view() }, async (_panel, html) => {
     assert.doesNotMatch(html(), /upgrade-plugin/)
+    assert.doesNotMatch(html(), /<h1>[^<]*<span class="version">/)
+    assert.match(html(), /<h1>Agent Setup<button [^>]*data-action="github-plugin"/)
+  })
+  await preview({ 'instructions.read': view(), 'plugin.version': { kind: 'current', installed: '0.2.0' } }, async (panel, html) => {
+    assert.match(html(), /<h1>Agent Setup<span class="version">0\.2\.0<\/span><button [^>]*data-action="github-plugin"/)
+    assert.doesNotMatch(html(), /upgrade-plugin/)
+    await panel.act('github-plugin')
+    assert.equal(opened.at(-1), 'https://github.com/renhaoyeh/orca-plugin')
   })
   let started = 0
   await preview({
@@ -113,6 +121,7 @@ test('offers a plugin update only when GitHub has a newer version, and starts th
   }, async (panel, html) => {
     assert.match(html(), /A newer version of Agent Setup is available\./)
     assert.match(html(), /0\.1\.0 → 0\.2\.0/)
+    assert.match(html(), /<h1>Agent Setup<span class="version">0\.1\.0<\/span><button /)
     await panel.act('upgrade-plugin')
     assert.equal(started, 1)
     assert.match(html(), /An agent session started/)

@@ -27,17 +27,14 @@ const jsonString = (text: string, key: string) => {
 export const manifestVersion = (text: string) => jsonString(text, 'version')
 export const releaseVersion = (text: string) => jsonString(text, 'tag_name')
 
-/** Whether the latest GitHub release is newer than the installed plugin. Anything unreadable counts as up to date. */
+/** The installed version, and whether the latest GitHub release is newer. An unreadable release counts as up to date. */
 export async function readPluginUpdate(): Promise<PluginUpdate> {
-  try {
-    const [installed, latest] = await Promise.all([
-      readFile(installedManifest, 'utf8').then(manifestVersion),
-      fetch(latestRelease, { signal: AbortSignal.timeout(10_000) }).then(response => response.ok ? response.text() : '').then(releaseVersion),
-    ])
-    return installed && latest && isNewer(latest, installed) ? { kind: 'newer', installed, latest } : { kind: 'current' }
-  } catch {
-    return { kind: 'current' }
-  }
+  const [installed, latest] = await Promise.all([
+    readFile(installedManifest, 'utf8').then(manifestVersion, () => undefined),
+    fetch(latestRelease, { signal: AbortSignal.timeout(10_000) })
+      .then(response => response.ok ? response.text() : '').then(releaseVersion, () => undefined),
+  ])
+  return installed && latest && isNewer(latest, installed) ? { kind: 'newer', installed, latest } : { kind: 'current', installed }
 }
 
 export const launchPluginUpdateAgent = (workspaceId: string) => launchAgentSession({ prompt: updatePrompt, workspaceId })

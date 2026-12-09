@@ -24,7 +24,7 @@
 body { margin: 0; padding: 12px }
 main { display: grid; gap: 12px; min-width: 0 }
 h1, h2, h3, p, pre { margin: 0; overflow-wrap: anywhere }
-h1 { font-size: 14px; font-weight: 600; letter-spacing: -.01em }
+h1 { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; letter-spacing: -.01em }
 h2, h3 { font-size: 13px }
 .row, .actions { display: flex; align-items: center; gap: 8px }
 .row { justify-content: space-between }
