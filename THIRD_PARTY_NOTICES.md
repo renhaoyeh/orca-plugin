@@ -35,3 +35,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Asana plugin preview libraries
+
+`plugins/asana/lib/` ships unmodified npm builds used to preview attachments:
+
+- `markdown-it` 14.3.3 (MIT) with its bundled `entities` (BSD-2-Clause), `linkify-it`, `mdurl` and `uc.micro` (MIT)
+- `highlight.js` 11.12.0 (BSD-3-Clause)
+
+Full license texts: `plugins/asana/lib/LICENSES.md`.

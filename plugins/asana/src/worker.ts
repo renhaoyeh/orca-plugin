@@ -46,6 +46,7 @@ type AsanaClient = Pick<ReturnType<typeof asanaClient>, 'browseProjects' | 'brow
   detail(id: string, project?: string | null, options?: { includeAllComments?: boolean; includeImages?: boolean; includeAuthorPhotos?: boolean }): Promise<IssueDetail>
   subtasks(id: string): Promise<Issue[]>
   image(id: string): Promise<string>
+  attachmentFile(id: string): Promise<{ name: string; mime: string; data: string }>
 }
 export type McpCaller = { cwd: string; workspaceId?: string }
 type McpRequest =
@@ -283,6 +284,7 @@ export function createWorker(
       return { ok: true as const }
     })
     orca.panels.handle('images.preview', async input => (await api()).image(input.id))
+    orca.panels.handle('attachments.download', async input => (await api()).attachmentFile(input.id))
     orca.panels.handle('issues.list', input => {
       const { project, cursor = null, tab = 'mine' } = input
       return issues.load(JSON.stringify([project, cursor, tab]), async () => (await api()).issues(project, cursor, tab))

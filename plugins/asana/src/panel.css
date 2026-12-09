@@ -254,6 +254,45 @@ button.section-toggle:is(:hover, :focus-visible) > svg { background: var(--quiet
 .rich-description { white-space: pre-line; overflow-wrap: anywhere; }
 .rich-description p { margin-block: 0 0.75em; }
 .rich-description pre { white-space: pre-wrap; }
+.attachment-viewer { display: flex; flex-direction: column; inline-size: min(720px, calc(100% - 24px)); max-block-size: calc(100% - 24px); padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); }
+.attachment-viewer:not([open]) { display: none; }
+.attachment-viewer::backdrop { background: #000b; }
+.attachment-viewer-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 8px 14px; border-block-end: 1px solid var(--line); }
+.attachment-viewer-header > strong { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment-viewer-actions { display: flex; flex: none; align-items: center; gap: 6px; }
+.attachment-viewer-action { padding: 4px 10px; border: 1px solid var(--input-line); border-radius: 6px; background: transparent; color: var(--text); }
+.attachment-viewer-action:not(:disabled):hover { background: var(--hover); }
+.attachment-viewer-action:disabled { opacity: 0.5; }
+.attachment-viewer-body { overflow: auto; padding: 12px 14px; }
+.attachment-viewer-markdown { overflow-wrap: anywhere; line-height: 1.55; }
+.attachment-viewer-markdown > :first-child { margin-block-start: 0; }
+.attachment-viewer-markdown :is(h1, h2, h3, h4) { margin-block: 1.1em 0.5em; line-height: 1.25; }
+.attachment-viewer-markdown h1 { font-size: 1.5em; padding-block-end: 0.25em; border-block-end: 1px solid var(--line); }
+.attachment-viewer-markdown h2 { font-size: 1.25em; }
+.attachment-viewer-markdown h3 { font-size: 1.1em; }
+.attachment-viewer-markdown :is(p, ul, ol, blockquote, pre, table) { margin-block: 0 0.8em; }
+.attachment-viewer-markdown :is(ul, ol) { padding-inline-start: 1.5em; }
+.attachment-viewer-markdown blockquote { margin-inline: 0; padding-inline: 12px; border-inline-start: 3px solid var(--input-line); color: var(--muted); }
+.attachment-viewer-markdown a { color: var(--accent); }
+.attachment-viewer-markdown hr { border: 0; border-block-start: 1px solid var(--line); }
+.attachment-viewer-markdown table { border-collapse: collapse; display: block; overflow-x: auto; }
+.attachment-viewer-markdown :is(th, td) { padding: 4px 10px; border: 1px solid var(--line); }
+.attachment-viewer-markdown th { background: var(--nested-surface); }
+.attachment-viewer-markdown :not(pre) > code { padding: 1px 4px; border-radius: 4px; background: var(--nested-surface); font: 0.92em ui-monospace, Consolas, monospace; }
+.attachment-viewer-markdown pre { padding: 10px 12px; overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--nested-surface); }
+.attachment-viewer :is(.attachment-viewer-markdown, .attachment-viewer-code) pre code { font: 12px/1.5 ui-monospace, Consolas, monospace; }
+.attachment-viewer-code pre { margin: 0; overflow-x: auto; }
+.hljs-comment, .hljs-quote { color: light-dark(#6a737d, #8b949e); font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-doctag, .hljs-meta .hljs-keyword { color: light-dark(#cf222e, #ff7b72); }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-meta .hljs-string { color: light-dark(#0a3069, #a5d6ff); }
+.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable { color: light-dark(#0550ae, #79c0ff); }
+.hljs-title, .hljs-section, .hljs-name, .hljs-selector-id, .hljs-selector-class { color: light-dark(#8250df, #d2a8ff); }
+.hljs-built_in, .hljs-type, .hljs-class .hljs-title, .hljs-params { color: light-dark(#953800, #ffa657); }
+.hljs-tag, .hljs-meta, .hljs-link { color: light-dark(#116329, #7ee787); }
+.hljs-deletion { color: light-dark(#82071e, #ffa198); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 600; }
+.attachment-viewer-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, Consolas, monospace; }
 .attachment-cards { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .attachment-card { display: flex; align-items: center; gap: 10px; max-inline-size: 240px; padding: 8px 12px 8px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--nested-surface); color: var(--text); text-align: start; }
 .attachment-card:hover { background: var(--hover); }

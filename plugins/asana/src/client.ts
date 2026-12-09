@@ -63,6 +63,27 @@ async function taskAttachments(token: string, gid: ResourceId, request: Fetch) {
   } while (offset)
   return { images, attachments }
 }
+// Reads a response body, or returns null once it exceeds `maxBytes`.
+async function readCapped(body: ReadableStream<Uint8Array>, maxBytes: number) {
+  const chunks = []
+  let size = 0
+  const reader = body.getReader()
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > maxBytes) {
+        await reader.cancel()
+        return null
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  return Buffer.concat(chunks)
+}
 export function asanaClient(config: { token: string }, request: Fetch = fetch) {
   const token = config.token
   return {
@@ -78,24 +99,24 @@ export function asanaClient(config: { token: string }, request: Fetch = fetch) {
         await response.body?.cancel()
         throw Error('Image unavailable.')
       }
-      const chunks = []
-      let size = 0
-      const reader = response.body.getReader()
-      try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          size += value.byteLength
-          if (size > maxBytes) {
-            await reader.cancel()
-            throw Error('Image unavailable.')
-          }
-          chunks.push(value)
-        }
-      } finally {
-        reader.releaseLock()
+      const bytes = await readCapped(response.body, maxBytes)
+      if (!bytes) throw Error('Image unavailable.')
+      return `data:${mime};base64,${bytes.toString('base64')}`
+    },
+    // Asana-hosted files only; linked documents have no bytes to fetch and are opened by URL instead.
+    async attachmentFile(gid: string) {
+      const file = (await api.getAttachment(token, id(gid), { opt_fields: 'name,resource_subtype,download_url,size' }, request)).data
+      const maxBytes = 25 * 1024 * 1024
+      if (file?.resource_subtype !== 'asana' || (file.size ?? 0) > maxBytes ||
+          !file.download_url?.startsWith('https://')) throw Error('Attachment unavailable.')
+      const response = await request(file.download_url, { signal: AbortSignal.timeout(60000) })
+      if (!response.ok || !response.body) {
+        await response.body?.cancel()
+        throw Error('Attachment unavailable.')
       }
-      return `data:${mime};base64,${Buffer.concat(chunks).toString('base64')}`
+      const bytes = await readCapped(response.body, maxBytes)
+      if (!bytes) throw Error('Attachment unavailable.')
+      return { name: file.name || 'attachment', mime: response.headers.get('content-type')?.split(';')[0]?.trim() || 'application/octet-stream', data: bytes.toString('base64') }
     },
     async projectInfo(gid: string) {
       const item = (await api.getProject(token, id(gid), { opt_fields: 'name,workspace.gid' }, request)).data

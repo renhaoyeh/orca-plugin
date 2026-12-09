@@ -4,6 +4,7 @@ import { activityLabel, activityRowPresentation, mergeTaskTimeline } from './act
 import { localeOf, translate, translateError } from './i18n'
 import { sectionTone, fieldTone, dueTone, dateLabel, activityDateLabel, validTimestamp } from './presentation'
 import { createPanelState } from './panel-state'
+import { renderPreview, type Libraries } from './preview'
 import { taskRowsWithSubtasks, type TaskRowNode } from './task-list'
 
 const icons = {
@@ -643,11 +644,61 @@ function imageAttachments(images: NonNullable<IssueDetail['images']>, inline = f
   return section
 }
 
+const openInBrowser = (url: string) => void frame.host.call('shell.openExternal', { url }).catch(console.warn)
+// Loaded by panel.html / editor.html before this module.
+declare const markdownit: Libraries['markdownit']
+declare const hljs: Libraries['hljs']
+const previewTextLimit = 256 * 1024
+// Asana-hosted files preview in a dialog (text, code, images) and are saved only on request;
+// linked documents open in the browser. The bytes stay in memory, so Save needs no wait.
+async function openAttachment(file: AttachmentLink) {
+  if (!file.hosted) return openInBrowser(file.url)
+  const dialog = element('dialog', 'attachment-viewer')
+  const save = button('attachment-viewer-action', () => {}, t('Save…'))
+  save.disabled = true
+  const body = element('div', 'attachment-viewer-body', element('p', 'muted', t('Loading')))
+  const actions = element('span', 'attachment-viewer-actions', save, button('attachment-viewer-action', () => openInBrowser(file.url), t('Open in browser')), iconButton('close', t('Close'), () => dialog.close()))
+  dialog.append(element('header', 'attachment-viewer-header', element('strong', '', file.name), actions), body)
+  dialog.addEventListener('close', () => dialog.remove())
+  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close() })
+  document.body.append(dialog)
+  dialog.showModal()
+  try {
+    const { name, mime, data } = await frame.plugin.request('attachments.download', { id: file.id }, { timeoutMs: 90_000 })
+    const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0))
+    if (frame.files) {
+      const { files } = frame
+      save.disabled = false
+      save.onclick = () => void files.saveAs({ suggestedName: name, mimeType: mime, data: bytes }).catch(console.warn)
+    }
+    const text = new TextDecoder().decode(bytes.subarray(0, previewTextLimit))
+    if (mime.startsWith('image/')) {
+      const image = element('img', 'attachment-full')
+      image.alt = name
+      image.src = `data:${mime};base64,${data}`
+      body.replaceChildren(image)
+    } else if (!text.includes('\0')) {
+      const preview = renderPreview(name, text, { markdownit, hljs })
+      const view = preview.kind === 'text' ? element('pre', 'attachment-viewer-text', preview.text) : element('div', `attachment-viewer-${preview.kind}`)
+      if (preview.kind !== 'text') view.innerHTML = preview.html
+      view.addEventListener('click', event => {
+        const link = event.target instanceof Element ? event.target.closest('a') : null
+        if (!link) return
+        event.preventDefault()
+        if (/^https:\/\//i.test(link.href)) openInBrowser(link.href)
+      })
+      body.replaceChildren(view, ...(bytes.length > previewTextLimit ? [element('p', 'muted', t('Showing the first 256 KB. Save the file to read the rest.'))] : []))
+    } else {
+      body.replaceChildren(element('p', 'muted', t('No preview for this file type. Save it to open.')))
+    }
+  } catch { body.replaceChildren(element('p', 'muted', t('Attachment unavailable. Close and try again.'))) }
+}
+
 function attachmentCards(files: AttachmentLink[]) {
   return element('ul', 'attachment-cards', ...files.map(file => {
-    const card = button('attachment-card', () => { void frame.host.call('shell.openExternal', { url: file.url }).catch(console.warn) },
+    const card = button('attachment-card', () => { void openAttachment(file) },
       element('span', 'attachment-card-icon', icon('file')),
-      element('span', 'attachment-card-text', element('strong', '', file.name), element('span', 'muted', t(file.hosted ? 'Attachment · Download' : 'Link · Open'))))
+      element('span', 'attachment-card-text', element('strong', '', file.name), element('span', 'muted', t(file.hosted ? 'Attachment · Preview' : 'Link · Open'))))
     card.title = file.name
     return element('li', '', card)
   }))

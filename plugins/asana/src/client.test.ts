@@ -136,6 +136,20 @@ test('a comment that only carries attachments is kept and lists them', async () 
   assert.deepEqual(detail.comments[0].attachments, [{ id: 'a1', name: 'Attach.py', url: 'https://cdn.example/Attach.py', hosted: true }])
 })
 
+test('an Asana-hosted attachment downloads as base64; links and oversized files are refused', async () => {
+  const api = asanaClient({ token: 'test-only-token' }, async value => {
+    const url = new URL(value)
+    if (url.hostname === 'cdn.example') return new Response('print(1)', { headers: { 'content-type': 'text/x-python; charset=utf-8' } })
+    const gid = url.pathname.split('/').pop()
+    if (gid === '1') return json({ data: { gid, name: 'Attach.py', resource_subtype: 'asana', download_url: 'https://cdn.example/Attach.py', size: 8 } })
+    if (gid === '2') return json({ data: { gid, name: 'Slides', resource_subtype: 'external', download_url: 'https://cdn.example/x' } })
+    return json({ data: { gid, name: 'big.bin', resource_subtype: 'asana', download_url: 'https://cdn.example/big', size: 26 * 1024 * 1024 } })
+  })
+  assert.deepEqual(await api.attachmentFile('1'), { name: 'Attach.py', mime: 'text/x-python', data: Buffer.from('print(1)').toString('base64') })
+  await assert.rejects(api.attachmentFile('2'), /Attachment unavailable/)
+  await assert.rejects(api.attachmentFile('3'), /Attachment unavailable/)
+})
+
 test('every attachment is listed: images as thumbnails, files and links as openable cards', async () => {
   const api = asanaClient({ token: 'test-only-token' }, async value => {
     const url = new URL(value)
