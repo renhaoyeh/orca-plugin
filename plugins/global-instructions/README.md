@@ -41,6 +41,19 @@ in subsequent agent sessions.
 The bundled template lives in [src/instructions-preset.ts](src/instructions-preset.ts).
 Reload or update the plugin to distribute template changes.
 
+## Plugin updates
+
+When the panel opens, it compares the installed version with the latest
+[GitHub release](https://github.com/renhaoyeh/orca-plugin/releases) of this
+repository. If the release is newer, a notice appears with **Update plugins**,
+which starts an agent in the current workspace to follow the Update section of
+the repository README. The agent asks before approving any new access. A missing
+release or an unreachable GitHub never shows a notice.
+
+To publish an update, give every plugin the same new version in its
+`orca-plugin.json`, push, then create a release whose tag is `v` plus that
+version, for example `gh release create v0.2.0`.
+
 ## Migrate legacy Claude rules
 
 If Claude Code shows **Using legacy rules file**, choose **Preview migration**

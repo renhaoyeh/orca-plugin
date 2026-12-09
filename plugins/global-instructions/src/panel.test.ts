@@ -18,7 +18,7 @@ const opened: string[] = []
 async function preview(requests: MockRequests, exercise: (view: ReturnType<typeof createInstructionsPanel>, html: () => string) => Promise<void>) {
   let rendered = ''
   const lifecycle = new AbortController()
-  const mounted = await mount(() => null, { host: mockHost({ requests: { 'tools.status': [], 'mcp.servers': [], 'tools.versions': [], ...requests } }) })
+  const mounted = await mount(() => null, { host: mockHost({ requests: { 'tools.status': [], 'mcp.servers': [], 'tools.versions': [], 'plugin.version': { kind: 'current' }, ...requests } }) })
   const panel = createInstructionsPanel({ frame: { locale: 'en-US', plugin, shell: { openExternal: async url => { opened.push(url); return { opened: true } } } }, signal: lifecycle.signal, draw: html => { rendered = html } })
   try {
     await panel.refresh()
@@ -97,6 +97,24 @@ test('shows installed tools and starts the install agent for the chosen one', as
     await panel.act('install-rl-devtools')
     await panel.act('uninstall-vs-mcp')
     assert.deepEqual(launched, ['install:rl-devtools', 'uninstall:vs-mcp'])
+    assert.match(html(), /An agent session started/)
+  })
+})
+
+test('offers a plugin update only when GitHub has a newer version, and starts the update agent', async () => {
+  await preview({ 'instructions.read': view() }, async (_panel, html) => {
+    assert.doesNotMatch(html(), /upgrade-plugin/)
+  })
+  let started = 0
+  await preview({
+    'instructions.read': view(),
+    'plugin.version': { kind: 'newer', installed: '0.1.0', latest: '0.2.0' },
+    'plugin.upgrade': () => { started++; return { started: true } },
+  }, async (panel, html) => {
+    assert.match(html(), /A newer version of Agent Setup is available\./)
+    assert.match(html(), /0\.1\.0 → 0\.2\.0/)
+    await panel.act('upgrade-plugin')
+    assert.equal(started, 1)
     assert.match(html(), /An agent session started/)
   })
 })

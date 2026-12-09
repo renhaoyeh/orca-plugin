@@ -1,5 +1,5 @@
 import type { OrcaFrameApi } from 'orca/frame'
-import type { InstructionPreview, InstructionsView, McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest, McpToolVersion } from './protocol'
+import type { InstructionPreview, InstructionsView, McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest, McpToolVersion, PluginUpdate } from './protocol'
 import { translate } from './i18n'
 import { updateWorkflowPreset, workflowUpdateDiff } from './instructions-preset'
 
@@ -46,6 +46,7 @@ export function createInstructionsPanel({
   let preview: InstructionPreview | undefined
   let toolStatuses: McpToolStatus[] = []
   let versions: McpToolVersion[] = []
+  let pluginUpdate: PluginUpdate = { kind: 'current' }
   let mcpServers: McpServerView[] = []
   const toolTests: Partial<Record<McpToolId, McpToolTest>> = {}
   let othersOpen = true
@@ -106,6 +107,10 @@ export function createInstructionsPanel({
       </header>
       ${error ? `<p class="callout danger" role="alert">${t(error)}</p>` : ''}
       ${notice ? `<p class="callout success" role="status">${t(notice)}</p>` : ''}
+      ${pluginUpdate.kind === 'newer' ? `<div class="callout row" role="status">
+        <span>${t('A newer version of Agent Setup is available.')} <span class="muted">${escapeHtml(pluginUpdate.installed)} → ${escapeHtml(pluginUpdate.latest)}</span></span>
+        ${button('upgrade-plugin', 'Update plugins', 'primary')}
+      </div>` : ''}
       <section>
         <header class="row"><h2>${t('Shared instructions')}</h2>
           <div class="actions">
@@ -200,11 +205,10 @@ export function createInstructionsPanel({
 
   // The version lookup is slow, so the panel renders first and shows versions and Update once it answers.
   async function loadUpdates() {
-    try {
-      versions = await plugin.request('tools.versions', undefined, { signal })
-    } catch {
-      versions = []
-    }
+    ;[versions, pluginUpdate] = await Promise.all([
+      plugin.request('tools.versions', undefined, { signal }).catch(() => []),
+      plugin.request('plugin.version', undefined, { signal }).catch((): PluginUpdate => ({ kind: 'current' })),
+    ])
     if (!signal.aborted) render()
   }
 
@@ -236,6 +240,12 @@ export function createInstructionsPanel({
         return render()
       }
       if (action === 'refresh') return refresh()
+      if (action === 'upgrade-plugin') {
+        return run(async () => {
+          await plugin.request('plugin.upgrade', undefined, { signal })
+          notice = 'An agent session started in the current workspace. Follow its steps; this panel updates when you return to it.'
+        }, 'Could not start the install agent.')
+      }
       const testId = mcpTools.find(tool => action === `test-${tool.id}`)?.id
       if (testId) {
         if (busy) return

@@ -1,9 +1,17 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { createInstructionStore } from './instructions.ts'
 import { isMcpToolAction, isMcpToolId, launchToolAgent, readMcpServers, readToolStatus, readToolVersions, testMcpTool } from './mcp-tools.ts'
+import { launchPluginUpdateAgent, readPluginUpdate } from './plugin-update.ts'
 
 export default function activate(orca: OrcaWorkerApi) {
   const instructions = createInstructionStore()
+  async function startAgent(launch: (workspaceId: string) => Promise<void>): Promise<{ started: true }> {
+    if (!orca.grantedCapabilities.includes('agent:launch')) throw Error('Allow Agent launch in this plugin\'s access review first.')
+    const workspaceId = (await orca.host.call('workspace.readContext', {}))?.workspaceId
+    if (!workspaceId) throw Error('Open a workspace before launching an Agent.')
+    await launch(workspaceId)
+    return { started: true }
+  }
   orca.panels.handle('instructions.read', instructions.read)
   orca.panels.handle('instructions.save-common', ({ content, revision }) => instructions.save(content, revision))
   orca.panels.handle('instructions.preview', ({ targetId }) => instructions.preview(targetId))
@@ -15,12 +23,10 @@ export default function activate(orca: OrcaWorkerApi) {
     return testMcpTool(toolId)
   })
   orca.panels.handle('tools.versions', () => readToolVersions())
-  orca.panels.handle('tools.manage', async ({ toolId, action }) => {
+  orca.panels.handle('plugin.version', readPluginUpdate)
+  orca.panels.handle('plugin.upgrade', () => startAgent(launchPluginUpdateAgent))
+  orca.panels.handle('tools.manage', ({ toolId, action }) => {
     if (!isMcpToolId(toolId) || !isMcpToolAction(action)) throw Error('Choose a tool to install.')
-    if (!orca.grantedCapabilities.includes('agent:launch')) throw Error('Allow Agent launch in this plugin\'s access review first.')
-    const workspaceId = (await orca.host.call('workspace.readContext', {}))?.workspaceId
-    if (!workspaceId) throw Error('Open a workspace before launching an Agent.')
-    await launchToolAgent({ toolId, action, workspaceId })
-    return { started: true }
+    return startAgent(workspaceId => launchToolAgent({ toolId, action, workspaceId }))
   })
 }

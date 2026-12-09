@@ -18,8 +18,12 @@ declare module 'orca' {
     'tools.manage': { input: { toolId: McpToolId; action: McpToolAction }; output: { started: true } }
     'tools.test': { input: { toolId: McpToolId }; output: McpToolTest }
     'mcp.servers': { output: McpServerView[] }
+    'plugin.version': { output: PluginUpdate }
+    'plugin.upgrade': { output: { started: true } }
   }
 }
+
+export type PluginUpdate = { kind: 'current' } | { kind: 'newer'; installed: string; latest: string }
 
 export type McpToolId = 'vs-mcp' | 'rl-devtools'
 export type McpToolVersion = { id: McpToolId; version: string; updateAvailable: boolean }

@@ -122,7 +122,7 @@ async function runOrca(args: string[], timeout: number) {
   return (await execute(cliPath(), args, { env, windowsHide: true, timeout, maxBuffer: 2 * 1024 * 1024 })).stdout
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const rows = (value: unknown) => Array.isArray(value) ? value.filter(isRecord) : []
 
@@ -197,7 +197,7 @@ export function testMcpTool(toolId: McpToolId): Promise<McpToolTest> {
 
 const versionParts = (version: string) => version.replace(/^v/, '').split('.').map(part => Number.parseInt(part, 10) || 0)
 
-function isNewer(latest: string, installed: string) {
+export function isNewer(latest: string, installed: string) {
   const a = versionParts(latest)
   const b = versionParts(installed)
   for (let index = 0; index < Math.max(a.length, b.length); index++) {
@@ -222,15 +222,18 @@ export async function readToolVersions(): Promise<McpToolVersion[]> {
   return found.filter(entry => entry !== undefined)
 }
 
-/** Starts a Claude Code session in the focused workspace that carries out the chosen action for the tool. */
-export async function launchToolAgent({ toolId, action, workspaceId }: { toolId: McpToolId; action: McpToolAction; workspaceId: string }) {
+/** Starts a Claude Code session in the focused workspace that carries out the prompt. */
+export async function launchAgentSession({ prompt, workspaceId }: { prompt: string; workspaceId: string }) {
   const worktree = /^(identity|folder|id):/.test(workspaceId) ? workspaceId : 'id:' + workspaceId
   try {
     await runOrca([
       'agent', 'launch', '--agent', 'claude', '--worktree', worktree, '--model', 'sonnet', '--effort', 'medium',
-      '--prompt', tools.find(tool => tool.id === toolId)?.prompts[action] ?? '', '--focus', '--json',
+      '--prompt', prompt, '--focus', '--json',
     ], 60_000)
   } catch {
     throw new Error('Launch status is unknown. Check the workspace before trying again.')
   }
 }
+
+export const launchToolAgent = ({ toolId, action, workspaceId }: { toolId: McpToolId; action: McpToolAction; workspaceId: string }) =>
+  launchAgentSession({ prompt: tools.find(tool => tool.id === toolId)?.prompts[action] ?? '', workspaceId })
