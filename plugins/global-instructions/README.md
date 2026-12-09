@@ -28,7 +28,8 @@ Usage to the version in this checkout to remove the old tab.
 
 ## Update the template
 
-The starter template covers task-based model selection and verification. When
+The starter template covers task-based model selection, escalation to a higher
+tier, and verification. When
 **Update from template** is available, select it to review the proposed additions
 and removals, then choose **Save instructions** to write the changes.
 

@@ -10,8 +10,8 @@ const workflow = `## ${ruleHeading}
 const modelSelection = `**Model selection**
 
 - Start with task complexity and minimize total tokens, including repeated context, reviews, and rework. Keep a tiny follow-up in the current session when handing it off would cost more. The current session's model is the coordinator; change it through Orca's model picker when appropriate.
-- Keep straightforward work in one session. Escalate a blocked implementation from a lightweight worker to the next tier if the work still warrants delegation.
-- Keep the coordinator's model family for workers by default and use Standard speed; honor explicit user choices first.
+- Keep straightforward work in one session. Move a blocked \`haiku\` / Luna worker up to the routine tier if the work still warrants delegation; beyond that, follow **Escalation**.
+- Keep the coordinator's model family for implementation workers. For reviews, use the other family (Claude ↔ Codex) at the routine tier. Use Standard speed; honor explicit user choices first.
 
 **Worker launch** (overrides the orchestration guide's "add --model only if the user named one"; these tiers count as the user naming a model)
 
@@ -24,11 +24,21 @@ Every \`worker-start\` and \`agent launch\` MUST pass \`--model\` and \`--effort
 | Task                                                          | Claude          | Codex        |
 | ------------------------------------------------------------- | --------------- | ------------ |
 | Small, well-defined or mechanical change                      | \`haiku\` low     | Luna low     |
-| Routine implementation, focused tests, routine review         | \`sonnet\` medium | Sol medium   |
+| Everything else, including design and review                  | \`sonnet\` medium | Sol medium   |
 | Browser verification of a running site through Orca's browser | \`sonnet\` medium | Terra medium |
-| Complex design or high-risk review                            | \`opus\` medium   | Sol high     |
+| Consultation only (see **Escalation**)                        | \`opus\` medium   | Sol high     |
 
-When unsure, use the routine row.`
+When unsure, use the "Everything else" row.
+
+**Escalation**
+
+- Never start an implementation or review worker on the consultation tier unless the user asks for it.
+- A mid-tier session or worker decides for itself whether to consult the higher tier. Good reasons: two failed attempts at the same problem, a design choice that is expensive to reverse, or a high-risk change (data loss, security, persisted state) it cannot verify itself.
+- Consult with one narrow question and only the context needed to answer it. The consultant advises read-only; the asker still does the work.
+- Consult through an Orca worker, not a built-in subagent or advisor. The coordinator starts it; a dispatched worker asks the coordinator to do so with Orca's \`ask\`.
+- After two failed attempts, consult the other family. For other reasons, consult the same family.
+- If the other family is unavailable, use the same family and say so. If Orca is unavailable, tell the user instead of consulting another way.
+- Tell the user in one line when you consult and why.`
 
 const verification = `**Verification**
 
