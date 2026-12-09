@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "git-identity",
   "name": "Git Identity",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Repository Git identity editing, gh account discovery and GitHub push-account binding.",
   "engines": { "orca": ">=1.4.274" },
   "execution": "trusted-worker",

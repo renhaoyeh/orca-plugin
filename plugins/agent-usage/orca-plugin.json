@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-usage",
   "name": "Agent Usage",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "See remaining allowance and reset times for your Orca accounts in one sidebar.",
   "engines": { "orca": ">=1.4.274" },
   "execution": "trusted-worker",

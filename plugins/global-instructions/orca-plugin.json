@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "global-instructions",
   "name": "Agent Setup",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Manage shared instructions and MCP tools for Codex and Claude Code.",
   "engines": {
     "orca": ">=1.4.276"
