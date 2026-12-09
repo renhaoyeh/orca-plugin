@@ -19,7 +19,7 @@ export function attachmentLink(file: Attachment): AttachmentLink | undefined {
 }
 export type TaskRow = ReturnType<typeof normalize> & { parent?: { gid: string; name: string } | null };
 
-const taskFields = 'name,completed,due_on,assignee.name,assignee.gid,num_subtasks,permalink_url,memberships.project.gid,memberships.section.name,custom_fields.gid,custom_fields.name,custom_fields.resource_subtype,custom_fields.display_value,custom_fields.number_value,custom_fields.text_value,custom_fields.enum_value,custom_fields.multi_enum_values,custom_fields.date_value,custom_fields.people_value.name';
+const taskFields = 'name,completed,due_on,assignee.name,assignee.gid,num_subtasks,attachments.gid,permalink_url,memberships.project.gid,memberships.section.name,custom_fields.gid,custom_fields.name,custom_fields.resource_subtype,custom_fields.display_value,custom_fields.number_value,custom_fields.text_value,custom_fields.enum_value,custom_fields.multi_enum_values,custom_fields.date_value,custom_fields.people_value.name';
 const customField = (field: CustomField) => ({ gid: field.gid, name: field.name || 'Custom field', type: field.resource_subtype || field.type || 'text',
   color: field.number_value == null && field.text_value == null ? field.enum_value?.color || '' : '',
   displayValue: field.display_value ?? field.enum_value?.name ?? field.multi_enum_values?.map(value => value.name).join(', ') ?? field.text_value ?? (field.number_value == null ? '' : String(field.number_value)),
@@ -43,7 +43,7 @@ async function asanaList<T>(readPage: (offset: string | null) => Promise<ListPag
 
 const normalize = (task: Task, project?: string | null) => ({
   gid: task.gid, name: task.name || 'Untitled task', url: task.permalink_url || '', completed: task.completed === true, due: task.due_on || null,
-  assignee: task.assignee?.name || null, assigneeGid: task.assignee?.gid || null, subtasks: task.num_subtasks || 0,
+  assignee: task.assignee?.name || null, assigneeGid: task.assignee?.gid || null, subtasks: task.num_subtasks || 0, attachments: task.attachments?.length ?? 0,
   section: task.memberships?.find(item => item.project?.gid === project)?.section?.name || null,
   customFields: (task.custom_fields || []).map(customField),
 });
@@ -127,10 +127,12 @@ export async function projectWorkspace(token: string, project: string, request: 
   return (await asanaApi.getProject(token, project, { opt_fields: 'workspace.gid' }, request)).data?.workspace?.gid || null;
 }
 
-// Mine: Asana returns only the tasks assigned to the token owner; those in this project are kept.
-export async function myProjectTasks(token: string, project: string, workspace: string, request: Fetch = fetch) {
-  return (await asanaList(offset => asanaApi.listTasks(token, { assignee: 'me', workspace, limit: 100, opt_fields: taskFields, offset }, request)))
-    .filter(task => task.memberships?.some(item => item.project?.gid === project)).map(task => normalize(task, project));
+// Mine: the project's own task order, as Asana's list shows it, keeping the tasks assigned to the token owner.
+export async function myProjectTasks(token: string, project: string, request: Fetch = fetch) {
+  const me = (await asanaApi.getUser(token, 'me', { opt_fields: 'gid' }, request)).data?.gid;
+  if (!me) throw Error('Asana did not return the current user.');
+  return (await asanaList(offset => asanaApi.listProjectTasks(token, project, { limit: 100, opt_fields: taskFields, offset }, request)))
+    .filter(task => task.assignee?.gid === me).map(task => normalize(task, project));
 }
 
 export async function taskSubtasks(token: string, parent: string, request: Fetch = fetch) {

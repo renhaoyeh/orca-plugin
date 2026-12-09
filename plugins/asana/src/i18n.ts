@@ -101,6 +101,8 @@ const messages = new Map([
   ['Load more', { 'zh-TW': '載入更多', 'zh-CN': '加载更多' }],
   ['Loading', { 'zh-TW': '載入中', 'zh-CN': '正在加载' }],
   ['Retry', { 'zh-TW': '重試', 'zh-CN': '重试' }],
+  ['{count} attachment', { 'zh-TW': '{count} 個附件', 'zh-CN': '{count} 个附件' }],
+  ['{count} attachments', { 'zh-TW': '{count} 個附件', 'zh-CN': '{count} 个附件' }],
   ['{count} subtask', { 'zh-TW': '{count} 個子任務', 'zh-CN': '{count} 个子任务' }],
   ['{count} subtasks', { 'zh-TW': '{count} 個子任務', 'zh-CN': '{count} 个子任务' }],
   ['Connect an API token first.', { 'zh-TW': '請先設定 API 權杖。', 'zh-CN': '请先设置 API 令牌。' }],

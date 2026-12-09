@@ -17,19 +17,21 @@ test('project search uses original Asana workspace typeahead, not a filter of an
   assert.equal(result.items[0].workspaceId, '1'); assert.equal(result.items[0].workspaceName, 'Work')
   assert.equal(seen.length, 2)
 })
-test('Mine fetches all assigned open tasks in the workspace, then filters project membership', async () => {
+test('Mine walks the project in Asana order and keeps the tasks assigned to the token owner', async () => {
   let pages = 0
+  const mine = { gid: '7', name: 'Demo' }, other = { gid: '8', name: 'Other' }
   const api = asanaClient({ token: 'test-only-token' }, async value => {
     const url = new URL(value)
-    if (url.pathname.endsWith('/projects/12')) return json({ data: { gid: '12', workspace: { gid: '1' } } })
-    assert.equal(url.pathname, '/api/1.0/tasks')
-    assert.equal(url.searchParams.get('assignee'), 'me'); assert.equal(url.searchParams.get('workspace'), '1')
+    if (url.pathname.endsWith('/users/me')) return json({ data: { gid: '7' } })
+    assert.equal(url.pathname, '/api/1.0/projects/12/tasks')
     assert.equal(url.searchParams.has('completed_since'), false)
+    assert.match(url.searchParams.get('opt_fields')!, /attachments\.gid/)
     pages++
-    return json({ data: pages === 1 ? [task('42'), task('90', '99')] : [{ ...task('43'), completed: true }], next_page: pages === 1 ? { offset: 'next' } : null })
+    return json({ data: pages === 1 ? [{ ...task('42'), assignee: mine, attachments: [{ gid: 'a' }, { gid: 'b' }] }, { ...task('90'), assignee: other }] : [{ ...task('43'), assignee: mine, completed: true }], next_page: pages === 1 ? { offset: 'next' } : null })
   })
   const result = await api.issues('12', null, 'mine')
   assert.equal(pages, 2); assert.deepEqual(result.items.map(item => item.id), ['42', '43'])
+  assert.deepEqual(result.items.map(item => item.attachments), [2, 0])
   assert.deepEqual(result.items.map(item => item.status), ['Open', 'Completed'])
   assert.equal(result.items[0].section, 'Doing'); assert.equal(result.items[0].due, '2027-01-01')
   assert.equal(result.items[0].customFields[0].displayValue, 'High')

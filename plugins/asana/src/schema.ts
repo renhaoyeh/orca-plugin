@@ -15,7 +15,7 @@ type User = { gid?: string; workspaces?: Named[] }
 export type Project = Named & { permalink_url?: string; workspace?: Named; archived?: boolean }
 export type ProjectDetail = { gid?: string; name?: string; workspace?: Named; custom_field_settings?: { custom_field: CustomField }[] }
 export type Task = Named & {
-  permalink_url?: string; due_on?: string; assignee?: Person; num_subtasks?: number
+  permalink_url?: string; due_on?: string; assignee?: Person; num_subtasks?: number; attachments?: Named[]
   memberships?: { project?: Named; section?: { name?: string } }[]; custom_fields?: CustomField[]
   completed?: boolean; created_at?: string; notes?: string; html_notes?: string; projects?: Named[]
   parent?: Named & { permalink_url?: string }
@@ -62,7 +62,7 @@ export const parseTask: Parse<Task> = value => {
   const parent = parseNamed(task.parent)
   return {
     gid, name: text(task.name), permalink_url: text(task.permalink_url), due_on: text(task.due_on),
-    assignee: parsePerson(task.assignee), num_subtasks: finite(task.num_subtasks),
+    assignee: parsePerson(task.assignee), num_subtasks: finite(task.num_subtasks), attachments: list(task.attachments, parseNamed),
     memberships: list(task.memberships, membership => {
       const { project, section } = record(membership)
       return { project: parseNamed(project), section: isRecord(section) ? { name: text(section.name) } : undefined }

@@ -10,7 +10,7 @@ const project = (item: { gid: string; name: string; workspaceGid?: string; works
 const task = (item: TaskRow) => ({
   id: item.gid, title: item.name, url: /^https:\/\/app\.asana\.com\//.test(item.url || '') ? item.url : '',
   status: item.completed ? 'Completed' : 'Open', assignee: item.assignee || '', assigneeId: item.assigneeGid || '',
-  section: item.section || '', due: item.due || '', subtasks: item.subtasks || 0,
+  section: item.section || '', due: item.due || '', subtasks: item.subtasks || 0, attachments: item.attachments || 0,
   customFields: (item.customFields || []).map(field => ({ id: field.gid, name: field.name, type: field.type, displayValue: field.displayValue, color: field.color })),
   parent: item.parent ? { id: item.parent.gid, title: item.parent.name } : null,
 })
@@ -129,11 +129,7 @@ export function asanaClient(config: { token: string }, request: Fetch = fetch) {
 
     async issues(gid: string, cursor: string | null = null, scope = 'mine') {
       gid = id(gid)
-      if (scope === 'mine') {
-        const workspace = await source.projectWorkspace(token, gid, request)
-        if (!workspace) throw Error('Asana project has no workspace.')
-        return { items: (await source.myProjectTasks(token, gid, workspace, request)).map(task), next: null }
-      }
+      if (scope === 'mine') return { items: (await source.myProjectTasks(token, gid, request)).map(task), next: null }
       const page = await source.projectTasksPage(token, gid, cursor, request)
       return { items: page.tasks.map(task), next: page.next }
     },

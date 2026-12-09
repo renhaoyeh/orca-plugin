@@ -184,12 +184,12 @@ button.section-toggle:is(:hover, :focus-visible) > svg { background: var(--quiet
 .task-list:empty { border: 0; }
 .task-state { position: absolute; inset-inline-start: calc(var(--task-inset) - 3px); top: 50%; transform: translateY(-50%); color: var(--muted); line-height: 0; pointer-events: none; }
 .task-state.tone-success { color: var(--success); }
-.task-summary, .task-assignee, .subtask-count { min-width: 0; display: flex; align-items: center; gap: 5px; }
+.task-summary, .task-assignee, .task-count { min-width: 0; display: flex; align-items: center; gap: 5px; }
 .task-summary { padding-inline-start: 19px; }
 .task-name { min-width: 0; overflow-wrap: anywhere; }
-.subtask-count, .task-date, .task-assignee { color: var(--muted); font-size: 11px; }
-.subtask-count { flex: 0 0 auto; gap: 2px; }
-.subtask-count svg { width: 13px; height: 13px; }
+.task-count, .task-date, .task-assignee { color: var(--muted); font-size: 11px; }
+.task-count { flex: 0 0 auto; gap: 2px; }
+.task-count svg { width: 13px; height: 13px; }
 .task-date { justify-self: stretch; line-height: 1.2; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .task-assignee { justify-content: start; }
 .assignee-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -452,7 +452,7 @@ button.section-toggle:is(:hover, :focus-visible) > svg { background: var(--quiet
   }
   .task-state { top: 11px; transform: none; }
   .task-summary { display: block; }
-  .subtask-count { display: inline-flex; margin-inline-start: 5px; vertical-align: middle; }
+  .task-count { display: inline-flex; margin-inline-start: 5px; vertical-align: middle; }
   .task-assignee { align-self: start; }
   .assignee-name { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
   .task-date { grid-column: 1 / -1; margin-inline-start: 19px; text-align: start; }

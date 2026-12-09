@@ -26,6 +26,7 @@ const icons = {
   calendar: 'M3 6h14v11H3zm0 3.5h14M7 3v4m6-4v4',
   person: 'M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM4 16a6 6 0 0 1 12 0',
   file: 'M5 2.5h6l4 4v11H5zM11 2.5v4h4',
+  attachment: 'm16 9-6.5 6.5a3.5 3.5 0 0 1-5-5L11 4a2.3 2.3 0 0 1 3.3 3.3L7.8 13.8a1.2 1.2 0 0 1-1.7-1.7L12 6.2',
 }
 
 function icon(name: keyof typeof icons) {
@@ -365,7 +366,14 @@ function taskRow(issue: Issue, depth = 0) {
   row.append(taskState, summary)
   if (issue.subtasks) {
     const label = t(issue.subtasks === 1 ? '{count} subtask' : '{count} subtasks', { count: issue.subtasks })
-    const count = element('span', 'subtask-count', icon('subtasks'), String(issue.subtasks))
+    const count = element('span', 'task-count', icon('subtasks'), String(issue.subtasks))
+    count.title = label
+    count.setAttribute('aria-label', label)
+    summary.append(count)
+  }
+  if (issue.attachments) {
+    const label = t(issue.attachments === 1 ? '{count} attachment' : '{count} attachments', { count: issue.attachments })
+    const count = element('span', 'task-count', icon('attachment'), String(issue.attachments))
     count.title = label
     count.setAttribute('aria-label', label)
     summary.append(count)
