@@ -6,9 +6,14 @@ export const previewLibrary = `
     <div class="preview-workspace">
       <form id="export-form">
         <label for="share-url">Adobe XD share URL</label>
-        <input id="share-url" type="url" placeholder="https://xd.adobe.com/view/…" maxlength="2000" required>
-        <div class="toolbar"><button class="primary" type="submit" id="export">Export preview</button><span id="status" role="status"></span></div>
-        <button type="button" id="open-latest" class="open" aria-haspopup="menu" hidden>Open<span aria-hidden="true" class="chevron"></span></button>
+        <div class="export-controls">
+          <input id="share-url" type="url" placeholder="https://xd.adobe.com/view/…" maxlength="2000" required>
+          <button class="primary" type="submit" id="export">Export preview</button>
+        </div>
+        <div class="export-feedback">
+          <span id="status" role="status"></span>
+          <button type="button" id="open-latest" class="open" aria-haspopup="menu" hidden>Open<span aria-hidden="true" class="chevron"></span></button>
+        </div>
       </form>
       <section class="preview-library" aria-labelledby="saved-title">
         <div class="section-header">
