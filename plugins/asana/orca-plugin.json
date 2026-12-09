@@ -3,7 +3,7 @@
   "id": "asana",
   "name": "Asana",
   "icon": "assets/asana.png",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Connect a personal access token, browse Asana tasks, and let an Agent read the task selected in the sidebar.",
   "engines": { "orca": ">=1.4.276" },
   "execution": "trusted-worker",
