@@ -34,7 +34,7 @@ export async function readPluginUpdate(): Promise<PluginUpdate> {
     fetch(latestRelease, { signal: AbortSignal.timeout(10_000) })
       .then(response => response.ok ? response.text() : '').then(releaseVersion, () => undefined),
   ])
-  return installed && latest && isNewer(latest, installed) ? { kind: 'newer', installed, latest } : { kind: 'current', installed }
+  return installed && latest && isNewer(latest, installed) ? { kind: 'newer', installed, latest: latest.replace(/^v/, '') } : { kind: 'current', installed }
 }
 
 export const launchPluginUpdateAgent = (workspaceId: string) => launchAgentSession({ prompt: updatePrompt, workspaceId })
