@@ -43,22 +43,25 @@ async function authorPhoto(urlValue: string, request: Fetch, signal: AbortSignal
     return `data:image/png;base64,${Buffer.concat(chunks).toString('base64')}`
   } catch { return '' }
 }
-async function taskImages(token: string, gid: ResourceId, request: Fetch) {
-  const images = []
+// Images keep their thumbnails; every other attachment (files, links, cloud documents) becomes an openable card.
+async function taskAttachments(token: string, gid: ResourceId, request: Fetch) {
+  const images = [], attachments = []
   let offset
   do {
     const page = await api.listAttachments(token, gid, {
-      offset, limit: 50, opt_fields: 'name,resource_subtype,download_url',
+      offset, limit: 50, opt_fields: 'name,resource_subtype,download_url,view_url,permanent_url',
     }, request)
     for (const file of page.data ?? []) {
-      if (file.resource_subtype !== 'asana' || !file.name || !/\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(file.name)) continue
-      if (!file.download_url || !/^https:\/\//i.test(file.download_url)) continue
-      images.push({ id: file.gid, name: file.name, url: file.download_url })
-      if (images.length === 24) return images
+      if (file.resource_subtype === 'asana' && file.name && /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(file.name) && /^https:\/\//i.test(file.download_url ?? '')) {
+        if (images.length < 24) images.push({ id: file.gid, name: file.name, url: file.download_url! })
+        continue
+      }
+      const link = source.attachmentLink(file)
+      if (link && attachments.length < 50) attachments.push(link)
     }
     offset = page.next_page?.offset
   } while (offset)
-  return images
+  return { images, attachments }
 }
 export function asanaClient(config: { token: string }, request: Fetch = fetch) {
   const token = config.token
@@ -120,7 +123,7 @@ export function asanaClient(config: { token: string }, request: Fetch = fetch) {
       if (!item) throw Error('This task was deleted in Asana.')
       let { comments, activities }: Awaited<ReturnType<typeof source.taskActivity>> = { comments: [], activities: [] }
       let commentsError = '', activitiesError = ''
-      const imagesRequest = options.includeImages === false ? Promise.resolve([]) : taskImages(token, gid, request).catch(() => [])
+      const attachmentsRequest = options.includeImages === false ? Promise.resolve({ images: [], attachments: [] }) : taskAttachments(token, gid, request).catch(() => ({ images: [], attachments: [] }))
       try { ({ comments, activities } = await source.taskActivity(token, gid, request, options.includeAuthorPhotos === true)) }
       catch (error) {
         if (options.includeAuthorPhotos === true && error instanceof Error && /Asana API request failed \(400\)/.test(error.message)) {
@@ -155,9 +158,9 @@ export function asanaClient(config: { token: string }, request: Fetch = fetch) {
       }
       const commentsTruncated = comments.length > 30 || comments.some(item => item.text.length > 1500)
       const activitiesTruncated = activities.length > 30 || activities.some(item => item.text.length > 1500)
-      return { ...task(item), images: await imagesRequest, description: item.notes.slice(0, 16000),
+      return { ...task(item), ...await attachmentsRequest, description: item.notes.slice(0, 16000),
         descriptionHtml: item.htmlNotes.length <= 64_000 && item.notes.length <= 16_000 ? item.htmlNotes : '',
-        comments: displayedComments.map(item => ({ id: item.gid, author: item.author, authorId: item.authorGid, authorIdentified: item.authorIdentified, authorNamed: item.authorNamed, authorPhoto: item.authorPhoto || '', text: item.text.slice(0, 1500), at: item.at })), commentsError,
+        comments: displayedComments.map(item => ({ id: item.gid, author: item.author, authorId: item.authorGid, authorIdentified: item.authorIdentified, authorNamed: item.authorNamed, authorPhoto: item.authorPhoto || '', text: item.text.slice(0, 1500), at: item.at, attachments: item.attachments })), commentsError,
         activities: displayedActivities.map(item => ({ id: item.gid, subtype: item.subtype, author: item.author, at: item.at,
           authorId: item.authorGid, authorIdentified: item.authorIdentified, authorNamed: item.authorNamed, authorPhoto: item.authorPhoto || '', text: item.text.slice(0, 1500), fallback: item.fallback })), activitiesError,
         commentsTruncated, activitiesTruncated,

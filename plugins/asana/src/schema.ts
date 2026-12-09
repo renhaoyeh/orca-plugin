@@ -20,8 +20,8 @@ export type Task = Named & {
   completed?: boolean; created_at?: string; notes?: string; html_notes?: string; projects?: Named[]
   parent?: Named & { permalink_url?: string }
 }
-export type Story = { gid: string; resource_subtype?: string; text?: string; created_at?: string; created_by?: Person & { photo?: { image_36x36?: string } } }
-export type Attachment = Named & { resource_subtype?: string; download_url?: string; size?: number }
+export type Story = { gid: string; resource_subtype?: string; text?: string; created_at?: string; created_by?: Person & { photo?: { image_36x36?: string } }; attachments?: Attachment[] }
+export type Attachment = Named & { resource_subtype?: string; download_url?: string; view_url?: string; permanent_url?: string; size?: number }
 export type ListPage<T> = { data?: T[]; next_page?: { offset: string } | null }
 export type RecordResponse<T> = { data?: T }
 
@@ -108,6 +108,7 @@ export const parseStory: Parse<Story> = value => {
   const author = record(story.created_by)
   return {
     gid, resource_subtype: text(story.resource_subtype), text: text(story.text), created_at: text(story.created_at),
+    attachments: list(story.attachments, parseAttachment),
     created_by: isRecord(story.created_by)
       ? { ...parsePerson(author), photo: isRecord(author.photo) ? { image_36x36: text(author.photo.image_36x36) } : undefined }
       : undefined,
@@ -120,7 +121,8 @@ export const parseAttachment: Parse<Attachment> = value => {
   if (gid === undefined) return undefined
   return {
     gid, name: text(attachment.name), resource_subtype: text(attachment.resource_subtype),
-    download_url: text(attachment.download_url), size: finite(attachment.size),
+    download_url: text(attachment.download_url), view_url: text(attachment.view_url), permanent_url: text(attachment.permanent_url),
+    size: finite(attachment.size),
   }
 }
 

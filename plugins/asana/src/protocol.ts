@@ -1,11 +1,13 @@
 import { record } from './json.ts'
 
+export type AttachmentLink = { id: string; name: string; url: string; hosted: boolean }
 export type Project = { id: string; name: string; workspaceId?: string; workspaceName?: string }
 export type ConnectionState = { configured: boolean; url: string; workspaceId: string | null; scope?: string; binding?: Project | null; tab?: 'mine' | 'all'; showSubtasks?: boolean; editorSidebar?: EditorSidebar }
 export type Issue = { id: string; title: string; status: string; assignee: string; url: string; section?: string; due?: string; subtasks?: number; assigneeId?: string; customFields?: { id: string; name: string; type: string; displayValue: string; color?: string }[]; parent?: { id: string; title: string } | null }
 export type IssueDetail = Issue & {
   description: string; descriptionHtml?: string; images?: { id: string; name: string; url: string }[]
-  comments: { id: string; author: string; authorId?: string | null; authorIdentified?: boolean; authorNamed?: boolean; authorPhoto?: string; text: string; at?: string | null }[]; commentsError: string
+  attachments?: AttachmentLink[]
+  comments: { id: string; author: string; authorId?: string | null; authorIdentified?: boolean; authorNamed?: boolean; authorPhoto?: string; text: string; at?: string | null; attachments?: AttachmentLink[] }[]; commentsError: string
   activities?: { id: string; subtype: string; author: string; authorId?: string | null; authorIdentified?: boolean; authorNamed?: boolean; authorPhoto?: string; at?: string | null; text: string; fallback: string }[]
   activitiesError?: string; activitiesTruncated?: boolean; commentsTruncated?: boolean; truncated: boolean
 }

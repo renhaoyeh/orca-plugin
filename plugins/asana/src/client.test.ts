@@ -117,6 +117,48 @@ test('one paginated task story traversal separates comments and system activity'
   assert.equal((await api.detail('42')).status, 'Completed')
 })
 
+test('a comment that only carries attachments is kept and lists them', async () => {
+  const api = asanaClient({ token: 'test-only-token' }, async value => {
+    const url = new URL(value)
+    if (url.pathname.endsWith('/stories')) {
+      assert.match(url.searchParams.get('opt_fields')!, /attachments\.view_url/)
+      return json({ data: [
+        { gid: 'c1', resource_subtype: 'comment_added', text: '', created_at: '2026-11-06T09:05:37.552Z', created_by: { name: 'Johnny' },
+          attachments: [{ gid: 'a1', name: 'Attach.py', resource_subtype: 'asana', view_url: 'https://cdn.example/Attach.py' }, { gid: 'a2', name: 'bad', resource_subtype: 'asana', view_url: 'http://x.test/bad' }] },
+        { gid: 'c2', resource_subtype: 'comment_added', text: '   ', attachments: [] },
+      ], next_page: null })
+    }
+    if (url.pathname.endsWith('/attachments')) return json({ data: [], next_page: null })
+    return json({ data: { ...task('42'), notes: '', completed: false } })
+  })
+  const detail = await api.detail('42')
+  assert.deepEqual(detail.comments.map(item => item.id), ['c1'])
+  assert.deepEqual(detail.comments[0].attachments, [{ id: 'a1', name: 'Attach.py', url: 'https://cdn.example/Attach.py', hosted: true }])
+})
+
+test('every attachment is listed: images as thumbnails, files and links as openable cards', async () => {
+  const api = asanaClient({ token: 'test-only-token' }, async value => {
+    const url = new URL(value)
+    if (url.pathname.endsWith('/stories')) return json({ data: [], next_page: null })
+    if (url.pathname.endsWith('/attachments')) {
+      assert.match(url.searchParams.get('opt_fields')!, /view_url/)
+      return json({ data: [
+        { gid: '1', name: 'shot.png', resource_subtype: 'asana', download_url: 'https://cdn.example/shot.png' },
+        { gid: '2', name: 'Pivot slides', resource_subtype: 'external', view_url: 'https://docs.google.com/presentation/d/1', permanent_url: 'https://app.asana.com/p/2' },
+        { gid: '3', name: 'Attach.py', resource_subtype: 'asana', download_url: 'https://cdn.example/Attach.py' },
+        { gid: '4', name: 'insecure', resource_subtype: 'external', view_url: 'http://example.test/x' },
+      ], next_page: null })
+    }
+    return json({ data: { ...task('42'), notes: '', completed: false } })
+  })
+  const detail = await api.detail('42')
+  assert.deepEqual(detail.images.map(item => item.id), ['1'])
+  assert.deepEqual(detail.attachments, [
+    { id: '2', name: 'Pivot slides', url: 'https://docs.google.com/presentation/d/1', hosted: false },
+    { id: '3', name: 'Attach.py', url: 'https://cdn.example/Attach.py', hosted: true },
+  ])
+})
+
 test('activity stories with missing text remain activities and a story failure reports both collections', async () => {
   let storyFailure = false
   const api = asanaClient({ token: 'test-only-token' }, async value => {

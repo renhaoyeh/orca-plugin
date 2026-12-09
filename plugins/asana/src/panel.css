@@ -254,6 +254,18 @@ button.section-toggle:is(:hover, :focus-visible) > svg { background: var(--quiet
 .rich-description { white-space: pre-line; overflow-wrap: anywhere; }
 .rich-description p { margin-block: 0 0.75em; }
 .rich-description pre { white-space: pre-wrap; }
+.attachment-cards { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.attachment-card { display: flex; align-items: center; gap: 10px; max-inline-size: 240px; padding: 8px 12px 8px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--nested-surface); color: var(--text); text-align: start; }
+.attachment-card:hover { background: var(--hover); }
+.attachment-card-icon { display: grid; place-items: center; flex: none; inline-size: 36px; block-size: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.attachment-card-icon svg { inline-size: 18px; block-size: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.attachment-card-text { display: grid; min-inline-size: 0; }
+.attachment-card-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.attachment-card-text > strong { font-size: 13px; font-weight: 500; }
+.rich-description a { color: var(--accent); text-decoration: none; cursor: pointer; }
+.rich-description a:hover { text-decoration: underline; }
+.rich-description code { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--nested-surface); color: var(--warning); font-family: ui-monospace, Consolas, monospace; font-size: 0.92em; }
+.rich-description pre code { padding: 0; border: 0; background: none; }
 .attachment-image { width: 120px; height: 120px; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; }
 .attachment-image:hover { background: var(--hover); }
 .attachment-image img { width: 100%; height: 100%; object-fit: cover; vertical-align: top; }

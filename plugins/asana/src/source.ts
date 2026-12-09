@@ -2,13 +2,21 @@
 import * as asanaApi from './transport.ts';
 import { isNotFound } from './transport.ts';
 import type { Fetch } from './transport.ts';
-import type { CustomField, ListPage, Task } from './schema.ts';
+import type { Attachment, CustomField, ListPage, Task } from './schema.ts';
 
 type Cursor = string | null | undefined;
 export type ProjectBrowse = { query: string; workspace_gid?: string; cursor?: string };
 export type TaskBrowse = { project_gid?: string; workspace_gid?: string; cursor?: string; assigned_to_me: boolean; include_completed: boolean };
-type Comment = { gid: string; author: string; authorGid: string | null; authorIdentified: boolean; authorNamed: boolean; authorPhotoUrl: string; authorPhoto?: string; at: string | null; text: string };
-type Activity = Comment & { subtype: string; fallback: string };
+export type AttachmentLink = { id: string; name: string; url: string; hosted: boolean };
+type Comment = { gid: string; author: string; authorGid: string | null; authorIdentified: boolean; authorNamed: boolean; authorPhotoUrl: string; authorPhoto?: string; at: string | null; text: string; attachments: AttachmentLink[] };
+type Activity = Omit<Comment, 'attachments'> & { subtype: string; fallback: string };
+
+const isHttps = (url: string | undefined): url is string => /^https:\/\//i.test(url ?? '');
+// Anything the panel can open from a card: Asana-hosted files and linked documents. Non-https targets are dropped.
+export function attachmentLink(file: Attachment): AttachmentLink | undefined {
+  const url = [file.view_url, file.permanent_url, file.download_url].find(isHttps);
+  return url ? { id: file.gid, name: file.name || url, url, hosted: file.resource_subtype === 'asana' } : undefined;
+}
 export type TaskRow = ReturnType<typeof normalize> & { parent?: { gid: string; name: string } | null };
 
 const taskFields = 'name,completed,due_on,assignee.name,assignee.gid,num_subtasks,permalink_url,memberships.project.gid,memberships.section.name,custom_fields.gid,custom_fields.name,custom_fields.resource_subtype,custom_fields.display_value,custom_fields.number_value,custom_fields.text_value,custom_fields.enum_value,custom_fields.multi_enum_values,custom_fields.date_value,custom_fields.people_value.name';
@@ -149,7 +157,7 @@ const subtypeFallback = (subtype: string) => subtype.replace(/[_-]+/g, ' ').repl
 // Traverse the full task story feed once; comments retain their existing feed order.
 export async function taskActivity(token: string, gid: string, request: Fetch = fetch, includeAuthorPhotos = false) {
   const authorFields = includeAuthorPhotos ? ',created_by.photo.image_36x36' : '';
-  const stories = await asanaList(offset => asanaApi.listStories(token, gid, { limit: 100, opt_fields: `resource_subtype,text,created_at,created_by.name,created_by.gid${authorFields}`, offset }, request));
+  const stories = await asanaList(offset => asanaApi.listStories(token, gid, { limit: 100, opt_fields: `resource_subtype,text,created_at,created_by.name,created_by.gid,attachments.name,attachments.resource_subtype,attachments.view_url,attachments.permanent_url,attachments.download_url${authorFields}`, offset }, request));
   const comments: Comment[] = [], activities: Activity[] = [];
   for (const story of stories) {
     const subtype = story.resource_subtype?.trim() ?? '';
@@ -162,7 +170,8 @@ export async function taskActivity(token: string, gid: string, request: Fetch = 
     const authorIdentified = !!story.created_by && (!!authorGid || !!story.created_by.name || !!authorPhotoUrl);
     const at = story.created_at || null;
     if (subtype === 'comment_added') {
-      if (text) comments.push({ gid: story.gid, author, authorGid, authorIdentified, authorNamed, authorPhotoUrl, text, at });
+      const attachments = (story.attachments ?? []).flatMap(file => attachmentLink(file) ?? []);
+      if (text || attachments.length) comments.push({ gid: story.gid, author, authorGid, authorIdentified, authorNamed, authorPhotoUrl, text, at, attachments });
     } else {
       activities.push({ gid: story.gid, subtype, author, authorGid, authorIdentified, authorNamed, authorPhotoUrl, at, text, fallback: subtypeFallback(subtype) });
     }

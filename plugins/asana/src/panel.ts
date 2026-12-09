@@ -1,5 +1,5 @@
 import type {} from 'orca/frame'
-import { readEditorTask, type EditorSidebar, type EditorTask, type Issue, type IssueDetail } from './protocol'
+import { readEditorTask, type AttachmentLink, type EditorSidebar, type EditorTask, type Issue, type IssueDetail } from './protocol'
 import { activityLabel, activityRowPresentation, mergeTaskTimeline } from './activity'
 import { localeOf, translate, translateError } from './i18n'
 import { sectionTone, fieldTone, dueTone, dateLabel, activityDateLabel, validTimestamp } from './presentation'
@@ -24,6 +24,7 @@ const icons = {
   subtasks: 'M5 3v11a2 2 0 0 0 2 2h3M5 8h5m1-2h5v4h-5zm0 8h5v4h-5z',
   calendar: 'M3 6h14v11H3zm0 3.5h14M7 3v4m6-4v4',
   person: 'M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM4 16a6 6 0 0 1 12 0',
+  file: 'M5 2.5h6l4 4v11H5zM11 2.5v4h4',
 }
 
 function icon(name: keyof typeof icons) {
@@ -642,12 +643,22 @@ function imageAttachments(images: NonNullable<IssueDetail['images']>, inline = f
   return section
 }
 
+function attachmentCards(files: AttachmentLink[]) {
+  return element('ul', 'attachment-cards', ...files.map(file => {
+    const card = button('attachment-card', () => { void frame.host.call('shell.openExternal', { url: file.url }).catch(console.warn) },
+      element('span', 'attachment-card-icon', icon('file')),
+      element('span', 'attachment-card-text', element('strong', '', file.name), element('span', 'muted', t(file.hosted ? 'Attachment · Download' : 'Link · Open'))))
+    card.title = file.name
+    return element('li', '', card)
+  }))
+}
+
 const descriptionTags = new Set(['div', 'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'code', 'pre', 'ul', 'ol', 'li', 'blockquote', 'h1', 'h2', 'h3', 'hr'])
 function taskDescription(entry: IssueDetail) {
   const inlineIds = new Set<string>()
   const fallback = element('p', entry.description ? 'body-copy' : 'muted', entry.description || t('No description.'))
-  if (!entry.descriptionHtml || !entry.images?.length) return { body: fallback, inlineIds }
-  const images = new Map(entry.images.map(image => [image.id, image]))
+  if (!entry.descriptionHtml) return { body: fallback, inlineIds }
+  const images = new Map((entry.images ?? []).map(image => [image.id, image]))
   const template = element('template')
   template.innerHTML = entry.descriptionHtml
   const body = element('div', 'rich-description')
@@ -663,6 +674,16 @@ function taskDescription(entry: IssueDetail) {
             inlineIds.add(image.id)
             target.append(imageAttachments([image], true))
           }
+        } else if (tag === 'a' && /^https:\/\//i.test(child.getAttribute('href') ?? '')) {
+          const href = child.getAttribute('href') ?? ''
+          const link = element('a')
+          link.href = href
+          link.addEventListener('click', event => {
+            event.preventDefault()
+            void frame.host.call('shell.openExternal', { url: href }).catch(console.warn)
+          })
+          appendChildren(child, link)
+          target.append(link)
         } else if (tag !== 'script' && tag !== 'style') {
           const container = descriptionTags.has(tag) ? document.createElement(tag) : target
           appendChildren(child, container)
@@ -672,7 +693,7 @@ function taskDescription(entry: IssueDetail) {
     }
   }
   appendChildren(template.content, body)
-  return { body: inlineIds.size ? body : fallback, inlineIds }
+  return { body: inlineIds.size || body.textContent?.trim() ? body : fallback, inlineIds }
 }
 
 function details(entry: IssueDetail) {
@@ -720,6 +741,7 @@ function details(entry: IssueDetail) {
   }
   const attachments = entry.images?.filter(image => !inlineIds.has(image.id))
   if (attachments?.length) content.append(imageAttachments(attachments))
+  if (entry.attachments?.length) content.append(element('section', 'detail-section', element('h2', '', t('Attachments')), attachmentCards(entry.attachments)))
   const activities = element('section', 'detail-section comments', element('h2', '', t('Activities')))
   const timeline = mergeTaskTimeline(entry.comments, entry.activities || [])
   const activitiesError = entry.activitiesError || (entry.commentsError ? 'Activities could not be loaded. Refresh to retry.' : '')
@@ -733,7 +755,7 @@ function details(entry: IssueDetail) {
       const author = element('div', 'comment-author', element('strong', '', item.author))
       if (timestamp) author.append(timestamp)
       const commentAvatarName = item.authorNamed === false ? '' : item.author
-      timelineList.append(element('li', 'activity-item activity-item--comment', avatar(commentAvatarName, item.authorId || item.author, item.authorPhoto), element('div', 'comment-body', author, element('p', 'body-copy', item.text))))
+      timelineList.append(element('li', 'activity-item activity-item--comment', avatar(commentAvatarName, item.authorId || item.author, item.authorPhoto), element('div', 'comment-body', author, ...(item.text ? [element('p', 'body-copy', item.text)] : []), ...(item.attachments?.length ? [attachmentCards(item.attachments)] : []))))
     } else {
       const presentation = activityRowPresentation(item)
       const action = item.text ? presentation.text : activityLabel(item.subtype, presentation.text, t)

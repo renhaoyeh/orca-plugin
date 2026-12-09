@@ -1,4 +1,4 @@
-type Comment = { id: string; author: string; authorId?: string | null; authorIdentified?: boolean; authorNamed?: boolean; authorPhoto?: string; text: string; at?: string | null }
+type Comment = { id: string; author: string; authorId?: string | null; authorIdentified?: boolean; authorNamed?: boolean; authorPhoto?: string; text: string; at?: string | null; attachments?: { id: string; name: string; url: string; hosted: boolean }[] }
 type Activity = { id: string; subtype: string; author: string; authorId?: string | null; authorIdentified?: boolean; authorNamed?: boolean; authorPhoto?: string; text: string; fallback: string; at?: string | null }
 export type TimelineItem = (Comment & { kind: 'comment' }) | (Activity & { kind: 'activity' })
 
