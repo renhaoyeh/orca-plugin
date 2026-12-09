@@ -3,7 +3,7 @@
   "id": "mantisbt",
   "name": "MantisBT",
   "icon": "assets/mantisbt.png",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Browse MantisBT issues and let an Orca Agent read the issue selected in the sidebar.",
   "engines": { "orca": ">=1.4.276" },
   "execution": "trusted-worker",
