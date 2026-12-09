@@ -1,6 +1,6 @@
-# Global instructions for Codex and Claude Code
+# Agent Setup for Codex and Claude Code
 
-The **Global Instructions** sidebar panel manages
+The **Agent Setup** sidebar panel manages
 `~/.agents/AGENTS.md` in your home directory on the machine running Orca.
 Codex and Claude Code can share this file through their system entries.
 
@@ -17,7 +17,7 @@ Usage to the version in this checkout to remove the old tab.
 
 ## Set up shared instructions
 
-1. Open **Global Instructions** in Orca's right sidebar.
+1. Open **Agent Setup** in Orca's right sidebar.
 2. For an empty shared file, choose **Use starter template**, review the preview,
    and choose **Save instructions**.
 3. Choose **Connect** for each provider you want to use. This adds a reference

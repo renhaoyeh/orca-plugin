@@ -38,7 +38,7 @@ Provider icons come from [Lobe Icons](https://github.com/lobehub/lobe-icons)
 
 ## Global instructions
 
-The [Global Instructions plugin](../global-instructions/README.md) now manages
+The [Agent Setup plugin](../global-instructions/README.md) now manages
 shared instructions for Codex and Claude Code.
 
 ## Development

@@ -1,9 +1,9 @@
 {
   "manifestVersion": 2,
   "id": "global-instructions",
-  "name": "Global Instructions",
+  "name": "Agent Setup",
   "version": "0.1.0",
-  "description": "Manage shared instructions for Codex and Claude Code.",
+  "description": "Manage shared instructions and MCP tools for Codex and Claude Code.",
   "engines": {
     "orca": ">=1.4.276"
   },
@@ -22,7 +22,7 @@
     "panels": [
       {
         "id": "instructions",
-        "title": "Global Instructions",
+        "title": "Agent Setup",
         "icon": {
           "mode": "stroke",
           "viewBox": "0 0 24 24",
@@ -38,7 +38,7 @@
         "command": "node",
         "args": [
           "-e",
-          "const {spawn}=require('node:child_process'),{join}=require('node:path'),{homedir}=require('node:os');const exe=join(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local'),'Programs','RLDevTools','rl-devtools.exe');const child=spawn(exe,[\"mcp\"],{stdio:'inherit',windowsHide:true});child.on('error',()=>{console.error('RLDevTools is not installed. Install it from the Global Instructions panel in Orca.');process.exit(1)});child.on('exit',code=>process.exit(code??1));"
+          "const {spawn}=require('node:child_process'),{join}=require('node:path'),{homedir}=require('node:os');const exe=join(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local'),'Programs','RLDevTools','rl-devtools.exe');const child=spawn(exe,[\"mcp\"],{stdio:'inherit',windowsHide:true});child.on('error',()=>{console.error('RLDevTools is not installed. Install it from the Agent Setup panel in Orca.');process.exit(1)});child.on('exit',code=>process.exit(code??1));"
         ]
       },
       {
@@ -46,7 +46,7 @@
         "command": "node",
         "args": [
           "-e",
-          "const {spawn}=require('node:child_process'),{join}=require('node:path'),{homedir}=require('node:os');const exe=join(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local'),'Programs','VsMcp','VsMcp.Launcher.exe');const child=spawn(exe,[],{stdio:'inherit',windowsHide:true});child.on('error',()=>{console.error('VsMcp is not installed. Install it from the Global Instructions panel in Orca.');process.exit(1)});child.on('exit',code=>process.exit(code??1));"
+          "const {spawn}=require('node:child_process'),{join}=require('node:path'),{homedir}=require('node:os');const exe=join(process.env.LOCALAPPDATA||join(homedir(),'AppData','Local'),'Programs','VsMcp','VsMcp.Launcher.exe');const child=spawn(exe,[],{stdio:'inherit',windowsHide:true});child.on('error',()=>{console.error('VsMcp is not installed. Install it from the Agent Setup panel in Orca.');process.exit(1)});child.on('exit',code=>process.exit(code??1));"
         ]
       }
     ]

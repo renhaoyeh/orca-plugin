@@ -81,7 +81,7 @@ test('shows installed tools and starts the install agent for the chosen one', as
   await preview({
     'instructions.read': view(),
     'tools.status': [{ id: 'vs-mcp', state: 'installed' }, { id: 'rl-devtools', state: 'missing' }],
-    'mcp.servers': [{ name: 'visual-studio', plugin: 'Global Instructions', pluginStatus: 'running', state: 'on', agentsOff: [] }],
+    'mcp.servers': [{ name: 'visual-studio', plugin: 'Agent Setup', pluginStatus: 'running', state: 'on', agentsOff: [] }],
     'tools.updates': ['vs-mcp'],
     'tools.manage': ({ toolId, action }) => { launched.push(`${action}:${toolId}`); return { started: true } },
   }, async (panel, html) => {
@@ -119,8 +119,8 @@ test('shows how Orca offers each server and tests the connection on demand', asy
     'instructions.read': view(),
     'tools.status': [{ id: 'vs-mcp', state: 'installed' }, { id: 'rl-devtools', state: 'installed' }],
     'mcp.servers': [
-      { name: 'rl-devtools', plugin: 'Global Instructions', pluginStatus: 'running', state: 'on', agentsOff: [] },
-      { name: 'visual-studio', plugin: 'Global Instructions', pluginStatus: 'running', state: 'partial', agentsOff: ['codex'] },
+      { name: 'rl-devtools', plugin: 'Agent Setup', pluginStatus: 'running', state: 'on', agentsOff: [] },
+      { name: 'visual-studio', plugin: 'Agent Setup', pluginStatus: 'running', state: 'partial', agentsOff: ['codex'] },
       { name: 'asana', plugin: 'Asana', pluginStatus: 'idle', state: 'on', agentsOff: [] },
     ],
     'tools.test': ({ toolId }) => {

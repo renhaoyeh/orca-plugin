@@ -8,7 +8,7 @@ manifest, source, tests and README under `plugins/`.
 | Plugin | Description |
 | --- | --- |
 | [Agent Usage](plugins/agent-usage/README.md) | Account usage, reset times and optional automatic Codex account switching. |
-| [Global Instructions](plugins/global-instructions/README.md) | Set up shared instructions for Codex and Claude Code and review template updates. |
+| [Agent Setup](plugins/global-instructions/README.md) | Set up shared instructions and MCP tools for Codex and Claude Code. |
 
 ## Work tracking
 
@@ -47,7 +47,7 @@ review its access report and confirm in the same terminal.
 
 ### Install individual plugins
 
-Install Agent Usage and Global Instructions:
+Install Agent Usage and Agent Setup:
 
 ```sh
 orca plugin install ./plugins/agent-usage --json

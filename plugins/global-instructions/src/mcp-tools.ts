@@ -12,7 +12,7 @@ const localPrograms = () => join(process.env.LOCALAPPDATA || join(homedir(), 'Ap
 
 // Orca offers each tool's MCP server to its Claude Code and Codex agents through this plugin's
 // `mcpServers` manifest entries, so these prompts must never register or remove servers in a client.
-const orcaNote = 'Orca already offers its MCP server to Claude Code and Codex through the Global Instructions plugin, so never register or remove an MCP server in any client yourself.'
+const orcaNote = 'Orca already offers its MCP server to Claude Code and Codex through the Agent Setup plugin, so never register or remove an MCP server in any client yourself.'
 const autonomy = 'Decide for yourself and do not ask for confirmation unless a step is blocked.'
 const lines = (...rows: string[]) => rows.join('\n')
 
