@@ -77,8 +77,6 @@ const messages = new Map([
   ['No preview for this file type. Save it to open.', { 'zh-TW': '這種檔案無法預覽，請儲存後開啟。', 'zh-CN': '此类文件无法预览，请保存后打开。' }],
   ['Attachment unavailable. Close and try again.', { 'zh-TW': '無法載入附件，請關閉後重試。', 'zh-CN': '无法加载附件，请关闭后重试。' }],
   ['Link · Open', { 'zh-TW': '連結 · 開啟', 'zh-CN': '链接 · 打开' }],
-  ['Close image', { 'zh-TW': '關閉圖片', 'zh-CN': '关闭图片' }],
-  ['Image unavailable. Refresh to retry.', { 'zh-TW': '無法顯示圖片，請重新整理後再試。', 'zh-CN': '无法显示图片，请刷新后重试。' }],
   ['No description.', { 'zh-TW': '沒有描述。', 'zh-CN': '没有描述。' }],
   ['Subtasks', { 'zh-TW': '子任務', 'zh-CN': '子任务' }],
   ['No subtasks.', { 'zh-TW': '沒有子任務。', 'zh-CN': '没有子任务。' }],

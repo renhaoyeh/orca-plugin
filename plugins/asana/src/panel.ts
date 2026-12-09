@@ -26,6 +26,7 @@ const icons = {
   calendar: 'M3 6h14v11H3zm0 3.5h14M7 3v4m6-4v4',
   person: 'M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM4 16a6 6 0 0 1 12 0',
   file: 'M5 2.5h6l4 4v11H5zM11 2.5v4h4',
+  image: 'M3 4h14v12H3zM3 14l4-4 3 3 3-3 4 4M13.5 7.5h.01',
   attachment: 'm16 9-6.5 6.5a3.5 3.5 0 0 1-5-5L11 4a2.3 2.3 0 0 1 3.3 3.3L7.8 13.8a1.2 1.2 0 0 1-1.7-1.7L12 6.2',
 }
 
@@ -581,20 +582,6 @@ function projectPicker() {
 function imageAttachments(images: NonNullable<IssueDetail['images']>, inline = false) {
   const section = inline ? element('span', 'inline-attachment') : element('section', 'detail-section', element('h2', '', t('Images')))
   const list = element('span', 'attachment-images')
-  const full = element('img', 'attachment-full')
-  const dialog = element('dialog', 'attachment-preview')
-  dialog.addEventListener('click', event => {
-    if (event.target !== dialog) return
-    const bounds = dialog.getBoundingClientRect()
-    if (event.clientX < bounds.left || event.clientX >= bounds.right ||
-        event.clientY < bounds.top || event.clientY >= bounds.bottom) dialog.close()
-  })
-  const close = iconButton('close', t('Close image'), () => dialog.close())
-  close.classList.add('attachment-preview-close')
-  const unavailable = element('p', 'muted', t('Image unavailable. Refresh to retry.'))
-  unavailable.hidden = true
-  let activeImage = ''
-  dialog.append(close, full, unavailable)
   for (const image of images) {
     let preview: Promise<string> | undefined
     const loadPreview = () => preview ??= frame.plugin.request('images.preview', { id: image.id }, { timeoutMs: 25_000 })
@@ -607,7 +594,7 @@ function imageAttachments(images: NonNullable<IssueDetail['images']>, inline = f
       placeholder.hidden = true
       thumbnail.hidden = false
     })
-    thumbnail.referrerPolicy = full.referrerPolicy = 'no-referrer'
+    thumbnail.referrerPolicy = 'no-referrer'
     thumbnail.addEventListener('error', () => {
       thumbnail.hidden = true
       if (thumbnail.src.startsWith('data:')) {
@@ -623,33 +610,28 @@ function imageAttachments(images: NonNullable<IssueDetail['images']>, inline = f
       })
     })
     thumbnail.src = image.url
-    const tile = button(inline ? 'attachment-inline-image' : 'attachment-image', async () => {
-      activeImage = image.id
-      dialog.setAttribute('aria-label', image.name)
-      full.alt = image.name
-      unavailable.hidden = true
-      full.hidden = true
-      full.removeAttribute('src')
-      full.onerror = () => {
-        full.hidden = true
-        unavailable.hidden = false
-      }
-      dialog.showModal()
-      try {
-        const url = await loadPreview()
-        if (!dialog.open || activeImage !== image.id) return
-        full.src = url
-        full.hidden = false
-      } catch {
-        preview = undefined
-        if (dialog.open && activeImage === image.id) unavailable.hidden = false
-      }
-    }, placeholder, thumbnail)
+    const tile = button(inline ? 'attachment-inline-image' : 'attachment-image', () => { void openAttachment({ ...image, hosted: true }) }, placeholder, thumbnail)
     tile.setAttribute('aria-label', image.name)
     list.append(tile)
   }
-  section.append(list, dialog)
+  section.append(list)
   return section
+}
+
+const imageName = /\.(png|jpe?g|gif|webp|avif|bmp)$/i
+// While the file loads: a picture-shaped block for images, text-like lines for everything else.
+// The dialog keeps its size when the real content replaces it.
+function previewSkeleton(name: string) {
+  const shape = imageName.test(name)
+    ? element('div', 'preview-skeleton preview-skeleton--image', element('span', 'skeleton-picture', icon('image')))
+    : element('div', 'preview-skeleton', ...[92, 78, 86, 60, 88, 70, 45].map(width => {
+      const line = element('span', 'skeleton-line')
+      line.style.width = `${width}%`
+      return line
+    }))
+  shape.setAttribute('role', 'status')
+  shape.setAttribute('aria-label', t('Loading'))
+  return shape
 }
 
 const openInBrowser = (url: string) => void frame.host.call('shell.openExternal', { url }).catch(console.warn)
@@ -664,7 +646,7 @@ async function openAttachment(file: AttachmentLink) {
   const dialog = element('dialog', 'attachment-viewer')
   const save = button('attachment-viewer-action', () => {}, t('Save…'))
   save.disabled = true
-  const body = element('div', 'attachment-viewer-body', element('p', 'muted', t('Loading')))
+  const body = element('div', 'attachment-viewer-body', previewSkeleton(file.name))
   const actions = element('span', 'attachment-viewer-actions', save, button('attachment-viewer-action', () => openInBrowser(file.url), t('Open in browser')), iconButton('close', t('Close'), () => dialog.close()))
   dialog.append(element('header', 'attachment-viewer-header', element('strong', '', file.name), actions), body)
   dialog.addEventListener('close', () => dialog.remove())
