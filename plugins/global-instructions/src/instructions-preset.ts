@@ -1,53 +1,63 @@
 const ruleHeading = 'orca-agent-rule'
 const workflow = `## ${ruleHeading}
 
-- In an Orca worktree or with an Orca Task and Dispatch ID, use Orca's built-in orchestration guide for the dispatch procedure. Run "orca skills get orchestration" to read the guide shipped with the CLI.
+- In an Orca worktree or with an Orca Task and Dispatch ID, use Orca's built-in orchestration guide for the dispatch procedure. Run \`orca skills get orchestration\` to read the guide shipped with the CLI.
 - Follow the user's model, effort, account, and delegation preferences. The coordinator clarifies requirements, sets scope and acceptance criteria, and decides what to dispatch. The worker implements the assignment, runs focused tests, and reports results or blockers.
-- After Orca confirms the dispatch and you have handled any immediate follow-up in its receipt, briefly tell the user what was assigned and end the current turn. Leave progress monitoring to Orca so the user can keep using the chat.
-- When Orca wakes the coordinator with a question or blocker, resolve it or ask the user for the decision needed. When the worker reports completion, verify the result against the acceptance criteria and report the outcome to the user.
 - Do the work inside Orca first: use Orca's browser for web pages and the \`orca\` CLI for terminals and worktrees. Control the user's computer (\`orca computer\`, Computer Use, or desktop input) only when Orca cannot do the task, and ask the user before starting.`
 
-const modelSelection = `**Model selection**
+const workingStyle = `### Working style
+
+- On the first message, restate the goal and the smallest change that meets it, then proceed. Open every worker brief and the final report with the goal.
+- Reversible work proceeds without asking: present the result and let the user correct it. Pause only for irreversible or outward-facing actions (force-push to shared branches, deploys, deleting data, messages to others).
+- When a fork can be settled by running something, run a small prototype instead of asking.
+- Give a real judgment when asked whether to do something or add scope. Push back or say "this doesn't earn its place" when true; agreement is not the default.
+- Reports lead with what changed for the user. Label each claim as measured, inferred, or guess. Never hand the user a check you could run yourself.`
+
+const modelSelection = `### Model selection
 
 - Start with task complexity and minimize total tokens, including repeated context, reviews, and rework. Keep a tiny follow-up in the current session when handing it off would cost more. The current session's model is the coordinator; change it through Orca's model picker when appropriate.
-- Keep straightforward work in one session. Move a blocked \`haiku\` / Luna worker up to the routine tier if the work still warrants delegation; beyond that, follow **Escalation**.
+- Keep straightforward work in one session. Move a blocked \`haiku\` / \`luna\` worker up to the routine tier if the work still warrants delegation; beyond that, follow **Escalation**.
 - Keep the coordinator's model family for implementation workers. For reviews, use the other family (Claude ↔ Codex) at the routine tier. Use Standard speed; honor explicit user choices first.
 
-**Worker launch** (overrides the orchestration guide's "add --model only if the user named one"; these tiers count as the user naming a model)
+### Worker launch
+
+This overrides the orchestration guide's "add --model only if the user named one": the tiers below count as the user naming a model.
 
 Every \`worker-start\` and \`agent launch\` MUST pass \`--model\` and \`--effort\`. Omitting \`--model\` launches whatever default Orca lists for that agent, often a higher tier than the task needs.
 
 - Run \`orca agent models --agent <agent>\` once per session before the first launch.
-- Pass the tier's family alias when the list has one (Claude: \`haiku\` / \`sonnet\` / \`opus\`); otherwise pass the newest listed ID of the tier family (Codex: Luna / Sol / Terra).
+- Pass the tier's family alias when the list has one (Claude: \`haiku\` / \`sonnet\` / \`opus\`); otherwise pass the newest listed ID of the tier family (Codex: \`luna\` / \`sol\` / \`terra\`).
 - Never copy model IDs or version numbers from memory or these instructions; Orca's list changes as models update. If a family is not listed, use the closest available model for the task's complexity.
 
-| Task                                                          | Claude          | Codex        |
-| ------------------------------------------------------------- | --------------- | ------------ |
-| Small, well-defined or mechanical change                      | \`haiku\` low     | Luna low     |
-| Everything else, including design and review                  | \`sonnet\` medium | Sol medium   |
-| Browser verification of a running site through Orca's browser | \`sonnet\` medium | Terra medium |
-| Consultation only (see **Escalation**)                        | \`opus\` medium   | Sol high     |
+| Task                                                          | Claude          | Codex          |
+| ------------------------------------------------------------- | --------------- | -------------- |
+| Small, well-defined or mechanical change                      | \`haiku\` low     | \`luna\` low     |
+| Everything else, including design and review                  | \`sonnet\` medium | \`sol\` medium   |
+| Browser verification of a running site through Orca's browser | \`sonnet\` medium | \`terra\` medium |
+| Consultation only (see **Escalation**)                        | \`opus\` medium   | \`sol\` high     |
 
-When unsure, use the "Everything else" row.
+When unsure, use the "Everything else" row. Keep the tier's model and adjust only the effort: one step up for the hardest or subtlest work, one step down for routine work.
 
-**Escalation**
+### Escalation
 
 - Never start an implementation or review worker on the consultation tier unless the user asks for it.
 - A mid-tier session or worker decides for itself whether to consult the higher tier. Good reasons: two failed attempts at the same problem, a design choice that is expensive to reverse, or a high-risk change (data loss, security, persisted state) it cannot verify itself.
+- Before the third attempt, write down the premise the first two fixes shared and test it directly. Two failures on one premise mean the premise is wrong, not the patch.
 - Consult with one narrow question and only the context needed to answer it. The consultant advises read-only; the asker still does the work.
 - Consult through an Orca worker, not a built-in subagent or advisor. The coordinator starts it; a dispatched worker asks the coordinator to do so with Orca's \`ask\`.
 - After two failed attempts, consult the other family. For other reasons, consult the same family.
 - If the other family is unavailable, use the same family and say so. If Orca is unavailable, tell the user instead of consulting another way.
 - Tell the user in one line when you consult and why.`
 
-const verification = `**Verification**
+const verification = `### Verification
 
-1. Define the expected result and what existing behavior to preserve before editing. Reproduce bugs first when practical.
-2. Exercise the normal entry point and affected edge cases. Run focused tests and inspect visual changes at the relevant size.
-3. Check small, low-risk changes directly. For changes to behavior, interfaces, persisted state, or component interactions, use a separate read-only Orca reviewer. Share the exact change scope, acceptance criteria, and existing test evidence.
-4. Fix blocking findings and recheck affected behavior. The coordinator verifies the final diff and reports what passed, what was tested with fixtures, and what remains unverified.`
+1. Define the expected result and what existing behavior to preserve before editing. Reproduce bugs yourself first, on the surface where they occur. Ask the user only when you can state why you cannot reach it.
+2. Verify against the real artifact (run the feature, read the actual value, inspect the diff), not a proxy such as "it compiles". Exercise the normal entry point and affected edge cases. Run focused tests and inspect visual changes at the relevant size. Script a check when you can. When a check fails, suspect how you observed before suspecting the system.
+3. For a bug, fix the first place the system went wrong and ship only what the evidence justifies: a change that "might help" is a hypothesis, not a fix. The original repro must now pass; a unit test shows branch behavior, not that the bug is gone. Land the failing repro or test before the fix.
+4. Check small, low-risk changes directly. For changes to behavior, interfaces, persisted state, or component interactions, use a separate read-only Orca reviewer. Share the exact change scope, acceptance criteria, and existing test evidence.
+5. Fix blocking findings and recheck affected behavior. The coordinator verifies the final diff and reports what passed, what was tested with fixtures, and what remains unverified. An inconclusive result or a check on the wrong surface is not a pass: list it as unverified. For a bug, paste the failing-then-passing output.`
 
-export const orcaWorkflowPreset = [workflow, modelSelection, verification].join('\n\n') + '\n'
+export const orcaWorkflowPreset = [workflow, workingStyle, modelSelection, verification].join('\n\n') + '\n'
 function markdownHeadings(text: string) {
   const headings: { level: number; title: string; start: number }[] = []
   let fence: { marker: string; start: number; maxIndent: number } | undefined
