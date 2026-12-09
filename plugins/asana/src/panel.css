@@ -60,24 +60,6 @@
 
 :root.dark { color-scheme: dark; }
 
-:root[data-sidebar] {
-  --panel-bg: light-dark(
-    color-mix(in srgb, var(--orca-background, #fff), var(--orca-foreground, #0a0a0a) 2%),
-    color-mix(in srgb, var(--orca-card, #171717), var(--orca-foreground, #f0f0f0) 2.5%)
-  );
-  --surface: light-dark(var(--orca-card, #fff), color-mix(in srgb, var(--orca-card, #171717), var(--orca-foreground, #f0f0f0) 4%));
-  --text: var(--orca-foreground, light-dark(#171717, #eee));
-  --chrome: var(--panel-bg);
-  --detail-surface: var(--surface);
-  --line: var(--orca-border, light-dark(#ddd, #383838));
-  --button-bg: color-mix(in srgb, var(--surface), var(--text) 9%);
-  --button-hover: color-mix(in srgb, var(--surface), var(--text) 16%);
-  --button-border: color-mix(in srgb, var(--surface), var(--text) 44%);
-  --primary: var(--orca-primary, light-dark(#222, #eee));
-  --primary-text: var(--orca-primary-foreground, light-dark(#fff, #171717));
-}
-:root[data-sidebar] :is(body, main[data-screen="tasks"]) { background: var(--panel-bg); }
-
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body, #app { height: 100%; margin: 0; }
@@ -525,23 +507,3 @@ button.section-toggle:is(:hover, :focus-visible) > svg { background: var(--quiet
   max-width: 760px;
   margin-inline: auto;
 }
-
-:root[data-sidebar] :is(.icon-button, .view-button, .more-button, .disconnect, .handoff-button, .detail-toolbar .handoff-trigger) {
-  min-height: 30px;
-  border: 1px solid var(--button-border);
-  border-radius: 6px;
-  background: var(--button-bg);
-  color: var(--text);
-  font-weight: 500;
-}
-:root[data-sidebar] :is(.icon-button, .view-button, .more-button, .disconnect, .handoff-button, .detail-toolbar .handoff-trigger):hover:not(:disabled, [aria-disabled="true"]) {
-  background: var(--button-hover);
-}
-:root[data-sidebar] :is(.view-button, .filter-tab, .icon-button)[aria-pressed="true"],
-:root[data-sidebar] :is(.connection-save, .handoff-start, .sidebar-open-editor):not(:disabled) {
-  border-color: var(--primary);
-  background: var(--primary);
-  color: var(--primary-text);
-}
-:root[data-sidebar] .disconnect { color: var(--danger); }
-:root[data-sidebar] :is(.panel-bar, .detail-toolbar) .actions { gap: 6px; }
