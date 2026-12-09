@@ -14,35 +14,43 @@
   );
   --subtle: var(--orca-muted, light-dark(#f3f3f3, #222));
   --ring: var(--orca-ring, light-dark(#275cba, #9bbbff));
+  --button-bg: color-mix(in srgb, var(--surface), currentColor 9%);
+  --button-hover: color-mix(in srgb, var(--surface), currentColor 16%);
+  --button-border: color-mix(in srgb, var(--surface), currentColor 44%);
 }
 :root.dark { color-scheme: dark }
 :root.light { color-scheme: light }
 * { box-sizing: border-box }
 body { margin: 0; padding: 12px }
-main { display: grid; gap: 10px; min-width: 0 }
+main { display: grid; gap: 12px; min-width: 0 }
 h1, h2, h3, p, pre { margin: 0; overflow-wrap: anywhere }
-h1 { font-size: 14px }
+h1 { font-size: 14px; font-weight: 600; letter-spacing: -.01em }
 h2, h3 { font-size: 13px }
-.row, .actions { display: flex; align-items: center; gap: 6px }
+.row, .actions { display: flex; align-items: center; gap: 8px }
 .row { justify-content: space-between }
 .actions { flex-wrap: wrap }
-.cards { display: grid; gap: 6px }
-.card { padding: 7px 9px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px }
+.cards { display: grid; gap: 8px }
+.card { padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px }
 .muted { color: var(--muted); font-size: 12px }
-button { padding: 3px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: inherit; font: inherit; cursor: pointer }
-button:hover:not(:disabled) { background: var(--orca-accent, light-dark(#ececec, #333)); color: var(--orca-accent-foreground, light-dark(#171717, #fff)) }
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 30px; padding: 4px 10px; border: 1px solid var(--button-border); border-radius: 6px;
+  background: var(--button-bg); color: inherit; font: inherit; font-size: 12px; font-weight: 500;
+  text-align: center; cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--button-hover) }
 button:disabled { opacity: .55; cursor: default }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px }
-.refresh { background: transparent; border-color: transparent; color: var(--muted); font-size: 16px; line-height: 1.25 }
-.badge { padding: 1px 6px; border-radius: 10px; background: var(--subtle); font-size: 11px }
-.callout { padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--subtle) }
+.refresh { width: 30px; padding: 0; font-size: 16px; flex: none }
+.badge { padding: 1px 7px; border-radius: 999px; background: var(--subtle); font-size: 11px; font-weight: 500 }
+.callout { padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--subtle) }
 .danger { color: var(--orca-destructive, light-dark(#a22b37, #fb8894)) }
 .success { color: var(--orca-success, light-dark(#14623b, #86d6a8)) }
 section, .callout { display: grid; gap: 7px }
-.card { padding: 0; overflow: clip }
-.card:has(> h2) { padding: 7px 9px }
-.group, .folder { padding: 5px 8px }
-.group { background: var(--subtle) }
+.card { padding: 0 }
+.card:has(> h2) { padding: 10px 12px }
+.group, .folder { padding: 7px 10px }
+.group { background: var(--subtle); border-radius: 9px 9px 0 0 }
 .folder + .folder { border-top: 1px solid var(--border) }
 .folder-label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0 }
 .choice { display: flex; align-items: start; gap: 6px; cursor: pointer; min-width: 0 }
@@ -50,4 +58,10 @@ section, .callout { display: grid; gap: 7px }
 .choice input { width: 15px; height: 15px; margin: 2px 0 0; flex: none; accent-color: var(--orca-primary, light-dark(#222, #ddd)) }
 .size { text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; flex: none }
 ul { margin: 0; padding-inline-start: 18px; overflow-wrap: anywhere }
-.delete { color: light-dark(#fff, #171717); background: var(--orca-destructive, light-dark(#a22b37, #fb8894)) }
+[data-action="missing"] { background: var(--surface) }
+.callout .actions { justify-content: end }
+.delete, .delete:hover:not(:disabled) {
+  color: var(--orca-destructive, light-dark(#a22b37, #fb8894));
+  background: color-mix(in srgb, currentColor 12%, var(--surface));
+  border-color: color-mix(in srgb, currentColor 35%, var(--border));
+}

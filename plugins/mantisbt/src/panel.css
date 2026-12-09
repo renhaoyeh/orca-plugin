@@ -419,3 +419,78 @@ button.section-toggle:hover { background: var(--breadcrumb); }
 .skeleton--detail { border: 1px solid var(--rule); }
 .skeleton--detail .skeleton-row { grid-template-columns: minmax(67px, 28%) 1fr; }
 .skeleton--detail .skeleton-row > :last-child { display: none; }
+
+:root[data-sidebar].dark { color-scheme: dark; }
+:root[data-sidebar] {
+  --background: light-dark(
+    color-mix(in srgb, var(--orca-background, #fff), var(--orca-foreground, #0a0a0a) 2%),
+    color-mix(in srgb, var(--orca-card, #171717), var(--orca-foreground, #f0f0f0) 2.5%)
+  );
+  --surface: light-dark(var(--orca-card, #fff), color-mix(in srgb, var(--orca-card, #171717), var(--orca-foreground, #f0f0f0) 4%));
+  --text: var(--orca-foreground, light-dark(#171717, #eee));
+  --muted: var(--orca-muted-foreground, light-dark(#616161, #a8a8a8));
+  --rule: var(--orca-border, light-dark(#ddd, #383838));
+  --table-rule: var(--rule);
+  --navbar: var(--background);
+  --sidebar: var(--surface);
+  --widget: var(--rule);
+  --row: var(--surface);
+  --note: var(--surface);
+  --category: color-mix(in srgb, var(--surface), var(--text) 6%);
+  --breadcrumb: var(--category);
+  --hover: color-mix(in srgb, var(--surface), var(--text) 12%);
+  --accent: light-dark(#275c92, #a7caff);
+  --danger: var(--orca-destructive, light-dark(#a22b37, #fb8894));
+  --warning: light-dark(#795600, #edb45b);
+  --success: light-dark(#2e6949, #86d6a8);
+  --button-bg: color-mix(in srgb, var(--surface), var(--text) 9%);
+  --button-hover: color-mix(in srgb, var(--surface), var(--text) 16%);
+  --button-border: color-mix(in srgb, var(--surface), var(--text) 44%);
+  --primary: var(--orca-primary, light-dark(#222, #eee));
+  --primary-text: var(--orca-primary-foreground, light-dark(#fff, #171717));
+  font-family: var(--orca-font-sans, system-ui, sans-serif);
+}
+:root[data-sidebar] .panel-bar { min-height: 44px; color: var(--text); border-bottom: 1px solid var(--rule); }
+:root[data-sidebar] :is(.widget, .filters, .filter-values, .search-field, .row-status, .token-input) {
+  background: var(--surface);
+  border-color: var(--rule);
+}
+:root[data-sidebar] :is(.widget, .search-field, .token-input, .filter-values) { border-radius: 8px; }
+:root[data-sidebar] :is(.widget-title, .handoff-header h2) {
+  background: var(--category);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 7px 7px 0 0;
+}
+:root[data-sidebar] :is(.project-header, .project-picker, .filter-chip, .filter-controls) { border-color: var(--rule); }
+:root[data-sidebar] .error { border-color: var(--rule); background: color-mix(in srgb, var(--surface), var(--danger) 12%); }
+:root[data-sidebar] .warning { background: color-mix(in srgb, var(--surface), var(--warning) 12%); }
+:root[data-sidebar] .priority-value {
+  border-color: color-mix(in srgb, var(--priority-color) 35%, var(--surface));
+  background: color-mix(in srgb, var(--priority-color) 10%, var(--surface));
+}
+:root[data-sidebar] .skeleton-row > span { background: var(--hover); }
+:root[data-sidebar] .panel-bar .icon-button:focus-visible { outline-color: var(--orca-ring, var(--accent)); }
+
+:root[data-sidebar] :is(.icon-button, .view-button, .more-button, .disconnect, .handoff-button, .handoff-trigger, .detail-list, .filter-tab) {
+  min-height: 30px;
+  border: 1px solid var(--button-border);
+  border-radius: 6px;
+  background: var(--button-bg);
+  color: var(--text);
+  font-weight: 500;
+}
+:root[data-sidebar] :is(.icon-button, .view-button, .more-button, .disconnect, .handoff-button, .handoff-trigger, .detail-list, .filter-tab):hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--button-hover);
+}
+:root[data-sidebar] :is(.view-button, .filter-tab, .icon-button)[aria-pressed="true"],
+:root[data-sidebar] :is(.connection-save, .handoff-start, .sidebar-open-editor):not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-text);
+}
+:root[data-sidebar] .disconnect { color: var(--danger); }
+:root[data-sidebar] :is(.panel-bar, .detail-toolbar) .actions { gap: 6px; }
+:root[data-sidebar] .attachment-preview .icon-button { background: #3a3a3a; color: #fff; }
+:root[data-sidebar] .attachment-preview .icon-button:hover { background: #535353; }

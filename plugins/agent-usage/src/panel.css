@@ -13,6 +13,9 @@
     color-mix(in srgb, var(--orca-card, #171717), var(--orca-foreground, #f0f0f0) 4%)
   );
   --ring: var(--orca-ring, light-dark(#275cba, #9bbbff));
+  --button-bg: color-mix(in srgb, var(--surface), currentColor 9%);
+  --button-hover: color-mix(in srgb, var(--surface), currentColor 16%);
+  --button-border: color-mix(in srgb, var(--surface), currentColor 44%);
 }
 :root.dark { color-scheme: dark }
 :root.light { color-scheme: light }
@@ -35,22 +38,27 @@ button:disabled, input:disabled { cursor: default; opacity: 0.6 }
   gap: 6px;
 }
 .panel-head, .row, .list-head { justify-content: space-between; flex-wrap: wrap }
-.panel-head { margin-bottom: 10px; min-height: 24px }
+.panel-head { margin-bottom: 12px; min-height: 30px }
 .toolbar-button {
-  padding: 2px 6px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted);
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 30px; padding: 4px 10px;
+  border: 1px solid var(--button-border);
+  border-radius: 6px;
+  background: var(--button-bg);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 500;
 }
-.toolbar-button:hover, .account:hover, summary:hover, .membership:hover {
+#refresh { width: 30px; padding: 0; font-size: 16px }
+.toolbar-button:hover:not(:disabled) { background: var(--button-hover) }
+.account:hover, summary:hover, .membership:hover {
   background: var(--orca-accent, light-dark(#eee, #333));
   color: var(--orca-accent-foreground, light-dark(#171717, #fff));
 }
 .summary {
   border: 1px solid var(--border);
-  border-radius: 9px;
-  padding: 10px 11px;
+  border-radius: 10px;
+  padding: 12px;
   background: var(--orca-muted, light-dark(#f3f3f3, #222));
   display: grid;
   gap: 8px;
@@ -74,19 +82,19 @@ button:disabled, input:disabled { cursor: default; opacity: 0.6 }
 }
 .account[aria-pressed=true] { text-decoration-thickness: 2px }
 .account-name { font-weight: 650; overflow-wrap: anywhere }
-summary { border-radius: 3px; width: fit-content }
+summary { border-radius: 6px; width: fit-content; padding: 3px 6px; margin-inline-start: -6px }
 details p { margin-top: 4px }
 .list-head { padding: 0 1px; margin: 10px 0 6px; min-height: 22px }
 .list-head h2 { display: flex; align-items: center; gap: 6px }
 .group-icon { width: 16px; height: 16px; border-radius: 4px; object-fit: contain }
 .column-label { margin-inline-end: 10px }
-.cards { display: grid; gap: 6px }
+.cards { display: grid; gap: 8px }
 .card {
   background: var(--surface);
   color: var(--orca-card-foreground, light-dark(#171717, #eee));
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 7px 9px;
+  border-radius: 10px;
+  padding: 9px 11px;
 }
 .card.highlight { border-color: var(--ring); box-shadow: 0 0 0 1px inset var(--ring) }
 .card.highlight strong { text-decoration: underline; text-underline-offset: 3px }
