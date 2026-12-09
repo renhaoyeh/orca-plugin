@@ -32,30 +32,25 @@ manifest, source, tests and README under `plugins/`.
 
 ## Install from a checkout
 
-Installation from a checkout requires Orca and Node.js 22.6 or later.
-To install all supported plugins, run this from the repository root:
+Installation requires Orca and Node.js 22.6 or later. Run these from the
+repository root.
 
 ```sh
-node scripts/install-plugins.mjs
+git clone https://github.com/renhaoyeh/orca-plugin.git
+cd orca-plugin
 ```
 
-The script prepares the MCP dependencies, builds Adobe XD, and installs the
-plugins available on your platform. It loads Asana and MantisBT from their
-development folders, keeps any other plugins already loaded in development mode
-in that mode, and includes Xcode Storage on macOS. When Orca requests approval,
-review its access report and confirm in the same terminal.
-
-### Install individual plugins
-
-Install Agent Usage and Agent Setup:
+Plugins without dependencies:
 
 ```sh
 orca plugin install ./plugins/agent-usage --json
 orca plugin install ./plugins/global-instructions --json
+orca plugin install ./plugins/git-identity --json
+orca plugin install ./plugins/xcode-storage --json   # macOS only
 ```
 
-Install the MCP dependencies for Asana and MantisBT, then load each plugin
-from its development folder:
+Asana and MantisBT need their MCP dependencies and are loaded from their
+development folders:
 
 ```sh
 npm ci --prefix plugins/asana/mcp
@@ -65,19 +60,7 @@ npm ci --prefix plugins/mantisbt/mcp
 orca plugin dev load ./plugins/mantisbt --json
 ```
 
-Install Git Identity:
-
-```sh
-orca plugin install ./plugins/git-identity --json
-```
-
-On macOS, install Xcode Storage:
-
-```sh
-orca plugin install ./plugins/xcode-storage --json
-```
-
-Build and install Adobe XD:
+Adobe XD must be built first:
 
 ```sh
 npm ci --prefix plugins/adobe-xd/mcp
@@ -87,6 +70,24 @@ orca plugin install ./plugins/adobe-xd/mcp/dist/orca-plugin --json
 
 When Orca requests approval, review the access report and rerun the command it
 prints with `--approve` and the generated fingerprint.
+
+### Update
+
+Pull the changes, refresh the dependencies and the Adobe XD build, then update
+the installed plugins and reload the development ones:
+
+```sh
+git pull
+npm ci --prefix plugins/asana/mcp
+npm ci --prefix plugins/mantisbt/mcp
+npm ci --prefix plugins/adobe-xd/mcp
+npm run build --prefix plugins/adobe-xd/mcp
+orca plugin update --all --json
+orca plugin dev reload --json
+```
+
+An update that asks for no new access keeps its approval. One that adds access
+waits for approval, and Orca prints the command to approve it.
 
 On macOS, Git Identity, Asana, MantisBT, Agent Usage and Adobe XD can locate
 the bundled Orca CLI when the desktop worker has a limited PATH. The worker
