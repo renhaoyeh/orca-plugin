@@ -1,5 +1,5 @@
 import type { OrcaFrameApi } from 'orca/frame'
-import type { InstructionPreview, InstructionsView, McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest } from './protocol'
+import type { InstructionPreview, InstructionsView, McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest, McpToolVersion } from './protocol'
 import { translate } from './i18n'
 import { updateWorkflowPreset, workflowUpdateDiff } from './instructions-preset'
 
@@ -45,7 +45,7 @@ export function createInstructionsPanel({
   let current: InstructionsView | undefined
   let preview: InstructionPreview | undefined
   let toolStatuses: McpToolStatus[] = []
-  let updatable: McpToolId[] = []
+  let versions: McpToolVersion[] = []
   let mcpServers: McpServerView[] = []
   const toolTests: Partial<Record<McpToolId, McpToolTest>> = {}
   let othersOpen = true
@@ -77,9 +77,13 @@ export function createInstructionsPanel({
   const testButton = (id: McpToolId) => {
     const result = toolTests[id]
     const label = testing === id ? t('Testing…') : !result ? t('Test connection') : result.connected
-      ? `${t('Connected')} · ${escapeHtml(result.version || result.server)}` : t(testFailures[result.reason])
+      ? t('Connected') : t(testFailures[result.reason])
     const tone = testing === id || !result ? '' : result.connected ? 'success' : 'danger'
     return `<button type="button" data-action="test-${id}" class="ghost test ${tone}" ${busy ? 'disabled' : ''}>${label}</button>`
+  }
+  const versionLabel = (id: McpToolId) => {
+    const version = versions.find(entry => entry.id === id)?.version
+    return version ? `<span class="version">${escapeHtml(version)}</span>` : ''
   }
   const otherServers = () => mcpServers.filter(server => !mcpTools.some(tool => tool.server === server.name))
   const code = (value: string) => `<pre><code>${escapeHtml(value)}</code></pre>`
@@ -142,7 +146,7 @@ export function createInstructionsPanel({
           return `<div class="item">
             <div class="item-main">
               <div class="item-text">
-                <span class="item-title">${t(tool.name)}<button type="button" class="link" data-action="github-${tool.id}" aria-label="GitHub" title="GitHub">${githubMark}</button></span>
+                <span class="item-title">${t(tool.name)}${versionLabel(tool.id)}<button type="button" class="link" data-action="github-${tool.id}" aria-label="GitHub" title="GitHub">${githubMark}</button></span>
                 <span class="item-desc"><code>${tool.server}</code>${offNote(offered(tool.server))}</span>
               </div>
               ${toolBadge(tool)}
@@ -186,18 +190,18 @@ export function createInstructionsPanel({
 
   function toolActions(id: McpToolId, state: McpToolStatus['state']) {
     const install = button(`install-${id}`, 'Install', 'primary')
-    const update = updatable.includes(id) ? button(`update-${id}`, 'Update', 'ghost') : ''
+    const update = versions.some(entry => entry.id === id && entry.updateAvailable) ? button(`update-${id}`, 'Update', 'ghost') : ''
     const uninstall = button(`uninstall-${id}`, 'Uninstall', 'ghost')
     if (state === 'installed') return testButton(id) + update + uninstall
     return state === 'partial' ? install + uninstall : install
   }
 
-  // The release lookup is slow, so the panel renders first and shows Update once it answers.
+  // The version lookup is slow, so the panel renders first and shows versions and Update once it answers.
   async function loadUpdates() {
     try {
-      updatable = await plugin.request('tools.updates', undefined, { signal })
+      versions = await plugin.request('tools.versions', undefined, { signal })
     } catch {
-      updatable = []
+      versions = []
     }
     if (!signal.aborted) render()
   }
@@ -237,7 +241,14 @@ export function createInstructionsPanel({
         delete toolTests[testId]
         return run(async () => {
           try {
-            toolTests[testId] = await plugin.request('tools.test', { toolId: testId }, { signal })
+            const result = await plugin.request('tools.test', { toolId: testId }, { signal })
+            toolTests[testId] = result
+            if (result.connected && result.version) versions = [...versions.filter(entry => entry.id !== testId), { id: testId, version: result.version, updateAvailable: versions.some(entry => entry.id === testId && entry.updateAvailable) }]
+            // The result is brief: the button returns to its label after a few seconds.
+            setTimeout(() => {
+              delete toolTests[testId]
+              if (!signal.aborted && testing !== testId) render()
+            }, 4000)
           } finally {
             testing = undefined
           }

@@ -18,7 +18,7 @@ const opened: string[] = []
 async function preview(requests: MockRequests, exercise: (view: ReturnType<typeof createInstructionsPanel>, html: () => string) => Promise<void>) {
   let rendered = ''
   const lifecycle = new AbortController()
-  const mounted = await mount(() => null, { host: mockHost({ requests: { 'tools.status': [], 'mcp.servers': [], 'tools.updates': [], ...requests } }) })
+  const mounted = await mount(() => null, { host: mockHost({ requests: { 'tools.status': [], 'mcp.servers': [], 'tools.versions': [], ...requests } }) })
   const panel = createInstructionsPanel({ frame: { locale: 'en-US', plugin, shell: { openExternal: async url => { opened.push(url); return { opened: true } } } }, signal: lifecycle.signal, draw: html => { rendered = html } })
   try {
     await panel.refresh()
@@ -82,7 +82,7 @@ test('shows installed tools and starts the install agent for the chosen one', as
     'instructions.read': view(),
     'tools.status': [{ id: 'vs-mcp', state: 'installed' }, { id: 'rl-devtools', state: 'missing' }],
     'mcp.servers': [{ name: 'visual-studio', plugin: 'Agent Setup', pluginStatus: 'running', state: 'on', agentsOff: [] }],
-    'tools.updates': ['vs-mcp'],
+    'tools.versions': [{ id: 'vs-mcp', version: '0.6.6', updateAvailable: true }],
     'tools.manage': ({ toolId, action }) => { launched.push(`${action}:${toolId}`); return { started: true } },
   }, async (panel, html) => {
     assert.match(html(), /<h2>MCP<\/h2>/)
@@ -105,7 +105,7 @@ test('offers Update only for tools with a newer release', async () => {
   await preview({
     'instructions.read': view(),
     'tools.status': [{ id: 'vs-mcp', state: 'installed' }, { id: 'rl-devtools', state: 'installed' }],
-    'tools.updates': ['rl-devtools'],
+    'tools.versions': [{ id: 'vs-mcp', version: '0.6.6', updateAvailable: false }, { id: 'rl-devtools', version: '0.3.0', updateAvailable: true }],
   }, async (_panel, html) => {
     assert.doesNotMatch(html(), /data-action="update-vs-mcp"/)
     assert.match(html(), /data-action="update-rl-devtools"/)
@@ -146,7 +146,8 @@ test('shows how Orca offers each server and tests the connection on demand', asy
     await panel.act('test-rl-devtools')
     await panel.act('test-vs-mcp')
     assert.deepEqual(tested, ['rl-devtools', 'vs-mcp'])
-    assert.match(html(), /class="ghost test success" >Connected · 0\.3\.0</)
+    assert.match(html(), /class="ghost test success" >Connected</)
+    assert.match(html(), /class="version">0.3.0</)
     assert.match(html(), /class="ghost test danger" >No response</)
     assert.equal(html().split('\n').length, before)
   })

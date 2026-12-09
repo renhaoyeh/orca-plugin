@@ -14,7 +14,7 @@ declare module 'orca' {
     'instructions.preview': { input: { targetId: InstructionTarget['id'] }; output: InstructionPreview }
     'instructions.apply': { input: { targetId: InstructionTarget['id']; revision: string }; output: InstructionsView }
     'tools.status': { output: McpToolStatus[] }
-    'tools.updates': { output: McpToolId[] }
+    'tools.versions': { output: McpToolVersion[] }
     'tools.manage': { input: { toolId: McpToolId; action: McpToolAction }; output: { started: true } }
     'tools.test': { input: { toolId: McpToolId }; output: McpToolTest }
     'mcp.servers': { output: McpServerView[] }
@@ -22,6 +22,7 @@ declare module 'orca' {
 }
 
 export type McpToolId = 'vs-mcp' | 'rl-devtools'
+export type McpToolVersion = { id: McpToolId; version: string; updateAvailable: boolean }
 export type McpToolAction = 'install' | 'update' | 'uninstall'
 export type McpToolTest =
   | { connected: true; server: string; version: string }

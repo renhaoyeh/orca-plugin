@@ -1,6 +1,6 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { createInstructionStore } from './instructions.ts'
-import { isMcpToolAction, isMcpToolId, launchToolAgent, readMcpServers, readToolStatus, readToolUpdates, testMcpTool } from './mcp-tools.ts'
+import { isMcpToolAction, isMcpToolId, launchToolAgent, readMcpServers, readToolStatus, readToolVersions, testMcpTool } from './mcp-tools.ts'
 
 export default function activate(orca: OrcaWorkerApi) {
   const instructions = createInstructionStore()
@@ -14,7 +14,7 @@ export default function activate(orca: OrcaWorkerApi) {
     if (!isMcpToolId(toolId)) throw Error('Choose a tool to install.')
     return testMcpTool(toolId)
   })
-  orca.panels.handle('tools.updates', () => readToolUpdates())
+  orca.panels.handle('tools.versions', () => readToolVersions())
   orca.panels.handle('tools.manage', async ({ toolId, action }) => {
     if (!isMcpToolId(toolId) || !isMcpToolAction(action)) throw Error('Choose a tool to install.')
     if (!orca.grantedCapabilities.includes('agent:launch')) throw Error('Allow Agent launch in this plugin\'s access review first.')

@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import type { McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest } from './protocol.ts'
+import type { McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest, McpToolVersion } from './protocol.ts'
 
 const execute = promisify(execFile)
 
@@ -207,19 +207,19 @@ function isNewer(latest: string, installed: string) {
   return false
 }
 
-/** Installed tools whose latest GitHub release is newer than the version their MCP server reports. Unknown versions count as up to date. */
-export async function readToolUpdates(): Promise<McpToolId[]> {
-  const found = await Promise.all(tools.map(async ({ id, repo }) => {
+/** The version each installed tool's MCP server reports, and whether its latest GitHub release is newer. Unknown releases count as up to date. */
+export async function readToolVersions(): Promise<McpToolVersion[]> {
+  const found = await Promise.all(tools.map(async ({ id, repo }): Promise<McpToolVersion | undefined> => {
+    const test = await testMcpTool(id)
+    if (!test.connected || !test.version) return undefined
     try {
-      const test = await testMcpTool(id)
-      if (!test.connected || !test.version) return undefined
       const { stdout } = await execute('gh', ['api', `repos/${repo}/releases/latest`, '--jq', '.tag_name'], { windowsHide: true, timeout: 15_000 })
-      return isNewer(stdout.trim(), test.version) ? id : undefined
+      return { id, version: test.version, updateAvailable: isNewer(stdout.trim(), test.version) }
     } catch {
-      return undefined
+      return { id, version: test.version, updateAvailable: false }
     }
   }))
-  return found.filter(id => id !== undefined)
+  return found.filter(entry => entry !== undefined)
 }
 
 /** Starts a Claude Code session in the focused workspace that carries out the chosen action for the tool. */
