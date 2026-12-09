@@ -1,5 +1,6 @@
 import type { OrcaWorkerApi } from 'orca/worker'
-import { readAccountSnapshot, selectCodexAccount } from './orca-cli.ts'
+import { orcaUserDataPath, readAccountSnapshot, selectCodexAccount } from './orca-cli.ts'
+import { readQuotaDisplay } from './quota-display'
 import { AUTO_SWITCH_INTERVAL_MS, evaluateBalance, hostSelection, listBalanceAccounts, normalizeSettings } from './balance'
 import { readRoster } from './usage'
 import { finite, isRecord, record } from './lenient'
@@ -234,6 +235,7 @@ export function createWorker(deps: WorkerDeps = defaultDeps) {
   async function activate(orca: OrcaWorkerApi) {
     orcaRef = orca
     active = true
+    orca.panels.handle('usage.quotaDisplay.read', () => readQuotaDisplay(orca.storage, orcaUserDataPath()))
     orca.panels.handle('usage.read', async (): Promise<UsageReadResult> => {
       const [value, settings] = await Promise.all([snapshot(), readStored()])
       return { rows: readRoster(value), balance: viewFor(value, settings) }

@@ -1,0 +1,105 @@
+:root {
+  color-scheme: light dark;
+  font: 13px/1.5 var(--orca-font-sans, system-ui, sans-serif);
+  color: var(--orca-foreground, light-dark(#171717, #eee));
+  background: var(--orca-background, light-dark(#fff, #181818));
+  --border: var(--orca-border, light-dark(#ddd, #383838));
+  --muted: var(--orca-muted-foreground, light-dark(#616161, #a8a8a8));
+  --ring: var(--orca-ring, light-dark(#275cba, #9bbbff));
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; padding: 12px }
+h1, h2, p { margin: 0 }
+h1 { font-size: 14px }
+h2 { font-size: 12px; font-weight: 650 }
+button, summary, input { font: inherit }
+button, summary, label:has(input) { cursor: pointer }
+button:focus-visible, summary:focus-visible, input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+button:disabled, input:disabled { cursor: default; opacity: 0.6 }
+.panel-head, .header-actions, .row, .identity, .quota, .list-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.panel-head, .row, .list-head { justify-content: space-between; flex-wrap: wrap }
+.panel-head { margin-bottom: 10px; min-height: 24px }
+.toolbar-button {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+}
+.toolbar-button:hover, .account:hover, summary:hover, .membership:hover {
+  background: var(--orca-accent, light-dark(#eee, #333));
+  color: var(--orca-accent-foreground, light-dark(#171717, #fff));
+}
+.summary {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px 11px;
+  background: var(--orca-muted, light-dark(#f3f3f3, #222));
+  display: grid;
+  gap: 8px;
+}
+.summary strong, .identity strong { font-size: 12px }
+.scope { display: inline-flex; align-items: center; gap: 6px }
+.scope input, .membership input { margin: 0; accent-color: var(--orca-primary, light-dark(#222, #ddd)) }
+.label, .score, .plan, .reset, .column-label { color: var(--muted); font-size: 11px }
+.account {
+  display: block;
+  text-align: left;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.account[aria-pressed=true] { text-decoration-thickness: 2px }
+.account-name { font-weight: 650; overflow-wrap: anywhere }
+summary { border-radius: 3px; width: fit-content }
+details p { margin-top: 4px }
+.list-head { padding: 0 1px; margin: 10px 0 6px; min-height: 22px }
+.list-head h2 { display: flex; align-items: center; gap: 6px }
+.group-icon { width: 16px; height: 16px; border-radius: 4px; object-fit: contain }
+.column-label { margin-inline-end: 10px }
+.cards { display: grid; gap: 6px }
+.card {
+  background: var(--orca-card, light-dark(#fff, #1c1c1c));
+  color: var(--orca-card-foreground, light-dark(#171717, #eee));
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 9px;
+}
+.card.highlight { border-color: var(--ring); box-shadow: 0 0 0 1px inset var(--ring) }
+.card.highlight strong { text-decoration: underline; text-underline-offset: 3px }
+.card-head { display: flex; justify-content: space-between; align-items: start; gap: 4px; margin-bottom: 3px }
+.identity { flex-wrap: wrap; gap: 2px 6px; min-width: 0 }
+.identity strong, .card .label { overflow-wrap: anywhere }
+.membership { flex: none; width: 30px; height: 28px; display: grid; place-items: center; border-radius: 4px }
+.membership input { width: 15px; height: 15px; cursor: pointer }
+.badge {
+  font-size: 10px;
+  border-radius: 10px;
+  padding: 1px 6px;
+  background: var(--orca-secondary, light-dark(#eee, #383838));
+  color: var(--orca-secondary-foreground, light-dark(#222, #eee));
+  white-space: nowrap;
+}
+.quota { font-size: 11px; font-variant-numeric: tabular-nums }
+.window { width: 25px; flex: none; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.meter { flex: 1; min-width: 14px; height: 5px; background: var(--border); border-radius: 4px; overflow: hidden }
+.meter span { display: block; height: 100%; border-radius: 4px; background: var(--orca-primary, light-dark(#333, #ddd)) }
+.value { width: 32px; text-align: right; font-weight: 650; flex: none }
+.reset { width: 60px; text-align: right; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.warning { color: var(--orca-warning, light-dark(#834900, #edb45b)) }
+.danger { color: var(--orca-destructive, light-dark(#a22b37, #fb8894)) }
+.message { padding: 8px 0 }

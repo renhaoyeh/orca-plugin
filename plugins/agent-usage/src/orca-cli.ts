@@ -7,11 +7,19 @@ import { record } from './lenient'
 
 const execute = promisify(execFile)
 
+export function orcaUserDataPath() {
+  if (process.env.ORCA_USER_DATA_PATH) return process.env.ORCA_USER_DATA_PATH
+  if (process.env.ORCA_DEV_USER_DATA_PATH) return process.env.ORCA_DEV_USER_DATA_PATH
+  if (process.platform === 'win32') return join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'orca')
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'orca')
+  return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'orca')
+}
+
 function cliEnvironment() {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^ORCA_(ENVIRONMENT|PAIRING_CODE|REMOTE_PAIRING_CODE)$/i.test(key)))
   if (process.platform === 'win32' && !env.ORCA_USER_DATA_PATH) {
-    env.ORCA_USER_DATA_PATH = join(env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'orca')
+    env.ORCA_USER_DATA_PATH = orcaUserDataPath()
   }
   return env
 }

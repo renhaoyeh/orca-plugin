@@ -54,10 +54,13 @@ export type BalanceView = {
   evaluation: BalanceEvaluation
 }
 export type UsageReadResult = { rows: UsageRow[]; balance: BalanceView }
+export type QuotaDisplay = 'used' | 'remaining'
+export const quotaDisplayKey = 'quota-display.v1'
 
 declare module 'orca' {
   interface PluginRequests {
     'usage.read': { output: UsageReadResult }
+    'usage.quotaDisplay.read': { output: QuotaDisplay }
     'usage.balance.write': { input: BalanceSettings; output: BalanceView }
   }
   interface PluginPanelEvents {
