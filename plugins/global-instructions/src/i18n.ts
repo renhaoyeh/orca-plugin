@@ -65,6 +65,7 @@ const messages: Record<string, [string, string]> = {
   'Could not save instructions.': ['無法儲存指令。', '无法保存指令。'],
   'A newer version of Agent Setup is available.': ['Agent Setup 有新版本。', 'Agent Setup 有新版本。'],
   'Update plugins': ['更新 plugin', '更新 plugin'],
+  'Windows tools': ['Windows 工具', 'Windows 工具'],
   'Could not preview the change.': ['無法預覽變更。', '无法预览变更。'],
 }
 

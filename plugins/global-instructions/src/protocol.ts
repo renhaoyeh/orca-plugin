@@ -14,6 +14,7 @@ declare module 'orca' {
     'instructions.preview': { input: { targetId: InstructionTarget['id'] }; output: InstructionPreview }
     'instructions.apply': { input: { targetId: InstructionTarget['id']; revision: string }; output: InstructionsView }
     'tools.status': { output: McpToolStatus[] }
+    'windows-tools.available': { output: boolean }
     'tools.versions': { output: McpToolVersion[] }
     'tools.manage': { input: { toolId: McpToolId; action: McpToolAction }; output: LaunchedAgent }
     'tools.test': { input: { toolId: McpToolId }; output: McpToolTest }

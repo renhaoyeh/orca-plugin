@@ -24,6 +24,7 @@ const mcpTools: readonly { id: McpToolId; server: string; name: string; repo: st
 const toolStateLabels = {
   installed: 'Installed', partial: 'Needs attention', missing: 'Not installed', unsupported: 'Not supported',
 }
+const macKeysRelease = 'https://github.com/renhaoyeh/mac-keys/releases/latest'
 const pluginRepo = 'https://github.com/renhaoyeh/orca-plugin'
 // GitHub mark from Octicons (MIT).
 const githubMark = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>'
@@ -49,6 +50,7 @@ export function createInstructionsPanel({
   let current: InstructionsView | undefined
   let preview: InstructionPreview | undefined
   let toolStatuses: McpToolStatus[] = []
+  let showWindowsTools = false
   let versions: McpToolVersion[] = []
   let pluginUpdate: PluginUpdate = { kind: 'current', installed: undefined }
   let mcpServers: McpServerView[] = []
@@ -183,6 +185,11 @@ export function createInstructionsPanel({
             ${serverBadge(server)}
           </div>`).join('')}</div>` : ''}
         </div>` : ''}
+      </div></section>` : ''}
+      ${showWindowsTools ? `<section><h2>${t('Windows tools')}</h2><div class="card group">
+        <div class="item"><div class="item-main">
+          <span class="item-title">MacKeys<button type="button" class="link" data-action="github-mac-keys" aria-label="MacKeys GitHub" title="GitHub">${githubMark}</button></span>
+        </div></div>
       </div></section>` : ''}`)
   }
 
@@ -228,6 +235,7 @@ export function createInstructionsPanel({
       preview = undefined
       current = await plugin.request('instructions.read', undefined, { signal })
       stale = false
+      showWindowsTools = await plugin.request('windows-tools.available', undefined, { signal })
       toolStatuses = await plugin.request('tools.status', undefined, { signal })
       mcpServers = await plugin.request('mcp.servers', undefined, { signal })
     }, 'Could not read instructions.')
@@ -244,7 +252,9 @@ export function createInstructionsPanel({
     refresh,
     act(action: string) {
       if (busy || signal.aborted) return
-      const repo = action === 'github-plugin' ? pluginRepo : mcpTools.find(tool => action === `github-${tool.id}`)?.repo
+      const repo = action === 'github-plugin' ? pluginRepo
+        : action === 'github-mac-keys' && showWindowsTools ? macKeysRelease
+        : mcpTools.find(tool => action === `github-${tool.id}`)?.repo
       if (repo) return void frame.shell?.openExternal(repo).catch(() => {})
       if (action === 'toggle-others') {
         othersOpen = !othersOpen

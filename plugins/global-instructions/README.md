@@ -15,6 +15,11 @@ If you previously used the Global instructions tab in Agent Usage, open this
 panel to pick up the same shared file and existing connections. Update Agent
 Usage to the version in this checkout to remove the old tab.
 
+## Windows tools
+
+On Windows x64, **Agent Setup** shows a **Windows tools** section with a link
+to the [latest MacKeys release on GitHub](https://github.com/renhaoyeh/mac-keys/releases/latest).
+
 ## Set up shared instructions
 
 1. Open **Agent Setup** in Orca's right sidebar.

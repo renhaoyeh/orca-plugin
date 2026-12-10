@@ -14,15 +14,15 @@ const view = (content = common, revision = 'rev-1'): InstructionsView => ({
   ],
 })
 
-const opened: string[] = []
-async function preview(requests: MockRequests, exercise: (view: ReturnType<typeof createInstructionsPanel>, html: () => string, mounted: TestPanel) => Promise<void>) {
+async function preview(requests: MockRequests, exercise: (view: ReturnType<typeof createInstructionsPanel>, html: () => string, mounted: TestPanel, opened: string[]) => Promise<void>) {
   let rendered = ''
+  const opened: string[] = []
   const lifecycle = new AbortController()
-  const mounted = await mount(() => null, { host: mockHost({ requests: { 'tools.status': [], 'mcp.servers': [], 'tools.versions': [], 'plugin.version': { kind: 'current', installed: undefined }, ...requests } }) })
+  const mounted = await mount(() => null, { host: mockHost({ requests: { 'tools.status': [], 'windows-tools.available': false, 'mcp.servers': [], 'tools.versions': [], 'plugin.version': { kind: 'current', installed: undefined }, ...requests } }) })
   const panel = createInstructionsPanel({ frame: { locale: 'en-US', plugin, on, shell: { openExternal: async url => { opened.push(url); return { opened: true } } } }, signal: lifecycle.signal, draw: html => { rendered = html } })
   try {
     await panel.refresh()
-    await exercise(panel, () => rendered, mounted)
+    await exercise(panel, () => rendered, mounted, opened)
     assert.deepEqual(mounted.errors, [])
     assert.deepEqual(mounted.refusals, [])
   } finally {
@@ -84,7 +84,7 @@ test('shows installed tools and starts the install agent for the chosen one', as
     'mcp.servers': [{ name: 'visual-studio', plugin: 'Agent Setup', pluginStatus: 'running', state: 'on', agentsOff: [] }],
     'tools.versions': [{ id: 'vs-mcp', version: '0.6.6', updateAvailable: true }],
     'tools.manage': ({ toolId, action }) => { launched.push(`${action}:${toolId}`); return { tabId: null } },
-  }, async (panel, html) => {
+  }, async (panel, html, _mounted, opened) => {
     assert.match(html(), /<h2>MCP<\/h2>/)
     assert.match(html(), /badge installed">Installed/)
     assert.match(html(), /badge missing">Not installed/)
@@ -122,13 +122,28 @@ test('reloads the tool status when the agent it started finishes, and ignores ot
   })
 })
 
+test('shows only the MacKeys GitHub link in Windows tools when supported', async () => {
+  await preview({ 'instructions.read': view() }, async (panel, html, _mounted, opened) => {
+    assert.equal(html().includes('<h2>Windows tools</h2>'), false)
+    await panel.act('github-mac-keys')
+    assert.deepEqual(opened, [])
+  })
+  await preview({ 'instructions.read': view(), 'windows-tools.available': true }, async (panel, html, _mounted, opened) => {
+    const section = html().match(/<h2>Windows tools<\/h2>([\s\S]*?)<\/section>/)?.[1] ?? ''
+    assert.deepEqual([...section.matchAll(/data-action="([^"]+)"/g)].map(match => match[1]), ['github-mac-keys'])
+    assert.equal(section.includes('class="badge'), false)
+    await panel.act('github-mac-keys')
+    assert.deepEqual(opened, ['https://github.com/renhaoyeh/mac-keys/releases/latest'])
+  })
+})
+
 test('offers a plugin update only when GitHub has a newer version, and starts the update agent', async () => {
   await preview({ 'instructions.read': view() }, async (_panel, html) => {
     assert.doesNotMatch(html(), /upgrade-plugin/)
     assert.doesNotMatch(html(), /<h1>[^<]*<span class="version">/)
     assert.match(html(), /<h1>Agent Setup<button [^>]*data-action="github-plugin"/)
   })
-  await preview({ 'instructions.read': view(), 'plugin.version': { kind: 'current', installed: '0.2.0' } }, async (panel, html) => {
+  await preview({ 'instructions.read': view(), 'plugin.version': { kind: 'current', installed: '0.2.0' } }, async (panel, html, _mounted, opened) => {
     assert.match(html(), /<h1>Agent Setup<span class="version">0\.2\.0<\/span><button [^>]*data-action="github-plugin"/)
     assert.doesNotMatch(html(), /upgrade-plugin/)
     await panel.act('github-plugin')

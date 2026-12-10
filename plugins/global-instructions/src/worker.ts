@@ -22,6 +22,7 @@ export default function activate(orca: OrcaWorkerApi) {
     if (!isMcpToolId(toolId)) throw Error('Choose a tool to install.')
     return testMcpTool(toolId)
   })
+  orca.panels.handle('windows-tools.available', () => process.platform === 'win32' && process.arch === 'x64')
   orca.panels.handle('tools.versions', () => readToolVersions())
   orca.panels.handle('plugin.version', readPluginUpdate)
   orca.panels.handle('plugin.upgrade', () => startAgent(launchPluginUpdateAgent))
