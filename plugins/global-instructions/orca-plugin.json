@@ -13,6 +13,9 @@
     },
     {
       "kind": "agent:launch"
+    },
+    {
+      "kind": "agent:read"
     }
   ],
   "execution": "trusted-worker",

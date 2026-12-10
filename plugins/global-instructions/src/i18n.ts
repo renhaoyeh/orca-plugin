@@ -42,7 +42,7 @@ const messages: Record<string, [string, string]> = {
   'Not supported': ['不支援', '不支持'],
   'Update': ['更新', '更新'],
   'Uninstall': ['解除安裝', '卸载'],
-  'An agent session started in the current workspace. Follow its steps; this panel updates when you return to it.': ['已在目前工作區啟動 Agent。請依其步驟操作，回到此面板時會自動更新。', '已在当前工作区启动 Agent。请按其步骤操作，回到此面板时会自动更新。'],
+  'An agent session started in the current workspace. Follow its steps; this panel updates when it finishes.': ['已在目前工作區啟動 Agent。請依其步驟操作，Agent 完成後此面板會自動更新。', '已在当前工作区启动 Agent。请按其步骤操作，Agent 完成后此面板会自动更新。'],
   'Could not start the install agent.': ['無法啟動安裝 Agent。', '无法启动安装 Agent。'],
   'Open a workspace before launching an Agent.': ['請先開啟工作區，再啟動 Agent。', '请先打开工作区，再启动 Agent。'],
   "Allow Agent launch in this plugin's access review first.": ['請先在此 plugin 的存取審核中允許啟動 Agent。', '请先在此 plugin 的访问审核中允许启动 Agent。'],

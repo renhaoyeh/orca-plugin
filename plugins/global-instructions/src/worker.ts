@@ -2,15 +2,15 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { createInstructionStore } from './instructions.ts'
 import { isMcpToolAction, isMcpToolId, launchToolAgent, readMcpServers, readToolStatus, readToolVersions, testMcpTool } from './mcp-tools.ts'
 import { launchPluginUpdateAgent, readPluginUpdate } from './plugin-update.ts'
+import type { LaunchedAgent } from './protocol.ts'
 
 export default function activate(orca: OrcaWorkerApi) {
   const instructions = createInstructionStore()
-  async function startAgent(launch: (workspaceId: string) => Promise<void>): Promise<{ started: true }> {
+  async function startAgent(launch: (workspaceId: string) => Promise<LaunchedAgent>): Promise<LaunchedAgent> {
     if (!orca.grantedCapabilities.includes('agent:launch')) throw Error('Allow Agent launch in this plugin\'s access review first.')
     const workspaceId = (await orca.host.call('workspace.readContext', {}))?.workspaceId
     if (!workspaceId) throw Error('Open a workspace before launching an Agent.')
-    await launch(workspaceId)
-    return { started: true }
+    return launch(workspaceId)
   }
   orca.panels.handle('instructions.read', instructions.read)
   orca.panels.handle('instructions.save-common', ({ content, revision }) => instructions.save(content, revision))

@@ -1,4 +1,5 @@
 import type { OrcaFrameApi } from 'orca/frame'
+import type { Disposable, PluginEvents } from 'orca/host'
 import type { InstructionPreview, InstructionsView, McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest, McpToolVersion, PluginUpdate } from './protocol'
 import { translate } from './i18n'
 import { updateWorkflowPreset, workflowUpdateDiff } from './instructions-preset'
@@ -37,7 +38,9 @@ const escapeHtml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<
 export function createInstructionsPanel({
   frame, signal, draw,
 }: {
-  frame: Pick<OrcaFrameApi, 'locale' | 'plugin' | 'shell'>
+  frame: Pick<OrcaFrameApi, 'locale' | 'plugin' | 'shell'> & {
+    on(event: 'agent.status.changed', handler: (payload: PluginEvents['agent.status.changed']) => void): Disposable
+  }
   signal: AbortSignal
   draw: (html: string) => void
 }) {
@@ -57,6 +60,13 @@ export function createInstructionsPanel({
   let stale = false
   let error = ''
   let notice = ''
+  // Installs and updates run in an agent session this panel starts; reload whenever one of those finishes a turn.
+  const launchedTabs = new Set<string>()
+  const agentEvents = frame.on('agent.status.changed', event => {
+    if (event.state === 'done' && [...launchedTabs].some(tabId => event.paneKey.startsWith(`${tabId}:`))) void refresh()
+  })
+  signal.addEventListener('abort', () => agentEvents.dispose(), { once: true })
+  const launchedNotice = 'An agent session started in the current workspace. Follow its steps; this panel updates when it finishes.'
 
   const button = (action: string, label: string, tone = '', disabled = busy) =>
     `<button type="button" data-action="${action}" class="${tone}" ${disabled ? 'disabled' : ''}>${t(label)}</button>`
@@ -243,8 +253,9 @@ export function createInstructionsPanel({
       if (action === 'refresh') return refresh()
       if (action === 'upgrade-plugin') {
         return run(async () => {
-          await plugin.request('plugin.upgrade', undefined, { signal })
-          notice = 'An agent session started in the current workspace. Follow its steps; this panel updates when you return to it.'
+          const { tabId } = await plugin.request('plugin.upgrade', undefined, { signal })
+          if (tabId) launchedTabs.add(tabId)
+          notice = launchedNotice
         }, 'Could not start the install agent.')
       }
       const testId = mcpTools.find(tool => action === `test-${tool.id}`)?.id
@@ -270,8 +281,9 @@ export function createInstructionsPanel({
       const managed = toolActionNames.flatMap(name => mcpTools.filter(tool => action === `${name}-${tool.id}`).map(tool => ({ toolId: tool.id, action: name })))[0]
       if (managed) {
         return run(async () => {
-          await plugin.request('tools.manage', managed, { signal })
-          notice = 'An agent session started in the current workspace. Follow its steps; this panel updates when you return to it.'
+          const { tabId } = await plugin.request('tools.manage', managed, { signal })
+          if (tabId) launchedTabs.add(tabId)
+          notice = launchedNotice
         }, 'Could not start the install agent.')
       }
       if (action === 'review' && current && !needsRefresh()) {
@@ -332,7 +344,7 @@ if (typeof window !== 'undefined') {
       const button = event.target instanceof Element ? event.target.closest('button[data-action]') : null
       if (button instanceof HTMLButtonElement && button.dataset.action) void panel.act(button.dataset.action)
     })
-    // Installs and updates happen in an agent session, so reload the status when the person comes back.
+    // Installs done outside this panel, such as in a chat, show when the person comes back.
     window.addEventListener('focus', () => void panel.refresh())
     window.addEventListener('pagehide', () => lifecycle.abort(), { once: true })
     void panel.refresh()

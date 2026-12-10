@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import type { McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest, McpToolVersion } from './protocol.ts'
+import type { LaunchedAgent, McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest, McpToolVersion } from './protocol.ts'
 
 const execute = promisify(execFile)
 
@@ -222,17 +222,30 @@ export async function readToolVersions(): Promise<McpToolVersion[]> {
   return found.filter(entry => entry !== undefined)
 }
 
-/** Starts a Claude Code session in the focused workspace that carries out the prompt. */
-export async function launchAgentSession({ prompt, workspaceId }: { prompt: string; workspaceId: string }) {
-  const worktree = /^(identity|folder|id):/.test(workspaceId) ? workspaceId : 'id:' + workspaceId
+/** The tab `orca agent launch --json` reports in `result.outcome.tabId`, for a chat or a terminal. */
+export function readLaunchedAgent(stdout: string): LaunchedAgent {
   try {
-    await runOrca([
+    const reply: unknown = JSON.parse(stdout)
+    const outcome = isRecord(reply) && isRecord(reply.result) ? reply.result.outcome : undefined
+    return { tabId: isRecord(outcome) && typeof outcome.tabId === 'string' ? outcome.tabId : null }
+  } catch {
+    return { tabId: null }
+  }
+}
+
+/** Starts a Claude Code session in the focused workspace that carries out the prompt. */
+export async function launchAgentSession({ prompt, workspaceId }: { prompt: string; workspaceId: string }): Promise<LaunchedAgent> {
+  const worktree = /^(identity|folder|id):/.test(workspaceId) ? workspaceId : 'id:' + workspaceId
+  let stdout: string
+  try {
+    stdout = await runOrca([
       'agent', 'launch', '--agent', 'claude', '--worktree', worktree, '--model', 'sonnet', '--effort', 'medium',
       '--prompt', prompt, '--focus', '--json',
     ], 60_000)
   } catch {
     throw new Error('Launch status is unknown. Check the workspace before trying again.')
   }
+  return readLaunchedAgent(stdout)
 }
 
 export const launchToolAgent = ({ toolId, action, workspaceId }: { toolId: McpToolId; action: McpToolAction; workspaceId: string }) =>

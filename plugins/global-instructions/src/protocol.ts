@@ -15,13 +15,16 @@ declare module 'orca' {
     'instructions.apply': { input: { targetId: InstructionTarget['id']; revision: string }; output: InstructionsView }
     'tools.status': { output: McpToolStatus[] }
     'tools.versions': { output: McpToolVersion[] }
-    'tools.manage': { input: { toolId: McpToolId; action: McpToolAction }; output: { started: true } }
+    'tools.manage': { input: { toolId: McpToolId; action: McpToolAction }; output: LaunchedAgent }
     'tools.test': { input: { toolId: McpToolId }; output: McpToolTest }
     'mcp.servers': { output: McpServerView[] }
     'plugin.version': { output: PluginUpdate }
-    'plugin.upgrade': { output: { started: true } }
+    'plugin.upgrade': { output: LaunchedAgent }
   }
 }
+
+/** The tab of the agent session a panel button started; its status events carry `paneKey` `<tabId>:<leafId>`. `null` when Orca did not report it. */
+export type LaunchedAgent = { tabId: string | null }
 
 export type PluginUpdate = { kind: 'current'; installed: string | undefined } | { kind: 'newer'; installed: string; latest: string }
 

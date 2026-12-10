@@ -1,5 +1,5 @@
-import { plugin } from 'orca'
-import { assert, mockHost, mount, test, type MockRequests } from 'orca/testing'
+import { on, plugin } from 'orca'
+import { assert, mockHost, mount, test, type MockRequests, type TestPanel } from 'orca/testing'
 import { createInstructionsPanel } from './panel'
 import { updateWorkflowPreset, orcaWorkflowPreset } from './instructions-preset'
 import type { InstructionsView } from './protocol'
@@ -15,14 +15,14 @@ const view = (content = common, revision = 'rev-1'): InstructionsView => ({
 })
 
 const opened: string[] = []
-async function preview(requests: MockRequests, exercise: (view: ReturnType<typeof createInstructionsPanel>, html: () => string) => Promise<void>) {
+async function preview(requests: MockRequests, exercise: (view: ReturnType<typeof createInstructionsPanel>, html: () => string, mounted: TestPanel) => Promise<void>) {
   let rendered = ''
   const lifecycle = new AbortController()
   const mounted = await mount(() => null, { host: mockHost({ requests: { 'tools.status': [], 'mcp.servers': [], 'tools.versions': [], 'plugin.version': { kind: 'current', installed: undefined }, ...requests } }) })
-  const panel = createInstructionsPanel({ frame: { locale: 'en-US', plugin, shell: { openExternal: async url => { opened.push(url); return { opened: true } } } }, signal: lifecycle.signal, draw: html => { rendered = html } })
+  const panel = createInstructionsPanel({ frame: { locale: 'en-US', plugin, on, shell: { openExternal: async url => { opened.push(url); return { opened: true } } } }, signal: lifecycle.signal, draw: html => { rendered = html } })
   try {
     await panel.refresh()
-    await exercise(panel, () => rendered)
+    await exercise(panel, () => rendered, mounted)
     assert.deepEqual(mounted.errors, [])
     assert.deepEqual(mounted.refusals, [])
   } finally {
@@ -83,7 +83,7 @@ test('shows installed tools and starts the install agent for the chosen one', as
     'tools.status': [{ id: 'vs-mcp', state: 'installed' }, { id: 'rl-devtools', state: 'missing' }],
     'mcp.servers': [{ name: 'visual-studio', plugin: 'Agent Setup', pluginStatus: 'running', state: 'on', agentsOff: [] }],
     'tools.versions': [{ id: 'vs-mcp', version: '0.6.6', updateAvailable: true }],
-    'tools.manage': ({ toolId, action }) => { launched.push(`${action}:${toolId}`); return { started: true } },
+    'tools.manage': ({ toolId, action }) => { launched.push(`${action}:${toolId}`); return { tabId: null } },
   }, async (panel, html) => {
     assert.match(html(), /<h2>MCP<\/h2>/)
     assert.match(html(), /badge installed">Installed/)
@@ -98,6 +98,27 @@ test('shows installed tools and starts the install agent for the chosen one', as
     await panel.act('uninstall-vs-mcp')
     assert.deepEqual(launched, ['install:rl-devtools', 'uninstall:vs-mcp'])
     assert.match(html(), /An agent session started/)
+  })
+})
+
+test('reloads the tool status when the agent it started finishes, and ignores other agents', async () => {
+  let installed = false
+  const agent = (paneKey: string, state: 'working' | 'done') => ({ workspaceId: 'ws', paneKey, state, receivedAt: 0 })
+  await preview({
+    'instructions.read': view(),
+    'tools.status': () => [{ id: 'vs-mcp', state: 'installed' }, { id: 'rl-devtools', state: installed ? 'installed' : 'partial' }],
+    'tools.manage': () => ({ tabId: 'tab-1' }),
+  }, async (panel, html, mounted) => {
+    assert.match(html(), /badge partial">Needs attention/)
+    await panel.act('install-rl-devtools')
+    installed = true
+    await mounted.emit('agent.status.changed', agent('other-tab:leaf', 'done'))
+    await mounted.emit('agent.status.changed', agent('tab-1:leaf', 'working'))
+    await mounted.settled()
+    assert.match(html(), /badge partial">Needs attention/)
+    await mounted.emit('agent.status.changed', agent('tab-1:leaf', 'done'))
+    await mounted.settled()
+    assert.match(html(), /data-action="test-rl-devtools"/)
   })
 })
 
@@ -117,7 +138,7 @@ test('offers a plugin update only when GitHub has a newer version, and starts th
   await preview({
     'instructions.read': view(),
     'plugin.version': { kind: 'newer', installed: '0.1.0', latest: '0.2.0' },
-    'plugin.upgrade': () => { started++; return { started: true } },
+    'plugin.upgrade': () => { started++; return { tabId: null } },
   }, async (panel, html) => {
     assert.match(html(), /A newer version of Agent Setup is available\./)
     assert.match(html(), /0\.1\.0 → 0\.2\.0/)
