@@ -2,7 +2,7 @@ import { on, plugin } from 'orca'
 import { strict as assert } from 'node:assert'
 import { mockHost, mount, test, type MockRequests, type TestPanel } from 'orca/testing'
 import { createInstructionsPanel } from './panel'
-import { updateWorkflowPreset, orcaWorkflowPreset } from './instructions-preset'
+import { skills, updateWorkflowPreset, orcaWorkflowPreset } from './instructions-preset'
 import type { InstructionsView } from './protocol'
 
 const common = '# Shared rules'
@@ -326,6 +326,21 @@ test('whole-section updates remove old markers and are idempotent', () => {
     assert.equal(next, prefix + orcaWorkflowPreset.replaceAll('\n', '\r\n') + '\r\n' + setext)
     assert.equal(updateWorkflowPreset(next), next)
   }
+})
+
+test('each skill opens its pinned upstream documentation without changing the draft', async () => {
+  await preview({ 'instructions.read': view(orcaWorkflowPreset) }, async (panel, html, _mounted, opened) => {
+    panel.chooseSkill('arena', true)
+    const before = html()
+    for (const { id } of skills) {
+      assert.ok(before.includes(`data-action="docs-${id}"`))
+      await panel.act('docs-' + id)
+    }
+    await panel.act('docs-../unknown')
+    assert.deepEqual(opened, skills.map(({ id }) =>
+      `https://github.com/cursor/plugins/blob/ab87fbc2134ca71833bfb23e44ac4cb398960053/harness/pstack/claude-code/skills/${id}/SKILL.md`))
+    assert.equal(html(), before)
+  })
 })
 
 test('pstack toggles only the skill instruction', async () => {
