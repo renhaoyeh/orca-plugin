@@ -33,8 +33,7 @@ to the [latest MacKeys release on GitHub](https://github.com/renhaoyeh/mac-keys/
 
 ## Update the template
 
-The starter template covers task-based model selection, escalation to a higher
-tier, and verification. When
+The starter template combines pstack skills with Orca delegation. When
 **Update from template** is available, select it to review the proposed additions
 and removals, then choose **Save instructions** to write the changes.
 
@@ -43,19 +42,19 @@ The update replaces the entire `## orca-agent-rule` section, upgrades the older
 preserves the other sections. Connected providers read the updated shared file
 in subsequent agent sessions.
 
-Under **Shared instructions**, choose a **Work mode** for implementation. Lean
-keeps work in the current chat, Standard delegates as needed, and Deep splits
-independent work across agents. **Model budget** adjusts reasoning effort across
-roles. **Restore defaults** previews Standard mode, Balanced effort and the default
-review settings. Both actions preserve the models in your shared instructions.
+Under **pstack skills**, select the skills to use in new chats. Saving copies
+only missing selected files to `~/.agents/orca-pstack/<id>/SKILL.md`.
+Existing local copies keep any edits. Clearing a box
+removes its ID from the shared instructions and leaves the file outside skill
+discovery. **Restore defaults** selects Poteto Mode, Fix Root Causes,
+Subtract Before You Add and Minimize Reader Load.
 
-**Automatically request independent review** is on
-by default. Turn it off to have agents verify their own work and start a separate
-reviewer only when you explicitly ask for one.
+The eight Markdown files are unmodified [pstack skills](https://github.com/cursor/plugins/tree/ab87fbc2134ca71833bfb23e44ac4cb398960053/harness/pstack/claude-code/skills)
+from cursor/plugins ([MIT license](pstack/LICENSE)). The shared instructions
+adapt delegation to Orca. Other referenced skills, playbooks, agents and
+external plugins are omitted, so dependent workflows run only in part.
 
-With automatic review on, select **Prefer cross-provider review** to prefer
-Claude ↔ Codex review. Clear it to use a separate reviewer from the same provider
-by default. Choose **Save instructions** to apply your choices to new sessions.
+Review behavior comes from the selected skills. Agent Setup does not mandate an independent reviewer or a model family.
 
 The bundled template lives in [src/instructions-preset.ts](src/instructions-preset.ts).
 Reload or update the plugin to distribute template changes.

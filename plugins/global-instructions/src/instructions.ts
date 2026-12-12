@@ -1,5 +1,6 @@
 import { constants } from 'node:fs'
-import { link, lstat, mkdir, open, realpath, rename, unlink } from 'node:fs/promises'
+import { link, lstat, mkdir, open, readFile as readAsset, realpath, rename, unlink } from 'node:fs/promises'
+import { skills, type SkillId, workflowSkills } from './instructions-preset.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -60,6 +61,16 @@ async function directory(root: string, parts: string[], create = false) {
 }
 
 const missing = { bytes: null, text: '', bom: false, eol: '\n', mode: 0o600, revision: revision(null) }
+
+async function installPstack(home: string, id: SkillId) {
+  const parts = ['.agents', 'orca-pstack', id, 'SKILL.md']
+  const current = await readFile(home, parts)
+  if (current.bytes) return
+  const bytes = await readAsset(new URL('../pstack/' + id + '.md', import.meta.url))
+  await publish(home, parts, current, bytes, async () => {
+    unchanged(current.revision, (await readFile(home, parts)).revision)
+  })
+}
 
 async function readFile(root: string, parts: string[]) {
   if (!await directory(root, parts.slice(0, -1))) return missing
@@ -250,6 +261,8 @@ export function createInstructionStore({ userHome = homedir() } = {}) {
       unchanged(expected, current.revision)
       if (typeof content !== 'string') throw Error('Instruction files must be UTF-8 Markdown.')
       const bytes = markdown(content.replace(/\r?\n/g, current.eol), current.bom)
+      const selected = workflowSkills(content)
+      for (const { id } of skills) if (selected[id]) await installPstack(home, id)
       if (!current.bytes?.equals(bytes)) {
         await publish(home, commonParts, current, bytes, async () => {
           unchanged(expected, (await readFile(home, commonParts)).revision)

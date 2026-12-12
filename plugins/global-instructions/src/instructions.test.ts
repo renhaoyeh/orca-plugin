@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { createInstructionStore } from './instructions.ts'
+import { skills, updateWorkflowPreset, updateWorkflowSkills, workflowSkills } from './instructions-preset.ts'
 
 async function fixture(t: import('node:test').TestContext) {
   const root = await mkdtemp(path.join(tmpdir(), 'orca-instructions-'))
@@ -137,4 +138,34 @@ test('does not follow a directory link when inspecting or connecting global inst
   assert.equal((await store.read()).targets[0].state, 'unavailable')
   await assert.rejects(store.preview('codex'), /cannot be connected/)
   assert.equal(await readFile(redirect, 'utf8'), 'Untouched')
+})
+
+test('only selected original pstack skills are installed', async t => {
+  const { store, home } = await fixture(t)
+  const folder = path.join(home, '.agents', 'orca-pstack')
+  const off = Object.fromEntries(skills.map(skill => [skill.id, false]))
+  const initial = await store.save(updateWorkflowPreset('', off), (await store.read()).commonRevision)
+  await assert.rejects(readdir(folder), { code: 'ENOENT' })
+  const content = updateWorkflowSkills(initial.common, { architect: true, swarm: true })
+  const saved = await store.save(content, initial.commonRevision)
+  assert.deepEqual((await readdir(folder)).sort(), ['architect', 'swarm'])
+  for (const id of ['architect', 'swarm']) {
+    assert.deepEqual(await readFile(path.join(folder, id, 'SKILL.md')), await readFile(new URL('../pstack/' + id + '.md', import.meta.url)))
+  }
+  assert.equal(updateWorkflowPreset(saved.common, off), initial.common)
+  const local = path.join(folder, 'architect', 'SKILL.md')
+  await writeFile(local, 'Local edits')
+  await store.save(updateWorkflowSkills(saved.common, { swarm: false }), saved.commonRevision)
+  assert.equal(await readFile(local, 'utf8'), 'Local edits')
+})
+
+test('template upgrade removes custom review policy and keeps skill choices and adjacent rules', () => {
+  const old = updateWorkflowPreset('', { arena: true, 'poteto-mode': false })
+    + '\n### Verification\n4. Start a separate read-only Orca reviewer.\n\n## Notes\nKeep me'
+  const next = updateWorkflowPreset(old)
+  assert.doesNotMatch(next, /Verification|reviewer|review settings|model family/)
+  assert.match(next, /Keep me/)
+  assert.equal(workflowSkills(next).arena, true)
+  assert.equal(workflowSkills(next)['poteto-mode'], false)
+  assert.equal(updateWorkflowPreset(next), next)
 })
