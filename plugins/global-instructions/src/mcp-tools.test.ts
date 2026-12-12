@@ -1,5 +1,29 @@
 import { assert, test } from 'orca/testing'
-import { isMcpToolId, readLaunchedAgent, readToolStatus } from './mcp-tools'
+import { isMcpToolId, launchAgentSession, readLaunchedAgent, readToolStatus } from './mcp-tools'
+
+test('launches the workspace default without overriding model or effort', async () => {
+  const calls: string[][] = []
+  const result = await launchAgentSession({ workspaceId: 'folder:demo', prompt: 'Update' }, async args => {
+    calls.push(args)
+    return JSON.stringify({ result: args[1] === 'installed'
+      ? { agents: [{ id: 'other', default: false }, { id: 'preferred', default: true }] }
+      : { outcome: { tabId: 'tab' } } })
+  })
+  assert.deepEqual(calls, [
+    ['agent', 'installed', '--worktree', 'folder:demo', '--json'],
+    ['agent', 'launch', '--agent', 'preferred', '--worktree', 'folder:demo', '--prompt', 'Update', '--focus', '--json'],
+  ])
+  assert.deepEqual(result, { tabId: 'tab' })
+})
+
+test('does not launch an arbitrary agent when no default is available', async () => {
+  const calls: string[][] = []
+  await assert.rejects(launchAgentSession({ workspaceId: 'demo', prompt: 'Install' }, async args => {
+    calls.push(args)
+    return JSON.stringify({ result: { agents: [{ id: 'other', default: false }] } })
+  }), /No default agent/)
+  assert.deepEqual(calls, [['agent', 'installed', '--worktree', 'id:demo', '--json']])
+})
 
 test('reads the launched tab from orca agent launch --json and tolerates other replies', () => {
   // Trimmed from a real `orca agent launch --json` reply for a chat.

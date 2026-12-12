@@ -233,13 +233,21 @@ export function readLaunchedAgent(stdout: string): LaunchedAgent {
   }
 }
 
-/** Starts a Claude Code session in the focused workspace that carries out the prompt. */
-export async function launchAgentSession({ prompt, workspaceId }: { prompt: string; workspaceId: string }): Promise<LaunchedAgent> {
+export async function launchAgentSession(
+  { prompt, workspaceId }: { prompt: string; workspaceId: string },
+  run = runOrca,
+): Promise<LaunchedAgent> {
   const worktree = /^(identity|folder|id):/.test(workspaceId) ? workspaceId : 'id:' + workspaceId
+  const installed: unknown = JSON.parse(await run(['agent', 'installed', '--worktree', worktree, '--json'], 20_000))
+  const agents = isRecord(installed) && isRecord(installed.result) ? rows(installed.result.agents) : []
+  const agent = agents.find(item => item.default === true)?.id
+  if (typeof agent !== 'string' || !agent.trim()) {
+    throw new Error('No default agent is available in this workspace. Check Orca Settings → Agents.')
+  }
   let stdout: string
   try {
-    stdout = await runOrca([
-      'agent', 'launch', '--agent', 'claude', '--worktree', worktree, '--model', 'sonnet', '--effort', 'medium',
+    stdout = await run([
+      'agent', 'launch', '--agent', agent, '--worktree', worktree,
       '--prompt', prompt, '--focus', '--json',
     ], 60_000)
   } catch {

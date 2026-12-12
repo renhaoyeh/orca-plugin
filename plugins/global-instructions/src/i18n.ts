@@ -56,6 +56,8 @@ const messages: Record<string, [string, string]> = {
   'Uninstall': ['解除安裝', '卸载'],
   'An agent session started in the current workspace. Follow its steps; this panel updates when it finishes.': ['已在目前工作區啟動 Agent。請依其步驟操作，Agent 完成後此面板會自動更新。', '已在当前工作区启动 Agent。请按其步骤操作，Agent 完成后此面板会自动更新。'],
   'Could not start the install agent.': ['無法啟動安裝 Agent。', '无法启动安装 Agent。'],
+  'No default agent is available in this workspace. Check Orca Settings → Agents.': ['此工作區沒有可用的預設 Agent，請檢查 Orca 設定 → Agents。', '此工作区没有可用的默认 Agent，请检查 Orca 设置 → Agents。'],
+  'Launch status is unknown. Check the workspace before trying again.': ['無法確認是否已啟動，請先檢查工作區再重試。', '无法确认是否已启动，请先检查工作区再重试。'],
   'Open a workspace before launching an Agent.': ['請先開啟工作區，再啟動 Agent。', '请先打开工作区，再启动 Agent。'],
   "Allow Agent launch in this plugin's access review first.": ['請先在此 plugin 的存取審核中允許啟動 Agent。', '请先在此 plugin 的访问审核中允许启动 Agent。'],
   'Not installed': ['尚未安裝', '尚未安装'],

@@ -10,6 +10,8 @@ const stateLabels = {
 }
 const targetLabels = { codex: 'Codex', claude: 'Claude Code' }
 const knownErrors = [
+  'No default agent is available in this workspace. Check Orca Settings → Agents.',
+  'Launch status is unknown. Check the workspace before trying again.',
   'Open a workspace before launching an Agent.', "Allow Agent launch in this plugin's access review first.",
   'Instructions changed on disk. Refresh and try again.', 'Save shared instructions before connecting an account.',
   'This account is no longer available.', 'This instruction file cannot be connected. Refresh and try again.',
