@@ -328,6 +328,52 @@ test('whole-section updates remove old markers and are idempotent', () => {
   }
 })
 
+test('the first click on return works while a slow refresh is in flight', async () => {
+  let reads = 0
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await preview({
+    'instructions.read': async () => {
+      if (++reads > 1) await pending
+      return view(orcaWorkflowPreset)
+    },
+  }, async (panel, html, _mounted, opened) => {
+    const refreshing = panel.refresh()
+    try {
+      await panel.act('docs-arena')
+      assert.equal(opened.length, 1)
+      panel.chooseSkill('arena', true)
+      assert.match(html(), /id="skill-arena" checked/)
+    } finally {
+      release()
+      await refreshing
+    }
+    assert.match(html(), /id="skill-arena" checked/)
+  })
+})
+
+test('a late focus refresh cannot undo a successful save', async () => {
+  let delay = false
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await preview({
+    'instructions.read': async () => {
+      if (delay) await pending
+      return view(orcaWorkflowPreset)
+    },
+    'instructions.save-common': input => view(input.content, 'rev-saved'),
+  }, async (panel, html) => {
+    delay = true
+    const refreshing = panel.refresh()
+    panel.chooseSkill('arena', true)
+    await panel.act('save')
+    release()
+    await refreshing
+    assert.match(html(), /Shared instructions saved/)
+    assert.match(html(), /id="skill-arena" checked/)
+  })
+})
+
 test('each skill opens its pinned upstream documentation without changing the draft', async () => {
   await preview({ 'instructions.read': view(orcaWorkflowPreset) }, async (panel, html, _mounted, opened) => {
     panel.chooseSkill('arena', true)

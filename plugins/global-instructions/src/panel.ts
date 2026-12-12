@@ -59,6 +59,7 @@ export function createInstructionsPanel({
   let othersOpen = true
   let testing: McpToolId | undefined
   let busy = false
+  let refreshId = 0
   let draftState: { kind: 'template' | 'settings'; choices: SkillChoices } | undefined
   let stale = false
   let error = ''
@@ -229,6 +230,8 @@ export function createInstructionsPanel({
 
   async function run(action: () => Promise<void>, fallback: string) {
     if (busy || signal.aborted) return
+    // A read started before a save or tool action must not replace its result.
+    ++refreshId
     busy = true
     error = ''
     notice = ''
@@ -256,24 +259,46 @@ export function createInstructionsPanel({
   }
 
   // The version lookup is slow, so the panel renders first and shows versions and Update once it answers.
-  async function loadUpdates() {
-    ;[versions, pluginUpdate] = await Promise.all([
+  async function loadUpdates(id: number) {
+    const updates = await Promise.all([
       plugin.request('tools.versions', undefined, { signal }).catch(() => []),
       plugin.request('plugin.version', undefined, { signal }).catch((): PluginUpdate => ({ kind: 'current', installed: undefined })),
     ])
-    if (!signal.aborted) render()
+    if (signal.aborted || id !== refreshId) return
+    ;[versions, pluginUpdate] = updates
+    render()
   }
 
   async function refresh() {
-    await run(async () => {
-      preview = undefined
-      current = await plugin.request('instructions.read', undefined, { signal })
+    if (busy || signal.aborted) return
+    const background = !!current && !needsRefresh()
+    async function read() {
+      const id = ++refreshId
+      const [instructions, windows, tools, servers] = await Promise.all([
+        plugin.request('instructions.read', undefined, { signal }),
+        plugin.request('windows-tools.available', undefined, { signal }),
+        plugin.request('tools.status', undefined, { signal }),
+        plugin.request('mcp.servers', undefined, { signal }),
+      ])
+      if (signal.aborted || id !== refreshId) return
+      if (!background || (!draftState && !preview)) current = instructions
+      if (!background) preview = undefined
       stale = false
-      showWindowsTools = await plugin.request('windows-tools.available', undefined, { signal })
-      toolStatuses = await plugin.request('tools.status', undefined, { signal })
-      mcpServers = await plugin.request('mcp.servers', undefined, { signal })
-    }, 'Could not read instructions.')
-    await loadUpdates()
+      showWindowsTools = windows
+      toolStatuses = tools
+      mcpServers = servers
+      return id
+    }
+    if (background) {
+      // Keep the last usable view on transient focus-refresh failures.
+      const id = await read().catch(() => undefined)
+      if (id === undefined || id !== refreshId) return
+      render()
+      await loadUpdates(id)
+    } else {
+      await run(async () => { await read() }, 'Could not read instructions.')
+      await loadUpdates(refreshId)
+    }
   }
 
   async function apply(change: InstructionPreview) {
@@ -387,15 +412,36 @@ if (typeof window !== 'undefined') {
   if (app && frame) {
     const lifecycle = new AbortController()
     document.documentElement.lang = frame.locale
+    let previous = ''
+    let pressed = false
+    let pending: string | undefined
+    // Replacing the pressed element before click would discard that click.
+    app.addEventListener('pointerdown', () => { pressed = true }, true)
+    function release() {
+      pressed = false
+      setTimeout(() => {
+        if (!pressed && pending !== undefined) draw(pending)
+      }, 0)
+    }
+    window.addEventListener('pointerup', release, true)
+    window.addEventListener('pointercancel', release, true)
+    window.addEventListener('blur', release)
+    function draw(html: string) {
+      if (pressed) {
+        pending = html
+        return
+      }
+      pending = undefined
+      if (previous === html || lifecycle.signal.aborted || !app) return
+      previous = html
+      const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset.action : undefined
+      const checkboxId = document.activeElement instanceof HTMLInputElement ? document.activeElement.id : undefined
+      app.innerHTML = html
+      if (focus) Array.from(app.querySelectorAll('button')).find(button => button.dataset.action === focus)?.focus({ preventScroll: true })
+      if (checkboxId) document.getElementById(checkboxId)?.focus({ preventScroll: true })
+    }
     const panel = createInstructionsPanel({
-      frame, signal: lifecycle.signal,
-      draw(html) {
-        const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset.action : undefined
-        const checkboxId = document.activeElement instanceof HTMLInputElement ? document.activeElement.id : undefined
-        app.innerHTML = html
-        if (focus) Array.from(app.querySelectorAll('button')).find(button => button.dataset.action === focus)?.focus({ preventScroll: true })
-        if (checkboxId) document.getElementById(checkboxId)?.focus({ preventScroll: true })
-      },
+      frame, signal: lifecycle.signal, draw,
     })
     app.addEventListener('click', event => {
       const button = event.target instanceof Element ? event.target.closest('button[data-action]') : null
