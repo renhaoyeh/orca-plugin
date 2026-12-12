@@ -2,7 +2,7 @@ import type { OrcaFrameApi } from 'orca/frame'
 import type { Disposable, PluginEvents } from 'orca/host'
 import type { InstructionPreview, InstructionsView, McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest, McpToolVersion, PluginUpdate } from './protocol'
 import { translate } from './i18n'
-import { skills, defaultSkills, updateWorkflowPreset, updateWorkflowSkills, workflowSkills, workflowUpdateDiff, type SkillId, type SkillChoices } from './instructions-preset'
+import { skillGroups, skills, defaultSkills, updateWorkflowPreset, updateWorkflowSkills, workflowSkills, workflowUpdateDiff, type SkillId, type SkillChoices } from './instructions-preset'
 
 const stateLabels = {
   connected: 'Connected', unconnected: 'Not connected', migration: 'Using legacy rules file',
@@ -154,12 +154,15 @@ export function createInstructionsPanel({
         ${current ? `<p class="path muted">${escapeHtml(current.commonPath)}</p>` : ''}
         ${current && hasSettings ? `<fieldset class="card preferences" ${busy || refresh ? 'disabled' : ''}>
           <h3>${t('pstack skills')}</h3>
-          ${skills.map(skill => `<div class="row">
+          ${skillGroups.map(group => `<div class="skill-group">
+          <h4>${t(group)}</h4>
+          ${skills.filter(skill => skill.group === group).map(skill => `<div class="row">
             <label class="item-main">
               <input type="checkbox" id="skill-${skill.id}" ${selected[skill.id] ? 'checked' : ''}>
               <span>${t(skill.label)}</span>
             </label>
             <button type="button" class="link" data-action="docs-${skill.id}" aria-label="${t(skill.label)} · ${t('Docs')} (GitHub)">${t('Docs')} ↗</button>
+          </div>`).join('')}
           </div>`).join('')}
           <p class="muted">${t('Save to apply changes to new chats.')}</p>
         </fieldset>` : ''}

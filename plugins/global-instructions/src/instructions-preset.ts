@@ -1,13 +1,14 @@
 const ruleHeading = 'orca-agent-rule'
+export const skillGroups = ['Core workflow', 'Use when relevant', 'Advanced skills'] as const
 export const skills = [
-  { id: 'poteto-mode', label: 'Poteto Mode', enabled: true },
-  { id: 'principle-fix-root-causes', label: 'Fix Root Causes', enabled: true },
-  { id: 'principle-subtract-before-you-add', label: 'Subtract Before You Add', enabled: true },
-  { id: 'principle-minimize-reader-load', label: 'Minimize Reader Load', enabled: true },
-  { id: 'architect', label: 'Architect', enabled: false },
-  { id: 'swarm', label: 'Swarm', enabled: false },
-  { id: 'arena', label: 'Arena', enabled: false },
-  { id: 'interrogate', label: 'Interrogate', enabled: false },
+  { id: 'poteto-mode', label: 'Poteto Mode', group: 'Core workflow', enabled: true },
+  { id: 'principle-fix-root-causes', label: 'Fix Root Causes', group: 'Use when relevant', enabled: true },
+  { id: 'principle-subtract-before-you-add', label: 'Subtract Before You Add', group: 'Use when relevant', enabled: true },
+  { id: 'principle-minimize-reader-load', label: 'Minimize Reader Load', group: 'Use when relevant', enabled: true },
+  { id: 'architect', label: 'Architect', group: 'Advanced skills', enabled: false },
+  { id: 'swarm', label: 'Swarm', group: 'Advanced skills', enabled: false },
+  { id: 'arena', label: 'Arena', group: 'Advanced skills', enabled: false },
+  { id: 'interrogate', label: 'Interrogate', group: 'Advanced skills', enabled: false },
 ] as const
 export type SkillId = typeof skills[number]['id']
 export type SkillChoices = Partial<Record<SkillId, boolean>>
@@ -24,7 +25,10 @@ const workflowPreset = (settings: SkillChoices) => `## ${ruleHeading}
 ### pstack
 
 ${skillLine(settings)}
-- For engineering tasks, read only matching enabled skills at \`~/.agents/orca-pstack/<id>/SKILL.md\` once per session. Skip unselected skills, missing playbooks and external plugins. Never install dependencies automatically.
+- Read enabled skills at \`~/.agents/orca-pstack/<id>/SKILL.md\` once per session when needed. Read Poteto Mode when starting substantive engineering work. Skip it for simple questions and small follow-ups.
+- Read the enabled principles as needed: Fix Root Causes for debugging, Subtract Before You Add for additions or refactors, and Minimize Reader Load for code that is hard to follow.
+- Advanced skills: Architect for interface and module design, Swarm for parallel investigation, Arena for comparing independent solutions, and Interrogate for challenging a proposed design. Load an advanced skill only when enabled and relevant. You may suggest enabling an unchecked skill when it would help.
+- Skip unselected skills, missing playbooks and external plugins. Never install dependencies automatically.
 
 ### Orca
 

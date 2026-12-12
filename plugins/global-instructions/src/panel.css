@@ -70,6 +70,9 @@ code { font: 11px/1.55 var(--orca-font-mono, monospace) }
 .item + .item { border-top: 1px solid var(--border) }
 .item-main { display: flex; align-items: center; gap: 8px; min-width: 0 }
 .preferences { min-width: 0; margin: 0; display: grid; gap: 8px }
+.skill-group { display: grid; gap: 8px; padding-top: 6px }
+.skill-group + .skill-group { border-top: 1px solid var(--border); padding-top: 10px }
+.skill-group h4 { margin: 0; font-size: 12px; color: var(--muted) }
 .preferences input[type=checkbox] {
   width: 15px; height: 15px; margin: 0; flex: none;
   accent-color: var(--orca-primary, light-dark(#222, #ddd));
