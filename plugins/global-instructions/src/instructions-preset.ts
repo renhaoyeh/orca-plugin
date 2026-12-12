@@ -39,6 +39,8 @@ This overrides the orchestration guide's "add --model only if the user named one
 
 Every \`worker-start\` and \`agent launch\` MUST pass \`--model\` and \`--effort\`. Omitting \`--model\` launches whatever default Orca lists for that agent, often a higher tier than the task needs.
 
+- Create reviews, rechecks, and other supporting work as child Tasks of the work they support. Pass \`--run <run_id> --parent <task_id>\` when creating the child with \`worker-start --spec\` or \`task-create\`.
+- If the work exists only in the current chat, create a Run for the goal if needed and create one parent Task for the user's request on the first delegation. The coordinator owns that Task, reuses it for follow-ups, and updates its status when the work is resolved.
 - Run \`orca agent models --agent <agent>\` once per session before the first launch.
 - Pass the tier's family alias when the list has one (Claude: \`haiku\` / \`sonnet\` / \`opus\`); otherwise pass the newest listed ID of the tier family (Codex: \`luna\` / \`sol\` / \`terra\`).
 - Never copy model IDs or version numbers from memory or these instructions; Orca's list changes as models update. If a family is not listed, use the closest available model for the task's complexity.

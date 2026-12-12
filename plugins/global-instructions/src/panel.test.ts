@@ -254,6 +254,7 @@ test('previews a complete starter template before allowing a new connection', as
     assert.equal(html().includes('>Connect</button>'), false)
     await panel.act('review')
     assert.match(html(), /Model selection[\s\S]+Verification/)
+    assert.match(html(), /--run &lt;run_id&gt; --parent &lt;task_id&gt;/)
     assert.match(orcaWorkflowPreset, /Model selection[\s\S]+Verification/)
     assert.match(html(), /Save instructions/)
   })
