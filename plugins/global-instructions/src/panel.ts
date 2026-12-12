@@ -1,8 +1,9 @@
+import { applyBudget, budgets, modes, selectedBudget } from './workflow-options'
 import type { OrcaFrameApi } from 'orca/frame'
 import type { Disposable, PluginEvents } from 'orca/host'
 import type { InstructionPreview, InstructionsView, McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest, McpToolVersion, PluginUpdate } from './protocol'
 import { translate } from './i18n'
-import { updateWorkflowPreset, updateWorkflowReviewPreference, workflowReviewPreference, workflowUpdateDiff } from './instructions-preset'
+import { defaultReviewSettings, updateWorkflowPreset, updateWorkflowReviewSettings, workflowReviewSettings, workflowUpdateDiff, type ReviewSetting, type ReviewSettings } from './instructions-preset'
 
 const stateLabels = {
   connected: 'Connected', unconnected: 'Not connected', migration: 'Using legacy rules file',
@@ -58,8 +59,8 @@ export function createInstructionsPanel({
   let othersOpen = true
   let testing: McpToolId | undefined
   let busy = false
-  let reviewing = false
-  let preferCrossFamilyReview: boolean | undefined
+  type PanelChoices = Omit<ReviewSettings, 'models'> & { budget?: string }
+  let reviewDraft: { kind: 'template' | 'settings'; choices: PanelChoices } | undefined
   let stale = false
   let error = ''
   let notice = ''
@@ -103,20 +104,42 @@ export function createInstructionsPanel({
   const otherServers = () => mcpServers.filter(server => !mcpTools.some(tool => tool.server === server.name))
   const code = (value: string) => `<pre><code>${escapeHtml(value)}</code></pre>`
   const needsRefresh = () => stale || !!error && (!current || error === 'This instruction file cannot be connected. Refresh and try again.' || error === 'Could not read instructions.')
-  const canApply = () => !!current?.common.trim() && !reviewing && !needsRefresh()
-  const draftInstructions = (common: string) => preferCrossFamilyReview === undefined
-    ? updateWorkflowPreset(common)
-    : updateWorkflowReviewPreference(common, preferCrossFamilyReview)
+  const canApply = () => !!current?.common.trim() && !reviewDraft && !needsRefresh()
+  function draftInstructions(common: string) {
+    if (!reviewDraft) return updateWorkflowPreset(common)
+    const { budget, ...choices } = reviewDraft.choices
+    const settings: ReviewSettings = choices
+    if (budget) settings.models = applyBudget(budget, workflowReviewSettings(common).models)
+    return reviewDraft.kind === 'settings'
+      ? updateWorkflowReviewSettings(common, settings)
+      : updateWorkflowPreset(common, settings)
+  }
+
+  function chooseOptions(choices: PanelChoices) {
+    if (busy || signal.aborted || !current || needsRefresh()) return
+    reviewDraft = { kind: reviewDraft?.kind ?? 'settings', choices: { ...reviewDraft?.choices, ...choices } }
+    if (reviewDraft.kind === 'settings' && draftInstructions(current.common) === current.common) reviewDraft = undefined
+    preview = undefined
+    notice = ''
+    render()
+  }
 
   function render() {
     if (signal.aborted) return
     const common = current?.common ?? ''
-    const savedReviewPreference = workflowReviewPreference(common)
-    const crossFamily = preferCrossFamilyReview ?? savedReviewPreference
+    const reviewing = !!reviewDraft
     const draft = draftInstructions(common)
+    const review = workflowReviewSettings(reviewing ? draft : common)
+    const hasSettings = !!review.mode || !!review.models || review.automaticReview !== undefined || review.crossFamilyReview !== undefined
     const canMerge = !!current && draft !== common
     const showDiff = canMerge && !!common.trim()
     const refresh = needsRefresh()
+    const selectedMode = modes.find(mode => mode.label === review.mode)
+    const budget = review.models && selectedBudget(review.models)
+    const segment = (name: string, options: string[], selected: string | undefined) =>
+      `<div class="segments" role="radiogroup" aria-label="${t(name === 'mode' ? 'Work mode' : 'Model budget')}">${options.map(option => `<label>
+        <input type="radio" name="${name}" id="${name}-${option}" value="${option}" ${option === selected ? 'checked' : ''}>
+        <span>${t(option)}</span></label>`).join('')}</div>`
     const diff = () => workflowUpdateDiff(common, draft).split('\n').map(line => {
       const tone = line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : ''
       return `<span class="${tone}">${escapeHtml(line)}</span>`
@@ -132,18 +155,34 @@ export function createInstructionsPanel({
       </div>` : ''}
       <section>
         <header class="row"><h2>${t('Shared instructions')}</h2>
-          <div class="actions">
-            ${refresh ? button('refresh', 'Refresh instructions') : ''}
-            ${!reviewing && !refresh ? button('review', canMerge ? common.trim() ? 'Update from template' : 'Use starter template' : 'View instructions', 'primary', busy || !current) : ''}
-            ${reviewing && canMerge ? button('save', 'Save instructions', 'primary', busy || refresh) : ''}
-            ${reviewing ? button('close', 'Close') : ''}
-          </div>
+          ${refresh ? button('refresh', 'Refresh instructions') : ''}
         </header>
         ${current ? `<p class="path muted">${escapeHtml(current.commonPath)}</p>` : ''}
-        ${current && savedReviewPreference !== undefined ? `<label class="item-main">
-          <input type="checkbox" id="cross-family-review" aria-describedby="cross-family-review-help" ${crossFamily ? 'checked' : ''} ${busy || refresh ? 'disabled' : ''}>
+        ${current && hasSettings ? `<fieldset class="card preferences" ${busy || refresh ? 'disabled' : ''}>
+          ${selectedMode ? `<div class="setting"><h3>${t('Work mode')}</h3>
+            ${segment('mode', modes.map(mode => mode.label), selectedMode.label)}
+            <p class="muted">${t(selectedMode.hint)}</p></div>` : ''}
+          ${review.models ? `<div class="setting"><h3>${t('Model budget')}${budget ? '' : ' · ' + t('Custom')}</h3>
+            ${segment('budget', budgets, budget)}</div>` : ''}
+          ${review.automaticReview !== undefined || review.crossFamilyReview !== undefined ? `<h3>${t('Review')}</h3>` : ''}
+        ${review.automaticReview !== undefined ? `<label class="item-main">
+          <input type="checkbox" id="automatic-review" aria-describedby="automatic-review-help" ${review.automaticReview ? 'checked' : ''} ${busy || refresh ? 'disabled' : ''}>
+          <span>${t('Automatically request independent review')}</span>
+        </label>` : ''}
+        ${review.crossFamilyReview !== undefined ? `<label class="item-main">
+          <input type="checkbox" id="cross-family-review" aria-describedby="automatic-review-help" ${review.crossFamilyReview ? 'checked' : ''} ${busy || refresh || review.automaticReview === false ? 'disabled' : ''}>
           <span>${t('Prefer cross-provider review')}</span>
-        </label><p class="muted" id="cross-family-review-help">${t('When disabled, use a separate reviewer from the same provider. Save to apply in new sessions.')}</p>` : ''}
+        </label>` : ''}
+        <p class="muted" id="automatic-review-help">${t(review.automaticReview === false ? 'Only review when requested. Changes apply to new chats.' : 'Save to apply changes to new chats.')}</p>
+        </fieldset>` : ''}
+        <div class="row actions">
+          ${hasSettings ? button('reset', 'Restore defaults', 'ghost', !current || busy || refresh) : ''}
+          <div class="actions">
+            ${!reviewing && !refresh ? button('review', canMerge ? common.trim() ? 'Update from template' : 'Use starter template' : 'View instructions', 'primary', busy || !current) : ''}
+            ${reviewing ? button('close', 'Close') : ''}
+            ${reviewing && canMerge ? button('save', 'Save instructions', 'primary', busy || refresh) : ''}
+          </div>
+        </div>
         ${reviewing ? `<p class="muted">${t(showDiff ? 'Template changes (+ added, − removed)' : canMerge ? 'This preview uses the template from the orca-plugin project.' : 'Current shared file')}</p>
           <pre class="preview"><code>${showDiff ? diff() : escapeHtml(draft)}</code></pre>`
           : current && showDiff ? `<p class="muted">${t('A template update is available. Review it before saving.')}</p>` : ''}
@@ -260,13 +299,17 @@ export function createInstructionsPanel({
 
   return {
     refresh,
-    chooseCrossFamilyReview(checked: boolean) {
-      if (busy || signal.aborted || !current || needsRefresh() || workflowReviewPreference(current.common) === undefined) return
-      preferCrossFamilyReview = checked
-      reviewing = true
-      preview = undefined
-      notice = ''
-      render()
+    chooseReviewSetting(setting: ReviewSetting, checked: boolean) {
+      if (busy || signal.aborted || !current || needsRefresh()) return
+      const options = workflowReviewSettings(reviewDraft ? draftInstructions(current.common) : current.common)
+      if (options[setting] === undefined || (setting === 'crossFamilyReview' && options.automaticReview === false)) return
+      chooseOptions({ [setting]: checked })
+    },
+    chooseOption(id: string, value: string) {
+      if (!current) return
+      const options = workflowReviewSettings(reviewDraft ? draftInstructions(current.common) : current.common)
+      if (id === 'mode' && options.mode && modes.some(mode => mode.label === value)) return chooseOptions({ mode: value })
+      if (id === 'budget' && options.models && budgets.includes(value)) chooseOptions({ budget: value })
     },
     act(action: string) {
       if (busy || signal.aborted) return
@@ -277,6 +320,10 @@ export function createInstructionsPanel({
       if (action === 'toggle-others') {
         othersOpen = !othersOpen
         return render()
+      }
+      if (action === 'reset') {
+        const { mode, automaticReview, crossFamilyReview } = defaultReviewSettings
+        return chooseOptions({ mode, automaticReview, crossFamilyReview, budget: 'Balanced' })
       }
       if (action === 'refresh') return refresh()
       if (action === 'upgrade-plugin') {
@@ -315,23 +362,21 @@ export function createInstructionsPanel({
         }, 'Could not start the install agent.')
       }
       if (action === 'review' && current && !needsRefresh()) {
-        reviewing = true
+        reviewDraft = { kind: 'template', choices: {} }
         preview = undefined
         notice = ''
       } else if (action === 'close') {
-        reviewing = false
-        preferCrossFamilyReview = undefined
+        reviewDraft = undefined
       } else if (action === 'cancel') {
         preview = undefined
-      } else if (action === 'save' && current && reviewing && !needsRefresh()) {
+      } else if (action === 'save' && current && reviewDraft && !needsRefresh()) {
         const revision = current.commonRevision
         const content = draftInstructions(current.common)
         if (content === current.common) return
         return run(async () => {
           current = await plugin.request('instructions.save-common', { content, revision }, { signal })
           preview = undefined
-          reviewing = false
-          preferCrossFamilyReview = undefined
+          reviewDraft = undefined
           notice = 'Shared instructions saved.'
         }, 'Could not save instructions.')
       } else if (action === 'apply' && preview && canApply()) {
@@ -366,10 +411,10 @@ if (typeof window !== 'undefined') {
       frame, signal: lifecycle.signal,
       draw(html) {
         const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset.action : undefined
-        const checkboxFocused = document.activeElement?.id === 'cross-family-review'
+        const checkboxId = document.activeElement instanceof HTMLInputElement ? document.activeElement.id : undefined
         app.innerHTML = html
         if (focus) Array.from(app.querySelectorAll('button')).find(button => button.dataset.action === focus)?.focus({ preventScroll: true })
-        if (checkboxFocused) app.querySelector<HTMLInputElement>('#cross-family-review')?.focus({ preventScroll: true })
+        if (checkboxId) document.getElementById(checkboxId)?.focus({ preventScroll: true })
       },
     })
     app.addEventListener('click', event => {
@@ -378,7 +423,10 @@ if (typeof window !== 'undefined') {
     })
     app.addEventListener('change', event => {
       const input = event.target
-      if (input instanceof HTMLInputElement && input.id === 'cross-family-review') panel.chooseCrossFamilyReview(input.checked)
+      if (!(input instanceof HTMLInputElement)) return
+      if (input.type === 'radio') return panel.chooseOption(input.name, input.value)
+      if (input.id === 'automatic-review') panel.chooseReviewSetting('automaticReview', input.checked)
+      if (input.id === 'cross-family-review') panel.chooseReviewSetting('crossFamilyReview', input.checked)
     })
     // Installs done outside this panel, such as in a chat, show when the person comes back.
     window.addEventListener('focus', () => void panel.refresh())

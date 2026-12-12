@@ -43,12 +43,19 @@ The update replaces the entire `## orca-agent-rule` section, upgrades the older
 preserves the other sections. Connected providers read the updated shared file
 in subsequent agent sessions.
 
-Under **Shared instructions**, select **Prefer cross-provider review** to prefer
-Claude ↔ Codex review.
-Clear it to use a separate reviewer from the same provider by default. Review the
-preview and choose **Save instructions** to apply the choice to new sessions.
-New templates start with the checkbox cleared. An existing bundled cross-provider
-rule starts checked.
+Under **Shared instructions**, choose a **Work mode** for implementation. Lean
+keeps work in the current chat, Standard delegates as needed, and Deep splits
+independent work across agents. **Model budget** adjusts reasoning effort across
+roles. **Restore defaults** previews Standard mode, Balanced effort and the default
+review settings. Both actions preserve the models in your shared instructions.
+
+**Automatically request independent review** is on
+by default. Turn it off to have agents verify their own work and start a separate
+reviewer only when you explicitly ask for one.
+
+With automatic review on, select **Prefer cross-provider review** to prefer
+Claude ↔ Codex review. Clear it to use a separate reviewer from the same provider
+by default. Choose **Save instructions** to apply your choices to new sessions.
 
 The bundled template lives in [src/instructions-preset.ts](src/instructions-preset.ts).
 Reload or update the plugin to distribute template changes.

@@ -1,3 +1,5 @@
+import { defaultOptions, modes, modelRows, parseModels, roles, updateModelEfforts, type WorkflowOptions } from './workflow-options'
+
 const ruleHeading = 'orca-agent-rule'
 const workflow = `## ${ruleHeading}
 
@@ -26,11 +28,18 @@ const crossFamilyReviewRules = [
   reviewRulePrefix + 'For reviews, use the other family (Claude ↔ Codex) at the routine tier. Use Standard speed; honor explicit user choices first.',
 ]
 const sameFamilyReviewRule = reviewRule(sameFamilyReview)
+const automaticReviewRule = 'Check small, low-risk changes directly. For changes to behavior, interfaces, persisted state, or component interactions, use a separate read-only Orca reviewer. Share the exact change scope, acceptance criteria, and existing test evidence.'
+const manualReviewRule = 'Verify changes directly. Start a separate read-only Orca reviewer only when the user explicitly requests an independent review. Share the exact change scope, acceptance criteria, and existing test evidence.'
 
-const modelSelection = (preferCrossFamilyReview: boolean) => `### Model selection
+export type ReviewSetting = 'automaticReview' | 'crossFamilyReview'
+export type ReviewSettings = Partial<Record<ReviewSetting, boolean>> & WorkflowOptions
+type ReviewRule = { setting: ReviewSetting; checked: boolean; start: number; end: number }
+export const defaultReviewSettings = { ...defaultOptions, automaticReview: true, crossFamilyReview: false }
+
+const modelSelection = ({ crossFamilyReview: preferCrossFamilyReview, mode, models }: Required<ReviewSettings>) => `### Model selection
 
 - Start with task complexity and minimize total tokens, including repeated context, reviews, and rework. Keep a tiny follow-up in the current session when handing it off would cost more. The current session's model is the coordinator; change it through Orca's model picker when appropriate.
-- Keep straightforward work in one session. Move a blocked \`haiku\` / \`luna\` worker up to the routine tier if the work still warrants delegation; beyond that, follow **Escalation**.
+${modes.find(item => item.label === mode)?.rule ?? modes[1].rule}
 ${preferCrossFamilyReview ? crossFamilyReviewRule : sameFamilyReviewRule}
 
 ### Worker launch
@@ -47,10 +56,7 @@ Every \`worker-start\` and \`agent launch\` MUST pass \`--model\` and \`--effort
 
 | Task                                                          | Claude          | Codex          |
 | ------------------------------------------------------------- | --------------- | -------------- |
-| Small, well-defined or mechanical change                      | \`haiku\` low     | \`luna\` low     |
-| Everything else, including design and review                  | \`sonnet\` medium | \`sol\` medium   |
-| Browser verification of a running site through Orca's browser | \`sonnet\` medium | \`terra\` medium |
-| Consultation only (see **Escalation**)                        | \`opus\` medium   | \`sol\` high     |
+${modelRows(models)}
 
 When unsure, use the "Everything else" row. Keep the tier's model and adjust only the effort: one step up for the hardest or subtlest work, one step down for routine work.
 
@@ -65,20 +71,21 @@ When unsure, use the "Everything else" row. Keep the tier's model and adjust onl
 - If Orca is unavailable, tell the user instead of consulting another way.
 - Tell the user in one line when you consult and why.`
 
-const verification = `### Verification
+const verification = (automaticReview: boolean) => `### Verification
 
 1. Define the expected result and what existing behavior to preserve before editing. Reproduce bugs yourself first, on the surface where they occur. Ask the user only when you can state why you cannot reach it.
 2. Verify against the real artifact (run the feature, read the actual value, inspect the diff), not a proxy such as "it compiles". Exercise the normal entry point and affected edge cases. Run focused tests and inspect visual changes at the relevant size. Script a check when you can. When a check fails, suspect how you observed before suspecting the system.
 3. For a bug, fix the first place the system went wrong and ship only what the evidence justifies: a change that "might help" is a hypothesis, not a fix. The original repro must now pass; a unit test shows branch behavior, not that the bug is gone. Land the failing repro or test before the fix.
-4. Check small, low-risk changes directly. For changes to behavior, interfaces, persisted state, or component interactions, use a separate read-only Orca reviewer. Share the exact change scope, acceptance criteria, and existing test evidence.
+4. ${automaticReview ? automaticReviewRule : manualReviewRule}
 5. Fix blocking findings and recheck affected behavior. The coordinator verifies the final diff and reports what passed, what was tested with fixtures, and what remains unverified. An inconclusive result or a check on the wrong surface is not a pass: list it as unverified. For a bug, paste the failing-then-passing output.`
 
-const workflowPreset = (preferCrossFamilyReview: boolean) =>
-  [workflow, workingStyle, modelSelection(preferCrossFamilyReview), verification].join('\n\n') + '\n'
-export const orcaWorkflowPreset = workflowPreset(false)
+const workflowPreset = (settings: Required<ReviewSettings>) =>
+  [workflow, workingStyle, modelSelection(settings), verification(settings.automaticReview)].join('\n\n') + '\n'
+export const orcaWorkflowPreset = workflowPreset(defaultReviewSettings)
 function markdownHeadings(text: string) {
   const headings: { level: number; title: string; start: number }[] = []
-  const reviewRules: { start: number; end: number; crossFamily: boolean }[] = []
+  const reviewRules: ReviewRule[] = []
+  const options: { start: number; end: number; value: WorkflowOptions }[] = []
   let fence: { marker: string; start: number; maxIndent: number } | undefined
   let commentStart: number | undefined
   let paragraph: { start: number; end: number; title: string } | undefined
@@ -105,11 +112,23 @@ function markdownHeadings(text: string) {
       if (!line[0].includes('-->')) commentStart = line.index
       continue
     }
-    if (line[0].startsWith(reviewRulePrefix)) {
-      const rule = line[0].trimEnd()
+    const rule = line[0].trimEnd()
+    const range = { start: line.index, end: line.index + rule.length }
+    const mode = modes.find(item => item.rule === rule)
+    if (mode) options.push({ ...range, value: { mode: mode.label } })
+    if (rule.startsWith('| Small, well-defined')) {
+      const rows = text.slice(line.index).split('\n', roles.length)
+      const models = parseModels(rows)
+      if (models) options.push({ start: line.index, end: line.index + rows.join('\n').trimEnd().length, value: { models } })
+    }
+    // Older presets used step 3. Replace the rule text and preserve its original number.
+    const verificationRule = /^[34]\. (.*)$/.exec(rule)?.[1]
+    if (verificationRule === automaticReviewRule || verificationRule === manualReviewRule) {
+      reviewRules.push({ start: range.end - verificationRule.length, end: range.end, setting: 'automaticReview', checked: verificationRule === automaticReviewRule })
+    } else if (rule.startsWith(reviewRulePrefix)) {
       const crossFamily = crossFamilyReviewRules.includes(rule)
       if (crossFamily || rule === sameFamilyReviewRule) {
-        reviewRules.push({ start: line.index, end: line.index + rule.length, crossFamily })
+        reviewRules.push({ ...range, setting: 'crossFamilyReview', checked: crossFamily })
       }
     }
     const heading = /^ {0,3}(#{1,2})(?:[ \t]+(.*)|$)/.exec(line[0])
@@ -129,43 +148,80 @@ function markdownHeadings(text: string) {
         title: paragraph ? paragraph.title + ' ' + title : title }
     }
   }
-  return { headings, reviewRules, end: fence?.start ?? commentStart ?? text.length }
+  return { headings, reviewRules, options, end: fence?.start ?? commentStart ?? text.length }
 }
 
 function workflowSection(text: string) {
-  const { headings, reviewRules, end } = markdownHeadings(text)
+  const { headings, reviewRules, options, end } = markdownHeadings(text)
   const current = headings.findIndex(heading => heading.level === 2 && heading.title === ruleHeading)
   const index = current >= 0 ? current : headings.findIndex(heading => heading.level === 2 && heading.title === 'orca workflow')
   const start = headings[index]?.start
   const boundary = headings[index + 1]?.start ?? text.length
-  const review = start === undefined ? undefined : reviewRules.find(rule => rule.start > start && rule.start < boundary)
-  return { end, start, boundary, review }
+  const rules = start === undefined ? [] : reviewRules.filter(rule => rule.start > start && rule.start < boundary)
+  const fields = start === undefined ? [] : options.filter(field => field.start > start && field.end <= boundary)
+  const saved = fields.reduce<ReviewSettings>((settings, field) => ({ ...settings, ...field.value }), readReviewSettings(rules))
+  return { end, start, boundary, rules, fields, saved }
 }
 
-export function workflowReviewPreference(text: string): boolean | undefined {
-  const { start, review } = workflowSection(text)
-  return start === undefined ? false : review?.crossFamily
+function readReviewSettings(rules: ReviewRule[]): ReviewSettings {
+  return {
+    automaticReview: rules.find(rule => rule.setting === 'automaticReview')?.checked,
+    crossFamilyReview: rules.find(rule => rule.setting === 'crossFamilyReview')?.checked,
+  }
 }
 
-export function updateWorkflowReviewPreference(text: string, preferCrossFamilyReview: boolean): string {
-  const { start, review } = workflowSection(text)
-  if (start === undefined) return updateWorkflowPreset(text, preferCrossFamilyReview)
-  if (!review) return text
-  return text.slice(0, review.start) + (preferCrossFamilyReview ? crossFamilyReviewRule : sameFamilyReviewRule) + text.slice(review.end)
+export function workflowReviewSettings(text: string): ReviewSettings {
+  const { start, saved } = workflowSection(text)
+  return start === undefined ? defaultReviewSettings : saved
 }
 
-export function updateWorkflowPreset(text: string, preferCrossFamilyReview?: boolean): string {
+export function updateWorkflowReviewSettings(text: string, settings: ReviewSettings): string {
+  const { start, rules, fields } = workflowSection(text)
+  if (start === undefined) return updateWorkflowPreset(text, settings)
+  let updated = text
+  const edits: { start: number; end: number; replacement: string }[] = []
+  for (const field of fields) {
+    const replacement = field.value.models && settings.models
+      ? updateModelEfforts(text.slice(field.start, field.end), settings.models)
+      : field.value.mode && modes.find(mode => mode.label === settings.mode)?.rule
+    if (replacement) edits.push({ start: field.start, end: field.end, replacement })
+  }
+  for (const rule of rules) {
+    const checked = settings[rule.setting]
+    if (checked === undefined || checked === rule.checked) continue
+    const replacement = rule.setting === 'automaticReview'
+      ? (checked ? automaticReviewRule : manualReviewRule)
+      : (checked ? crossFamilyReviewRule : sameFamilyReviewRule)
+    edits.push({ start: rule.start, end: rule.end, replacement })
+  }
+  for (const edit of edits.sort((a, b) => b.start - a.start)) {
+    updated = updated.slice(0, edit.start) + edit.replacement + updated.slice(edit.end)
+  }
+  return updated
+}
+
+export function updateWorkflowPreset(text: string, settings: ReviewSettings = {}): string {
   const eol = text.includes('\r\n') ? '\r\n' : '\n'
-  const { end, start, boundary, review } = workflowSection(text)
-  const selected = workflowPreset(preferCrossFamilyReview ?? review?.crossFamily ?? false)
-  const preset = selected.replace(/\n/g, eol)
+  const { end, start, boundary, saved, fields } = workflowSection(text)
+  const models = settings.models ?? saved.models ?? defaultOptions.models
+  const selected = workflowPreset({
+    mode: settings.mode ?? saved.mode ?? defaultOptions.mode,
+    models,
+    automaticReview: settings.automaticReview ?? saved.automaticReview ?? defaultReviewSettings.automaticReview,
+    crossFamilyReview: settings.crossFamilyReview ?? saved.crossFamilyReview ?? defaultReviewSettings.crossFamilyReview,
+  })
+  const existingTable = fields.find(field => field.value.models)
+  const normalized = selected.replace(/\n/g, eol)
+  const preset = existingTable
+    ? normalized.replace(modelRows(models, eol), () => updateModelEfforts(text.slice(existingTable.start, existingTable.end), models))
+    : normalized
   if (start === undefined) {
     const before = text.slice(0, end)
     const separator = !before || /\r?\n\r?\n$/.test(before) ? '' : /\r?\n$/.test(before) ? eol : eol + eol
     return before + separator + preset + (end < text.length ? eol : '') + text.slice(end)
   }
   const existing = text.slice(start, boundary)
-  if (existing.replaceAll('\r\n', '\n').trimEnd() === selected.trimEnd()) return text
+  if (existing.trimEnd() === preset.trimEnd()) return text
   return text.slice(0, start) + preset + (boundary < text.length ? eol : '') + text.slice(boundary)
 }
 
