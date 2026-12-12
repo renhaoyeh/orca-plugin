@@ -2,7 +2,7 @@ import type { OrcaFrameApi } from 'orca/frame'
 import type { Disposable, PluginEvents } from 'orca/host'
 import type { InstructionPreview, InstructionsView, McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest, McpToolVersion, PluginUpdate } from './protocol'
 import { translate } from './i18n'
-import { updateWorkflowPreset, workflowUpdateDiff } from './instructions-preset'
+import { updateWorkflowPreset, updateWorkflowReviewPreference, workflowReviewPreference, workflowUpdateDiff } from './instructions-preset'
 
 const stateLabels = {
   connected: 'Connected', unconnected: 'Not connected', migration: 'Using legacy rules file',
@@ -59,6 +59,7 @@ export function createInstructionsPanel({
   let testing: McpToolId | undefined
   let busy = false
   let reviewing = false
+  let preferCrossFamilyReview: boolean | undefined
   let stale = false
   let error = ''
   let notice = ''
@@ -103,11 +104,16 @@ export function createInstructionsPanel({
   const code = (value: string) => `<pre><code>${escapeHtml(value)}</code></pre>`
   const needsRefresh = () => stale || !!error && (!current || error === 'This instruction file cannot be connected. Refresh and try again.' || error === 'Could not read instructions.')
   const canApply = () => !!current?.common.trim() && !reviewing && !needsRefresh()
+  const draftInstructions = (common: string) => preferCrossFamilyReview === undefined
+    ? updateWorkflowPreset(common)
+    : updateWorkflowReviewPreference(common, preferCrossFamilyReview)
 
   function render() {
     if (signal.aborted) return
     const common = current?.common ?? ''
-    const draft = updateWorkflowPreset(common)
+    const savedReviewPreference = workflowReviewPreference(common)
+    const crossFamily = preferCrossFamilyReview ?? savedReviewPreference
+    const draft = draftInstructions(common)
     const canMerge = !!current && draft !== common
     const showDiff = canMerge && !!common.trim()
     const refresh = needsRefresh()
@@ -134,6 +140,10 @@ export function createInstructionsPanel({
           </div>
         </header>
         ${current ? `<p class="path muted">${escapeHtml(current.commonPath)}</p>` : ''}
+        ${current && savedReviewPreference !== undefined ? `<label class="item-main">
+          <input type="checkbox" id="cross-family-review" aria-describedby="cross-family-review-help" ${crossFamily ? 'checked' : ''} ${busy || refresh ? 'disabled' : ''}>
+          <span>${t('Prefer cross-provider review')}</span>
+        </label><p class="muted" id="cross-family-review-help">${t('When disabled, use a separate reviewer from the same provider. Save to apply in new sessions.')}</p>` : ''}
         ${reviewing ? `<p class="muted">${t(showDiff ? 'Template changes (+ added, − removed)' : canMerge ? 'This preview uses the template from the orca-plugin project.' : 'Current shared file')}</p>
           <pre class="preview"><code>${showDiff ? diff() : escapeHtml(draft)}</code></pre>`
           : current && showDiff ? `<p class="muted">${t('A template update is available. Review it before saving.')}</p>` : ''}
@@ -250,6 +260,14 @@ export function createInstructionsPanel({
 
   return {
     refresh,
+    chooseCrossFamilyReview(checked: boolean) {
+      if (busy || signal.aborted || !current || needsRefresh() || workflowReviewPreference(current.common) === undefined) return
+      preferCrossFamilyReview = checked
+      reviewing = true
+      preview = undefined
+      notice = ''
+      render()
+    },
     act(action: string) {
       if (busy || signal.aborted) return
       const repo = action === 'github-plugin' ? pluginRepo
@@ -302,16 +320,18 @@ export function createInstructionsPanel({
         notice = ''
       } else if (action === 'close') {
         reviewing = false
+        preferCrossFamilyReview = undefined
       } else if (action === 'cancel') {
         preview = undefined
       } else if (action === 'save' && current && reviewing && !needsRefresh()) {
         const revision = current.commonRevision
-        const content = updateWorkflowPreset(current.common)
+        const content = draftInstructions(current.common)
         if (content === current.common) return
         return run(async () => {
           current = await plugin.request('instructions.save-common', { content, revision }, { signal })
           preview = undefined
           reviewing = false
+          preferCrossFamilyReview = undefined
           notice = 'Shared instructions saved.'
         }, 'Could not save instructions.')
       } else if (action === 'apply' && preview && canApply()) {
@@ -346,13 +366,19 @@ if (typeof window !== 'undefined') {
       frame, signal: lifecycle.signal,
       draw(html) {
         const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset.action : undefined
+        const checkboxFocused = document.activeElement?.id === 'cross-family-review'
         app.innerHTML = html
         if (focus) Array.from(app.querySelectorAll('button')).find(button => button.dataset.action === focus)?.focus({ preventScroll: true })
+        if (checkboxFocused) app.querySelector<HTMLInputElement>('#cross-family-review')?.focus({ preventScroll: true })
       },
     })
     app.addEventListener('click', event => {
       const button = event.target instanceof Element ? event.target.closest('button[data-action]') : null
       if (button instanceof HTMLButtonElement && button.dataset.action) void panel.act(button.dataset.action)
+    })
+    app.addEventListener('change', event => {
+      const input = event.target
+      if (input instanceof HTMLInputElement && input.id === 'cross-family-review') panel.chooseCrossFamilyReview(input.checked)
     })
     // Installs done outside this panel, such as in a chat, show when the person comes back.
     window.addEventListener('focus', () => void panel.refresh())

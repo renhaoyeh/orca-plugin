@@ -21,6 +21,8 @@ const messages: Record<string, [string, string]> = {
   'Save shared instructions to connect Codex or Claude Code.': ['儲存共用指示後，即可連接 Codex 或 Claude Code。', '保存共享指令后，即可连接 Codex 或 Claude Code。'],
   'Reference added. Orca syncs system instructions to managed profiles at launch. Start a new agent session to load them.': ['已新增參照。Orca 會在啟動時將系統指示同步至受管理設定檔。請啟動新的 Agent 工作階段以載入。', '已添加引用。Orca 会在启动时将系统指令同步到受管理配置文件。请启动新的 Agent 会话以加载。'],
   'Shared instructions': ['共用規則', '共享规则'],
+  'Prefer cross-provider review': ['優先使用不同家的模型審查', '优先使用不同提供商的模型审查'],
+  'When disabled, use a separate reviewer from the same provider. Save to apply in new sessions.': ['取消勾選時會使用同家的獨立 reviewer。儲存後，新對話會套用。', '取消勾选时会使用同一提供商的独立审查会话。保存后，新对话会应用。'],
   'Save instructions': ['儲存規則', '保存规则'],
   'Refresh instructions': ['重新讀取', '重新读取'],
   'Connected': ['已連接', '已连接'],

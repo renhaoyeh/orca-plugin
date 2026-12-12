@@ -277,6 +277,52 @@ test('shows only the changed template lines and saves the entire updated file', 
   })
 })
 
+test('previews and persists the reviewer preference without changing other shared rules', async () => {
+  const original = orcaWorkflowPreset.replace('Run focused tests', 'Run the checks you listed')
+    .replace('Honor explicit user choices first.\n', 'Honor explicit user choices first.  \n').replaceAll('\n', '\r\n')
+  let current = view(original)
+  await preview({
+    'instructions.read': () => current,
+    'instructions.save-common': input => { current = view(input.content, 'rev-next'); return current },
+  }, async (panel, html) => {
+    const checked = /id="cross-family-review"[^>]* checked/
+    assert.doesNotMatch(html(), checked)
+    panel.chooseCrossFamilyReview(true)
+    assert.match(html(), checked)
+    assert.match(html(), /class="added">\+ .*prefer the other family/)
+    assert.doesNotMatch(html(), /Run the checks you listed/)
+    await panel.act('close')
+    assert.equal(current.common, original)
+    assert.doesNotMatch(html(), checked)
+
+    panel.chooseCrossFamilyReview(true)
+    await panel.act('save')
+    await panel.refresh()
+    assert.match(html(), checked)
+    assert.match(current.common, /For independent reviews, prefer the other family/)
+    assert.doesNotMatch(current.common, /orca account list --json/)
+    assert.doesNotMatch(current.common, /(?<!\r)\n/)
+
+    panel.chooseCrossFamilyReview(false)
+    await panel.act('save')
+    await panel.refresh()
+    assert.doesNotMatch(html(), checked)
+    assert.equal(current.common, original)
+  })
+})
+
+test('leaves a customized review rule alone unless the user previews a template update', async () => {
+  const original = orcaWorkflowPreset.replace('For independent reviews, use a separate reviewer from the coordinator\'s family.',
+    'Use a human reviewer for independent reviews.')
+  await preview({ 'instructions.read': view(original) }, async (panel, html) => {
+    assert.doesNotMatch(html(), /id="cross-family-review"/)
+    panel.chooseCrossFamilyReview(true)
+    assert.doesNotMatch(html(), /Save instructions/)
+    await panel.act('review')
+    assert.match(html(), /class="removed">\- .*Use a human reviewer/)
+  })
+})
+
 test('refresh restores a stale preview with external changes intact', async () => {
   let current = view('# Original rules\n')
   let failRead = false

@@ -69,6 +69,12 @@ code { font: 11px/1.55 var(--orca-font-mono, monospace) }
 .item { display: grid; gap: 8px; padding: 10px 12px; min-width: 0 }
 .item + .item { border-top: 1px solid var(--border) }
 .item-main { display: flex; align-items: center; gap: 8px; min-width: 0 }
+#cross-family-review {
+  width: 15px; height: 15px; margin: 0; flex: none;
+  accent-color: var(--orca-primary, light-dark(#222, #ddd));
+}
+label:has(> #cross-family-review:enabled), #cross-family-review:enabled { cursor: pointer }
+#cross-family-review-help { margin-inline-start: 23px }
 .item-main > img { width: 16px; height: 16px; object-fit: contain; flex: none }
 .item-text { display: grid; gap: 1px; min-width: 0; flex: 1 }
 .item-title { display: flex; align-items: center; gap: 8px; font-weight: 600 }

@@ -43,6 +43,13 @@ The update replaces the entire `## orca-agent-rule` section, upgrades the older
 preserves the other sections. Connected providers read the updated shared file
 in subsequent agent sessions.
 
+Under **Shared instructions**, select **Prefer cross-provider review** to prefer
+Claude ↔ Codex review.
+Clear it to use a separate reviewer from the same provider by default. Review the
+preview and choose **Save instructions** to apply the choice to new sessions.
+New templates start with the checkbox cleared. An existing bundled cross-provider
+rule starts checked.
+
 The bundled template lives in [src/instructions-preset.ts](src/instructions-preset.ts).
 Reload or update the plugin to distribute template changes.
 
