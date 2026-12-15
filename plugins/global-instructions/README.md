@@ -12,8 +12,7 @@ report and rerun the approval command Orca prints. The trusted worker reads
 and writes the shared Markdown file and provider instruction entries.
 
 If you previously used the Global instructions tab in Agent Usage, open this
-panel to pick up the same shared file and existing connections. Update Agent
-Usage to the version in this checkout to remove the old tab.
+panel to pick up the same shared file and existing connections.
 
 ## Windows tools
 

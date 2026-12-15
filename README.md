@@ -5,7 +5,6 @@ manifest, source, tests and README under `plugins/`.
 
 | Plugin | Description |
 | --- | --- |
-| [Agent Usage](plugins/agent-usage/README.md) | Account usage, reset times and optional automatic Codex account switching. |
 | [Agent Setup](plugins/global-instructions/README.md) | Set up shared instructions and MCP tools for Codex and Claude Code. |
 | [Asana](plugins/asana/README.md) | Personal access token connection, project picker, read-only tasks and inline details/comments. |
 | [MantisBT](plugins/mantisbt/README.md) | API token connection, project picker, read-only issues and inline details/comments. |
@@ -21,7 +20,6 @@ Requires Orca and Node.js 22.6 or later. Run from the repository root.
 git clone https://github.com/renhaoyeh/orca-plugin.git
 cd orca-plugin
 
-orca plugin install ./plugins/agent-usage --json
 orca plugin install ./plugins/global-instructions --json
 orca plugin install ./plugins/git-identity --json
 orca plugin install ./plugins/xcode-storage --json   # macOS only
