@@ -32,7 +32,8 @@ ${skillLine(settings)}
 
 ### Orca
 
-- Use Orca's orchestration guide (\`orca skills get orchestration\`) in place of Cursor and Claude Code adapters. Respect the user's model, effort and delegation preferences. Use Orca's browser for web tasks.
+- For browser tasks in Orca, use Orca's built-in Browser first for local and external pages. Load the \`orca-cli\` skill and use the session's \`ORCA_CLI_COMMAND\` when set (otherwise follow the skill's CLI resolution). Use \`orca tab list\` or \`orca tab create\` to get a page, then \`orca snapshot\` to inspect it. Use another browser only if explicitly requested or if Orca Browser cannot complete the task. State the blocker before falling back.
+- Use Orca's orchestration guide (\`orca skills get orchestration\`) in place of Cursor and Claude Code adapters. Respect the user's model, effort and delegation preferences.
 - Use Orca workers for delegated work. Create reviews, rechecks and other supporting work as child Tasks with \`--run <run_id> --parent <task_id>\`. Keep worker reports concise.
 - User instructions, project rules and tool permissions take priority over skill defaults. Skills do not authorize messaging others, publishing changes or modifying external services.
 `
