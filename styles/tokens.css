@@ -1,0 +1,31 @@
+:root {
+  color-scheme: light dark;
+  --ui-fg: var(--orca-foreground, light-dark(#171717, #eee));
+  --ui-bg: light-dark(
+    color-mix(in srgb, var(--orca-background, #fff), var(--orca-foreground, #0a0a0a) 2%),
+    color-mix(in srgb, var(--orca-card, #171717), var(--orca-foreground, #f0f0f0) 2.5%)
+  );
+  --ui-surface: light-dark(
+    var(--orca-card, #fff),
+    color-mix(in srgb, var(--orca-card, #171717), var(--orca-foreground, #f0f0f0) 4%)
+  );
+  --ui-border: var(--orca-border, light-dark(#ddd, #383838));
+  --ui-muted: var(--orca-muted-foreground, light-dark(#616161, #a8a8a8));
+  --ui-control: var(--orca-muted, light-dark(#f3f3f3, #222));
+  --ui-hover: color-mix(in srgb, var(--ui-control), var(--ui-fg) 10%);
+  --ui-ring: var(--orca-ring, light-dark(#275cba, #9bbbff));
+  --ui-primary: var(--orca-primary, light-dark(#222, #eee));
+  --ui-primary-fg: var(--orca-primary-foreground, light-dark(#fff, #171717));
+  --ui-danger: var(--orca-destructive, light-dark(#a22b37, #fb8894));
+  --ui-success: var(--orca-success, light-dark(#14623b, #86d6a8));
+  --ui-warning: var(--orca-warning, light-dark(#8a5a00, #f0c36a));
+  --ui-accent: light-dark(#275cba, #9bbbff);
+  --ui-font: var(--orca-font-sans, system-ui, sans-serif);
+  --ui-control-height: 30px;
+  --ui-control-radius: 6px;
+  --ui-card-radius: 10px;
+  --ui-popover-radius: 8px;
+  --ui-popover-shadow: 0 9px 24px rgb(0 0 0 / .22), 0 2px 6px rgb(0 0 0 / .15);
+}
+:root.dark { color-scheme: dark; }
+:root.light { color-scheme: light; }

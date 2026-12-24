@@ -91,6 +91,20 @@ Only source, manifests, tests and documentation belong in Git; generated `.orca/
 files, caches and secrets are ignored. Nothing is published or installed
 automatically from this repository.
 
+### UI styles
+
+Plugin panels and editors use the shared design tokens in `styles/tokens.css`, except Asana and MantisBT, which retain their independent styles.
+Compact settings panels also share `styles/compact.css`. Normal controls use a
+muted background, a 1px theme border, a 6px radius and a 30px minimum height;
+primary/destructive actions and selected states remain semantically distinct.
+Keep data-rich editor layouts, icon-only controls, list rows and status colors
+local to the plugin. Use Orca theme variables rather than hard-coded colors.
+
+After changing shared styles, run `node scripts/sync-styles.mjs`. The generated
+blocks are checked in so every plugin remains independently installable without
+accessing files outside its package. Verify they are current with
+`node scripts/sync-styles.mjs --check`. Do not edit generated blocks directly.
+
 ### External skills
 
 The skills in `.agents/skills/` are checked in, with versions in

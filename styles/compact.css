@@ -1,0 +1,38 @@
+:root {
+  font: 13px/1.5 var(--ui-font);
+  color: var(--ui-fg);
+  background: var(--ui-bg);
+  --border: var(--ui-border);
+  --muted: var(--ui-muted);
+  --surface: var(--ui-surface);
+  --subtle: var(--ui-control);
+  --ring: var(--ui-ring);
+  --button-bg: var(--ui-control);
+  --button-hover: var(--ui-hover);
+}
+*, *::before, *::after { box-sizing: border-box }
+body { margin: 0; padding: 12px }
+main { display: grid; gap: 12px; min-width: 0 }
+h1, h2, h3, p, pre { margin: 0; overflow-wrap: anywhere }
+h1 { font-size: 14px; font-weight: 600; letter-spacing: -.01em }
+h2, h3 { font-size: 13px }
+.row, .actions { display: flex; align-items: center; gap: 8px }
+.row { justify-content: space-between }
+.actions { flex-wrap: wrap }
+.cards { display: grid; gap: 8px }
+.card { padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--ui-card-radius) }
+.muted { color: var(--muted); font-size: 12px }
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: var(--ui-control-height); padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--ui-control-radius);
+  background: var(--button-bg); color: inherit; font: inherit; font-size: 12px; font-weight: 500;
+  text-align: center; cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--button-hover) }
+button:disabled { opacity: .55; cursor: default }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px }
+.badge { padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); font-size: 11px; font-weight: 500; white-space: nowrap }
+.badge.active { color: var(--ui-success) }
+.callout { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--ui-popover-radius); background: var(--subtle) }
+.danger { color: var(--ui-danger) }
+.success { color: var(--ui-success) }
