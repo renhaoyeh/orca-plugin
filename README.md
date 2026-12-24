@@ -9,6 +9,7 @@ manifest, source, tests and README under `plugins/`.
 | [Asana](plugins/asana/README.md) | Personal access token connection, project picker, read-only tasks and inline details/comments. |
 | [MantisBT](plugins/mantisbt/README.md) | API token connection, project picker, read-only issues and inline details/comments. |
 | [Git Identity](plugins/git-identity/README.md) | Repository Git identity editing, gh account discovery and per-repo push-account binding. |
+| [Pi API Manager](plugins/pi-api-manager/README.md) | Encrypted OpenAI API accounts and per-project Pi terminal launch bindings. |
 | [Xcode Storage](plugins/xcode-storage/README.md) | Review Xcode DerivedData disk usage and delete selected cache folders on macOS. |
 | [Adobe XD](plugins/adobe-xd/README.md) | Export and reopen interactive previews from public XD shares. Includes MCP tools for inspecting and exporting designs. |
 

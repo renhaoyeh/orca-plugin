@@ -1,0 +1,42 @@
+{
+  "manifestVersion": 2,
+  "id": "pi-api-manager",
+  "name": "Pi API Manager",
+  "version": "0.1.0",
+  "description": "Manage OpenAI API keys once and bind them to selected local Orca projects for Pi terminal launches.",
+  "engines": {
+    "orca": ">=1.4.321"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "accounts",
+        "title": "Pi API Manager",
+        "icon": {
+          "viewBox": "0 0 24 24",
+          "mode": "stroke",
+          "path": "M15 9a5 5 0 1 0-5 5l-3 3v3h3l3-3h3l2-2-3-3V9Z"
+        },
+        "entry": "src/panel.html",
+        "ui": "html"
+      }
+    ],
+    "events": [{ "on": "workspace.changed" }],
+    "hooks": [
+      {
+        "event": "agent.launch.before"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "secrets:own"
+    },
+    {
+      "kind": "workspace:read"
+    }
+  ]
+}
