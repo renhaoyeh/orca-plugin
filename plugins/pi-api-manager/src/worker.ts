@@ -1,8 +1,37 @@
 import { randomUUID } from 'node:crypto'
+import { posix, win32 } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { configKey, isAccountId, isId, isKey, isLabel, isModel, parseConfig, record, type Config } from './config'
 import { planLaunch } from './launch'
 import type { ActiveProject, ManagerState } from './protocol'
+
+
+// Orca 1.4 can send a legacy repoId::absolutePath in agent.launch.before
+// while workspace.list returns the durable identity:wt2:... identifier.
+// Match both the exact project ID and full absolute path; never use focus.
+type Workspace = { id: string; projectId?: string | null; path: string; hostId: string | null; kind: 'worktree' | 'folder' }
+
+function comparablePath(path: string): string | undefined {
+  if (/[\x00-\x1f]/.test(path)) return undefined
+  const windows = /^[A-Za-z]:[\\/]/.test(path) || /^\\\\[^\\]/.test(path)
+  const parts = path.split(windows ? /[\\/]/ : '/')
+  if (parts.some(part => part === '.' || part === '..')) return undefined
+  if (windows) return win32.normalize(path).toLowerCase()
+  return posix.isAbsolute(path) ? posix.normalize(path) : undefined
+}
+
+export function resolveLaunchWorkspace(workspaces: Workspace[], workspaceId: string, kind: 'worktree' | 'folder' | null): Workspace | undefined {
+  const direct = workspaces.filter(row => row.id === workspaceId)
+  if (direct.length) return direct.length === 1 ? direct[0] : undefined
+  if (kind !== 'worktree') return undefined
+  const separator = workspaceId.indexOf('::')
+  if (separator <= 0) return undefined
+  const projectId = workspaceId.slice(0, separator)
+  const path = comparablePath(workspaceId.slice(separator + 2))
+  if (!path) return undefined
+  const matches = workspaces.filter(row => row.kind === 'worktree' && row.projectId === projectId && comparablePath(row.path) === path)
+  return matches.length === 1 ? matches[0] : undefined
+}
 
 export default function activate(orca: OrcaWorkerApi) {
   async function config(): Promise<Config> {
@@ -92,17 +121,19 @@ export default function activate(orca: OrcaWorkerApi) {
       // No binding means no change. Do not infer from the focused tab, path
       // substring, folder name, or a remote host using the same project ID.
       const [current, list] = await Promise.all([config(), orca.host.call('workspace.list', {})])
-      if (list.truncated) return next(event)
-      const workspace = list.workspaces.find(item => item.id === event.workspaceId)
-      if (!workspace || workspace.hostId !== 'local' || !workspace.projectId) return next(event)
+      if (list.truncated) { orca.log('Pi API Manager: launch skipped (workspace list incomplete)'); return next(event) }
+      const workspace = resolveLaunchWorkspace(list.workspaces, event.workspaceId, event.workspaceKind)
+      if (!workspace || workspace.hostId !== 'local' || !workspace.projectId) { orca.log('Pi API Manager: launch skipped (workspace identity unavailable)'); return next(event) }
       const binding = current.bindings.find(item => item.projectId === workspace.projectId)
-      if (!binding) return next(event)
+      if (!binding) { orca.log('Pi API Manager: launch skipped (project not bound)'); return next(event) }
       const account = current.accounts.find(item => item.id === binding.accountId)
       if (!account) return { deny: 'Pi API Manager: the assigned account is unavailable.' }
       const decision = planLaunch({ event, account, binding })
+      orca.log(`Pi API Manager: launch decision ${decision.kind}`)
       if (decision.kind === 'deny') return { deny: decision.reason }
       return next(decision.kind === 'inject' ? decision.event : event)
     } catch {
+      orca.log('Pi API Manager: launch skipped (configuration or host request failed)')
       // Never leak a token through an error or log. On unknown identity or
       // storage failure, pass untouched rather than inject under uncertainty.
       return next(event)

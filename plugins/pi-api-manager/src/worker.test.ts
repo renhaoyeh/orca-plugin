@@ -210,3 +210,30 @@ test('a visible project never supplies its key to a background launch in a diffe
     assert.equal(result.event.command, 'pi --model openai/gpt-6-astra')
   } finally { await worker.deactivate() }
 })
+
+test('maps the legacy launch worktree ID to a durable workspace ID using exact project and absolute path', async () => {
+  const { host, worker } = await fixture()
+  try {
+    // The same project may have worktrees on another host. Match the actual
+    // launch, not the currently selected workspace or a path substring.
+    host.respond('workspace.list', {
+      workspaces: workspaces.map(row => row.id === 'ws-remote' ? { ...row, path: '/home/remote/personal' } : row),
+      truncated: false,
+    })
+    host.respond('workspace.readContext', { workspaceId: 'ws-work', branch: 'main', displayName: 'main', terminals: [] })
+    for (const workspaceId of [project.id + '::C:/Code/personal', project.id + '::c:\\code\\personal', project.id + '::C:/Worktrees/feature']) {
+      const result = await worker.hooks.fire('agent.launch.before', { ...launch, workspaceId })
+      if (result.kind !== 'continue') throw Error('Launch denied')
+      assert.equal(result.event.env.OPENAI_API_KEY, key)
+      assert.equal(result.event.command, 'pi --model openai/gpt-6.1-sol')
+    }
+    for (const workspaceId of [work.id + '::C:/Code/personal', project.id + '::C:/Code/personal-other', project.id + '::/home/remote/personal', project.id + '::C:/Code/work/../personal', project.id + '::relative']) {
+      const event = { ...launch, workspaceId }
+      assert.deepEqual(await worker.hooks.fire('agent.launch.before', event), { kind: 'continue', event })
+    }
+    // Ambiguous identity (same repo and path reported by two hosts) fails closed.
+    host.respond('workspace.list', { workspaces, truncated: false })
+    const ambiguous = { ...launch, workspaceId: project.id + '::C:/Code/personal' }
+    assert.deepEqual(await worker.hooks.fire('agent.launch.before', ambiguous), { kind: 'continue', event: ambiguous })
+  } finally { await worker.deactivate() }
+})
