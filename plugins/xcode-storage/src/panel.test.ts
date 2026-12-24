@@ -123,3 +123,22 @@ test('keeps carriage-return and newline folder IDs distinct through checkbox sel
     assert.deepEqual(requests, [[{ id: carriageReturn.id, identity: carriageReturn.identity }]])
   })
 })
+
+test('keeps cached folders visible and disables controls while refreshing', async () => {
+  let scans = 0
+  let finish!: (value: { supported: boolean; folders: CacheFolder[] }) => void
+  const delayed = new Promise<{ supported: boolean; folders: CacheFolder[] }>(resolve => { finish = resolve })
+  await preview({
+    'storage.scan': () => ++scans === 1 ? { supported: true, folders: [first] } : delayed,
+  }, async (panel, html) => {
+    const refresh = panel.refresh()
+    assert.match(html(), /class="status-toast" role="status">Updating DerivedData/)
+    assert.match(html(), /<section aria-busy="true">/)
+    assert.match(html(), /data-action="folder:&quot;Example-hash&quot;" checked disabled/)
+    assert.match(html(), /EAS local build/)
+    finish({ supported: true, folders: [first] })
+    await refresh
+    assert.match(html(), /<section aria-busy="false">/)
+    assert.equal(html().includes('Updating DerivedData'), false)
+  })
+})

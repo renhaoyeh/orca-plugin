@@ -58,7 +58,7 @@ export function createStoragePanel({
   let removed = 0
 
   function checkbox(action: string, checked: boolean, label: string) {
-    return `<label class="choice"><input type="checkbox" data-action="${escapeHtml(action)}" ${checked ? 'checked' : ''}><span>${escapeHtml(label)}</span></label>`
+    return `<label class="choice"><input type="checkbox" data-action="${escapeHtml(action)}" ${checked ? 'checked' : ''}${pending ? ' disabled' : ''}><span>${escapeHtml(label)}</span></label>`
   }
 
   function render() {
@@ -70,19 +70,19 @@ export function createStoragePanel({
       <button type="button" class="refresh" data-action="refresh" title="Refresh" aria-label="Refresh" ${pending || review || scan?.supported === false ? 'disabled' : ''}>↻</button>
     </header>
     ${errors.length ? `<div class="callout danger" role="alert"><strong>Xcode Storage</strong>${errors.map(error => `<p>${escapeHtml(error)}</p>`).join('')}</div>` : ''}
-    ${removed ? `<p class="success" role="status">Deleted ${folderCount(removed)}.</p>` : ''}
-    ${pending ? '<p class="muted" role="status">Updating DerivedData…</p>' : ''}
-    ${!pending && scan?.supported === false ? '<section class="card"><h2>macOS required</h2><p class="muted">Xcode Storage reads DerivedData on macOS.</p></section>' : ''}
-    ${!pending && scan?.supported && !folders.length ? '<p class="muted">No DerivedData folders</p>' : ''}
-    ${!pending && folders.length ? `<section><h2>DerivedData</h2>
+    ${removed && !pending ? `<p class="status-toast" data-tone="success" data-transient role="status">Deleted ${folderCount(removed)}.</p>` : ''}
+    ${pending ? '<p class="status-toast" role="status">Updating DerivedData…</p>' : ''}
+    ${scan?.supported === false ? '<section class="card"><h2>macOS required</h2><p class="muted">Xcode Storage reads DerivedData on macOS.</p></section>' : ''}
+    ${scan?.supported && !folders.length ? '<p class="muted">No DerivedData folders</p>' : ''}
+    ${folders.length ? `<section aria-busy="${pending}"><h2>DerivedData</h2>
       ${review ? `<div class="callout">
         <h3>Delete ${folderCount(checked.length).replace(' ', ' DerivedData ')}?</h3>
         <p>Total known size is ${size(totalSize(checked))}. Deletion is permanent. Xcode will rebuild these caches as needed.</p>
         <ul>${checked.map(folder => `<li>${escapeHtml(folder.id)}</li>`).join('')}</ul>
-        <div class="actions"><button type="button" data-action="cancel">Cancel</button><button type="button" class="delete" data-action="delete" ${!checked.length ? 'disabled' : ''}>Delete</button></div>
+        <div class="actions"><button type="button" data-action="cancel" ${pending ? 'disabled' : ''}>Cancel</button><button type="button" class="delete" data-action="delete" ${pending || !checked.length ? 'disabled' : ''}>Delete</button></div>
       </div>` : `<div class="actions">
-        ${missingCount ? `<button type="button" data-action="missing">Select ${missingCount} with missing workspace</button>` : ''}
-        <button type="button" data-action="review" ${!checked.length ? 'disabled' : ''}>Review deletion${checked.length ? ` (${checked.length})` : ''}</button>
+        ${missingCount ? `<button type="button" data-action="missing" ${pending ? 'disabled' : ''}>Select ${missingCount} with missing workspace</button>` : ''}
+        <button type="button" data-action="review" ${pending || !checked.length ? 'disabled' : ''}>Review deletion${checked.length ? ` (${checked.length})` : ''}</button>
       </div>
       <div class="cards">${groupFolders(folders).map(({ project, size: subtotal, items }) =>
         `<section class="card">

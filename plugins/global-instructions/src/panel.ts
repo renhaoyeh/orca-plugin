@@ -139,14 +139,12 @@ export function createInstructionsPanel({
       return `<span class="${tone}">${escapeHtml(line)}</span>`
     }).join('\n')
     draw(`
-      <header class="row"><h1>${t('Agent Setup')}${pluginUpdate.installed ? `<span class="version">${escapeHtml(pluginUpdate.installed)}</span>` : ''}<button type="button" class="link" data-action="github-plugin" aria-label="GitHub" title="GitHub">${githubMark}</button></h1>
+      <header class="row setup-header"><h1>${t('Agent Setup')}${pluginUpdate.installed ? `<span class="version">${escapeHtml(pluginUpdate.installed)}</span>` : ''}<button type="button" class="link" data-action="github-plugin" aria-label="GitHub" title="GitHub">${githubMark}</button></h1>
+        ${pluginUpdate.kind === 'newer' ? `<button class="primary update-plugin" type="button" data-action="upgrade-plugin" title="${t('A newer version of Agent Setup is available.')} ${escapeHtml(pluginUpdate.installed)} → ${escapeHtml(pluginUpdate.latest)}" ${busy ? 'disabled' : ''}>${t('Update plugins')}</button>` : ''}
       </header>
       ${error ? `<p class="callout danger" role="alert">${t(error)}</p>` : ''}
-      ${notice ? `<p class="callout success" role="status">${t(notice)}</p>` : ''}
-      ${pluginUpdate.kind === 'newer' ? `<div class="callout row" role="status">
-        <span>${t('A newer version of Agent Setup is available.')} <span class="muted">${escapeHtml(pluginUpdate.installed)} → ${escapeHtml(pluginUpdate.latest)}</span></span>
-        ${button('upgrade-plugin', 'Update plugins', 'primary')}
-      </div>` : ''}
+      ${notice ? `<p class="status-toast" role="status" data-tone="success" data-transient>${t(notice)}</p>` : ''}
+
       <section>
         <header class="row"><h2>${t('Shared instructions')}</h2>
           ${refresh ? button('refresh', 'Refresh instructions') : ''}

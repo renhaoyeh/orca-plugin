@@ -66,7 +66,7 @@ if (typeof window !== 'undefined') {
     function render() {
       if (!root || lifecycle.signal.aborted) return
       root.innerHTML = (state ? panelHtml(state, showForm, editingId, draftModel) : '<header class="row"><h1>Pi API Manager</h1></header>') +
-        (message ? `<p role="status" class="muted ${failure ? 'danger' : 'success'}">${esc(message)}</p>` : '') +
+        (message ? `<p role="${failure ? 'alert' : 'status'}" class="${failure ? 'callout danger' : 'status-toast'}" ${failure ? '' : 'data-tone="success" data-transient'}>${esc(message)}</p>` : '') +
         (!state && failure ? '<button type="button" data-refresh>Retry</button>' : '')
       if (busy) root.querySelectorAll('button,select,input').forEach(node => {
         if (node instanceof HTMLButtonElement || node instanceof HTMLSelectElement || node instanceof HTMLInputElement) node.disabled = true

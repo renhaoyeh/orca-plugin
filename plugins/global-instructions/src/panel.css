@@ -30,6 +30,32 @@
 }
 :root.dark { color-scheme: dark; }
 :root.light { color-scheme: light; }
+
+/* Transient operation feedback belongs above the layout, not in it. */
+.status-toast {
+  position: fixed;
+  z-index: 40;
+  inset-inline-end: 12px;
+  inset-block-end: 12px;
+  max-inline-size: min(360px, calc(100% - 24px));
+  max-block-size: min(40vh, 180px);
+  overflow: auto;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-popover-radius);
+  background: var(--ui-surface);
+  color: var(--ui-fg);
+  box-shadow: var(--ui-popover-shadow);
+  font: 12px/1.5 var(--ui-font);
+  overflow-wrap: anywhere;
+}
+.status-toast[data-tone="success"] { color: var(--ui-success); }
+.status-toast[data-tone="danger"] { color: var(--ui-danger); }
+.status-toast[data-transient] { animation: ui-toast-dismiss 0s 7s forwards; }
+.status-toast[data-transient]:hover, .status-toast[data-transient]:focus-within, .status-toast[data-transient]:has([aria-expanded="true"]) { animation-play-state: paused; }
+@keyframes ui-toast-dismiss { to { visibility: hidden; pointer-events: none; } }
+.status-toast[hidden], .status-toast:empty { display: none; }
 :root {
   font: 13px/1.5 var(--ui-font);
   color: var(--ui-fg);
@@ -117,3 +143,8 @@ p.path { margin: 0 }
 .sub { display: grid; gap: 10px; margin-top: 2px; padding-top: 10px; border-top: 1px dashed var(--border) }
 .test { min-width: 9em }
 .version { color: var(--muted); font-size: 11px; font-weight: 400 }
+
+.setup-header { min-height: var(--ui-control-height); flex-wrap: nowrap }
+.setup-header h1 { min-width: 0; flex: 1; gap: 6px }
+.setup-header .update-plugin { flex: none; white-space: nowrap }
+@media (max-width: 260px) { .setup-header h1 .version { display: none } }

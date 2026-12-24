@@ -22,6 +22,8 @@ const url = element('share-url', 'input');
 const exportButton = element('export', 'button');
 const statusText = element('status', 'span');
 const openLatest = element('open-latest', 'button');
+const exportFeedback = statusText.parentElement;
+if (!exportFeedback) throw Error('Missing export feedback');
 const errorNotice = element('error', 'p');
 const warningNotice = element('warning', 'p');
 const title = element('saved-title', 'h2');
@@ -172,6 +174,9 @@ function updateControls() {
     : status.phase === 'ready' ? [status.reused ? `Saved preview reused (${label(status.screenCount, 'screen')})` : `${label(status.screenCount, 'screen')} ready`,
       status.warningCount ? label(status.warningCount, 'warning') : null].filter(Boolean).join(' · ')
       : status.phase === 'failed' ? status.message : '';
+  exportFeedback.hidden = !statusText.textContent;
+  exportFeedback.toggleAttribute('data-transient', status.phase === 'ready');
+  exportFeedback.dataset.tone = status.phase === 'failed' ? 'danger' : status.phase === 'ready' ? 'success' : 'neutral';
   openLatest.hidden = status.phase !== 'ready';
   openLatest.disabled = locked || reviewing;
   const libraryTitle = entries ? `Saved previews (${entries.length})` : 'Saved previews';
@@ -319,6 +324,8 @@ form.addEventListener('submit', event => {
   event.preventDefault();
   if (pendingDelete) return;
   void run(async () => {
+    status = { phase: 'idle' };
+    updateControls();
     status = await frame.plugin.request('xd.start', { url: url.value.trim() });
     if (status.phase === 'ready') await loadHistory();
   });

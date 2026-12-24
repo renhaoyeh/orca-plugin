@@ -10,7 +10,7 @@ export const previewLibrary = `
           <input id="share-url" type="url" placeholder="https://xd.adobe.com/view/…" maxlength="2000" required>
           <button class="primary" type="submit" id="export">Export preview</button>
         </div>
-        <div class="export-feedback">
+        <div class="export-feedback status-toast" hidden>
           <span id="status" role="status"></span>
           <button type="button" id="open-latest" class="open" aria-haspopup="menu" hidden>Open<span aria-hidden="true" class="chevron"></span></button>
         </div>

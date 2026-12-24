@@ -40,7 +40,7 @@ export function createIdentityPanel({
     const unmanaged = bound?.managed === false
     const listed = bound && !loadingAccounts && !rows.some(row => accountKey(row) === accountKey(bound))
       ? [...rows, { host: bound.host, login: bound.login, available: false }] : rows
-    const status = busy ? 'Saving…' : notice
+    const status = busy ? 'Saving…' : loadingAccounts ? 'Reading gh accounts…' : notice
     const authorText = ({ name, email }: Author) => (email ? `${name} <${email}>` : name) || t('Not set')
     const callout = (text: string) => `<p class="callout">${tr(text)}</p>`
     const card = (key: string, title: string, description: string, active: boolean, usable: boolean) =>
@@ -72,11 +72,10 @@ export function createIdentityPanel({
     }).join('')}
     ${card('none', t('None'), bound === null ? authorText(identity) : t('Push with your existing Git credentials'), bound === null, !!bound && !unmanaged)}
     </div>
-    ${loadingAccounts ? `<p class="muted" role="status">${tr('Reading gh accounts…')}</p>` : ''}
     ${githubProblem ? `<p class="muted">${tr(githubProblem)}</p>` : ''}
     ${!loadingAccounts && !githubProblem && !rows.length ? `<p class="muted">${tr('No gh accounts found. Run gh auth login, then reopen this panel.')}</p>` : ''}
     ${unmanaged ? callout('Push settings were changed externally. Refresh or inspect Git config; the plugin will not overwrite them.') : ''}
-    ${status ? `<p class="muted" role="status">${tr(status)}</p>` : ''}
+    ${status ? `<p class="status-toast" role="status" ${busy || loadingAccounts ? '' : 'data-transient'}>${tr(status)}</p>` : ''}
     ${!identity.canSave ? callout('A worktree or command-level setting overrides the repository. Resolve that override before saving.') : ''}
     ${identity.environmentOverride ? callout('Identity environment variables are set in the worker. They can override Git config; other terminals may have different overrides.') : ''}` : ''}`)
   }
