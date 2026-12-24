@@ -40,6 +40,12 @@ their environment until restarted. Other trusted local tools, plugins and
 agent child processes may access their runtime environment; this plugin is
 not a security sandbox.
 
+## Icon attribution
+
+The sidebar uses the official Pi logo geometry in Orca's theme color. This is
+an independent integration, not an official Pi plugin. Source and MIT license:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Development
 
 From the repository root:

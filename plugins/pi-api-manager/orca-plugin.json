@@ -16,9 +16,9 @@
         "id": "accounts",
         "title": "Pi API Manager",
         "icon": {
-          "viewBox": "0 0 24 24",
-          "mode": "stroke",
-          "path": "M15 9a5 5 0 1 0-5 5l-3 3v3h3l3-3h3l2-2-3-3V9Z"
+          "viewBox": "0 0 4 4",
+          "mode": "fill",
+          "path": "M0 0H3V2H2V1H0Z M0 1H1V2H2V3H1V4H0Z M3 2H4V4H3Z"
         },
         "entry": "src/panel.html",
         "ui": "html"
