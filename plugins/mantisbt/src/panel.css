@@ -236,7 +236,6 @@ button.section-toggle:hover { background: var(--breadcrumb); }
 .editor-workspace .task-groups .task-row[aria-current="true"] { background: var(--breadcrumb); }
 
 .detail-toolbar { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; min-height: 44px; padding: 4px 8px; background: var(--category); border-bottom: 1px solid var(--table-rule); }
-.panel-main[data-screen="detail"] { scrollbar-gutter: stable; }
 .detail-toolbar .actions { gap: 4px; justify-content: flex-end; }
 .detail-toolbar button { min-height: 32px; color: var(--accent); }
 .detail-toolbar .icon-button { width: 32px; height: 32px; }

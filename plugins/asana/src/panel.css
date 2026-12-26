@@ -204,7 +204,6 @@ button.section-toggle:is(:hover, :focus-visible) > svg { background: var(--quiet
 .task-detail-status.is-complete { color: var(--success); background: var(--success-soft); border-color: transparent; }
 .detail-back { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 6px; color: var(--text); }
 .detail-back:hover { background: var(--quiet-hover); }
-.panel-main[data-screen="detail"] { scrollbar-gutter: stable; }
 .detail-toolbar .actions { min-width: 0; margin-inline-start: auto; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .detail-toolbar .actions:not(:has(> button:not([hidden]))) { display: none; }
 .detail-toolbar .icon-button { flex: 0 0 32px; width: 32px; height: 32px; }
