@@ -6,7 +6,7 @@ test('validates tokens without persisting or reflecting them', () => {
   for (const token of ['', 'bad\r\nheader', 'with space']) assert.throws(() => connection({ token }))
   assert.equal(connection(saved).url, 'https://app.asana.com')
 })
-test('transport uses only GET, fixed Asana origin and manual redirects', async () => {
+test('reads use GET, fixed Asana origin and manual redirects', async () => {
   let headers: HeadersInit | undefined
   const api = client(saved, async (value, options) => {
     headers = options.headers
@@ -18,6 +18,13 @@ test('transport uses only GET, fixed Asana origin and manual redirects', async (
   assert.ok(headers && 'Authorization' in headers)
   assert.equal(headers.Authorization, 'Bearer ' + saved.token)
   await assert.rejects(api.read('/../../../escape'), /Invalid/)
+})
+test('an interrupted comment is never automatically retried', async () => {
+  let attempts = 0
+  const api = client(saved, async () => { attempts++; throw Error(saved.token) })
+  await assert.rejects(api.write({ method: 'add_comment', input: { task_gid: '42', text: 'Ready' } }),
+    /Check the task before retrying/)
+  assert.equal(attempts, 1)
 })
 test('denied, rate-limited, redirects, network and malformed responses never leak server bodies or tokens', async () => {
   for (const status of [401, 403, 429, 302, 500]) {

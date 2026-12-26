@@ -3,12 +3,13 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { startMcpBridge } from './bridge.mjs'
 import { asanaClient } from '../src/client.ts'
 
-test('stdio MCP supports four read-only tools and bounded task history', { timeout: 15000 }, async t => {
+test('stdio MCP supports task writes and bounded task history', { timeout: 15000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), 'asana-bridge-test-'))
   t.after(() => rm(home, { recursive: true, force: true }))
   const directory = join(home, '.orca-asana-mcp')
@@ -24,10 +25,18 @@ test('stdio MCP supports four read-only tools and bounded task history', { timeo
   }
   let selected = task
   const largeGid = '9007199254740993'
+  const writes = []
   const fixtureClient = asanaClient({ token: 'fixture-only' }, async (value, init) => {
     const url = new URL(value)
     const query = url.searchParams
-    assert.equal(init.method, 'GET')
+    if (init.method !== 'GET') {
+      assert.equal(url.origin, 'https://app.asana.com')
+      assert.equal(init.redirect, 'manual')
+      assert.equal(init.headers['Content-Type'], 'application/json')
+      assert.equal(init.headers.Authorization, 'Bearer fixture-only')
+      writes.push([init.method, url.pathname, JSON.parse(init.body)])
+      return Response.json({ data: { gid: init.method === 'PUT' ? largeGid : '77' } })
+    }
     switch (url.pathname) {
       case '/api/1.0/users/me':
         return Response.json({ data: { workspaces: [{ gid: '9' }, { gid: '8' }] } })
@@ -71,6 +80,16 @@ test('stdio MCP supports four read-only tools and bounded task history', { timeo
   const close = await startMcpBridge(async (caller, request) => {
     assert.equal(caller.workspaceId, 'workspace-test')
     switch (request.method) {
+      case 'add_comment':
+      case 'create_subtask':
+      case 'update_task': return fixtureClient.write(request)
+      case 'delete_task':
+      case 'delete_comment':
+        assert.ok(request.signal instanceof AbortSignal)
+        return {
+          deleted: await request.confirm('Confirm ' + request.method, request.signal),
+          gid: request.input.story_gid ?? request.input.task_gid,
+        }
       case 'current': return selected
       case 'projects': return fixtureClient.browseProjects(request.input)
       case 'tasks': return fixtureClient.browseTasks(request.input)
@@ -81,18 +100,73 @@ test('stdio MCP supports four read-only tools and bounded task history', { timeo
   t.after(close)
   const manifest = JSON.parse(await readFile(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
   const [{ args }] = manifest.contributes.mcpServers
-  const transport = new StdioClientTransport({ command: process.execPath, args, env: { HOME: home, USERPROFILE: home, ASANA_ORCA_WORKSPACE_ID: 'workspace-test' } })
-  const client = new Client({ name: 'asana-mcp-test', version: '1' })
+  const makeTransport = () => new StdioClientTransport({ command: process.execPath, args, env: { HOME: home, USERPROFILE: home, ASANA_ORCA_WORKSPACE_ID: 'workspace-test' } })
+  const unsupported = new Client({ name: 'no-forms', version: '1' })
+  t.after(() => unsupported.close())
+  await unsupported.connect(makeTransport())
+  const blocked = await unsupported.callTool({ name: 'delete_task', arguments: { task_gid: '42' } })
+  assert.equal(blocked.isError, true)
+  assert.match(blocked.content[0].text, /does not support MCP form/)
+  const client = new Client({ name: 'asana-mcp-test', version: '1' }, { capabilities: { elicitation: { form: {} } } })
+  const prompts = []
+  let reply = { action: 'decline' }
+  client.setRequestHandler(ElicitRequestSchema, ({ params }) => {
+    assert.equal(params.mode, 'form')
+    assert.equal(params.requestedSchema.properties.confirm.title, params.message.startsWith('Asana ') ? '確認測試（不會刪除）' : '確認刪除')
+    assert.equal(params.requestedSchema.properties.confirm.default, false)
+    assert.deepEqual(params.requestedSchema.required, ['confirm'])
+    prompts.push(params.message)
+    return reply
+  })
   t.after(() => client.close())
-  await client.connect(transport)
+  await client.connect(makeTransport())
   const { tools } = await client.listTools()
-  assert.deepEqual(tools.map(tool => tool.name), ['get_current_task', 'list_projects', 'list_tasks', 'get_task'])
-  assert.ok(tools.every(tool => tool.annotations.readOnlyHint && !tool.annotations.destructiveHint))
+  assert.deepEqual(tools.map(tool => tool.name), ['get_current_task', 'list_projects', 'list_tasks', 'get_task', 'add_comment', 'create_subtask', 'update_task', 'delete_task', 'delete_comment'])
+  assert.ok(tools.slice(4).every(tool => tool.annotations.readOnlyHint === false))
+  assert.ok(tools.slice(0, 4).every(tool => tool.annotations.readOnlyHint && !tool.annotations.destructiveHint))
   const call = async (name, args = {}) => {
     const result = await client.callTool({ name, arguments: args })
     assert.ok(!result.isError, result.content[0].text)
     return JSON.parse(result.content[0].text)
   }
+  assert.ok(tools.slice(-2).every(tool => tool.annotations.destructiveHint))
+  assert.deepEqual(await call('delete_task', { task_gid: '42' }), { deleted: false, gid: '42' })
+  reply = { action: 'cancel' }
+  assert.deepEqual(await call('delete_comment', { task_gid: '42', story_gid: '55' }), { deleted: false, gid: '55' })
+  assert.deepEqual(prompts, ['Confirm delete_task', 'Confirm delete_comment'])
+  for (const content of [undefined, { confirm: false }, { confirm: 'true' }, { confirm: true }]) {
+    reply = { action: 'accept', content }
+    assert.deepEqual(await call('delete_task', { task_gid: '42' }), { deleted: content?.confirm === true, gid: '42' })
+  }
+  assert.deepEqual(await call('delete_comment', { task_gid: '42', story_gid: '55' }), { deleted: true, gid: '55' })
+  for (const name of ['delete_task', 'delete_comment']) {
+    const args = { task_gid: '42', confirmed: true, ...(name === 'delete_comment' && { story_gid: '55' }) }
+    assert.equal((await client.callTool({ name, arguments: args })).isError, true)
+  }
+  assert.equal(prompts.length, 7)
+  assert.deepEqual(await call('delete_task', { task_gid: '1', dry_run: true }), { dry_run: true, confirmed: true, deleted: false })
+  reply = { action: 'cancel' }
+  assert.deepEqual(await call('delete_comment', { task_gid: '1', story_gid: '2', dry_run: true }), { dry_run: true, confirmed: false, deleted: false })
+  assert.match(prompts[7], /任務刪除確認測試/)
+  assert.match(prompts[8], /留言刪除確認測試/)
+  const text = '  Ready\nSecond line  '
+  const fields = { name: 'QA', notes: 'Test it', assignee: 'me', due_on: '2027-01-01' }
+  assert.deepEqual(await call('add_comment', { task_gid: largeGid, text }), { gid: '77' })
+  assert.deepEqual(await call('create_subtask', { task_gid: largeGid, ...fields }), { gid: '77' })
+  assert.deepEqual(await call('update_task', { task_gid: largeGid, due_on: null }), { gid: largeGid })
+  for (const [name, args] of [
+    ['add_comment', { text: '  ' }], ['add_comment', { task_gid: '../42', text }],
+    ['create_subtask', { name: ' ' }], ['update_task', {}], ['update_task', { name: 'X', completed: true }],
+    ['update_task', { due_on: '2027-02-29' }],
+  ]) {
+    assert.equal((await client.callTool({ name, arguments: { task_gid: largeGid, ...args } })).isError, true)
+  }
+  const path = '/api/1.0/tasks/' + largeGid
+  assert.deepEqual(writes, [
+    ['POST', path + '/stories', { data: { text } }],
+    ['POST', path + '/subtasks', { data: fields }],
+    ['PUT', path, { data: { due_on: null } }],
+  ])
   const read = args => call('get_current_task', args)
   const result = await read()
   assert.equal(result.task.id, task.id)
@@ -154,6 +228,7 @@ test('stdio MCP supports four read-only tools and bounded task history', { timeo
   assert.equal(done.status, 'Completed')
   assert.equal(done.due, '2026-12-05')
   assert.equal(done.description, 'Finished work')
+  assert.equal(done.comments[0].id, '54')
   assert.equal(done.comments[0].text, 'Ready')
   assert.equal((await client.callTool({ name: 'get_task', arguments: { task_gid: 42 } })).isError, true)
   assert.equal((await client.callTool({ name: 'get_current_task', arguments: { comment_limit: 31 } })).isError, true)

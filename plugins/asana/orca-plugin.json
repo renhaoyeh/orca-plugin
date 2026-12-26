@@ -4,7 +4,7 @@
   "name": "Asana",
   "icon": "assets/asana.png",
   "version": "0.2.3",
-  "description": "Connect a personal access token, browse Asana tasks, and let an Agent read the task selected in the sidebar.",
+  "description": "Connect a personal access token, browse Asana tasks, and let Agents read tasks, post comments, create subtasks, update fields and request confirmation to delete tasks or comments.",
   "engines": { "orca": ">=1.4.276" },
   "execution": "trusted-worker",
   "pluginApi": 1,

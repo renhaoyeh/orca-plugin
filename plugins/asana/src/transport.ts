@@ -23,15 +23,35 @@ export function connection(input: unknown): Connection {
   if (!token || token.length > 8192 || /[\x00-\x20\x7f]/.test(token)) throw Error('Enter a valid API token.')
   return { token, url: origin }
 }
+type TaskFields = { notes?: string; assignee?: string | null; due_on?: string | null }
+export type TaskWrite =
+  | { method: 'add_comment'; input: { task_gid: string; text: string } }
+  | { method: 'create_subtask'; input: TaskFields & { task_gid: string; name: string } }
+  | { method: 'update_task'; input: TaskFields & { task_gid: string; name?: string } }
+
+const routes = {
+  add_comment: { method: 'POST', suffix: '/stories' },
+  create_subtask: { method: 'POST', suffix: '/subtasks' },
+  update_task: { method: 'PUT', suffix: '' },
+}
+
 export function client(saved: { token?: unknown }, fetcher: Fetch = fetch) {
   const { token } = connection(saved)
-  return { async read(resource: string, query: Query = {}) {
+  async function send(resource: string, query: Query, write?: { method: string; data: object } | { method: 'DELETE' }) {
     const url = apiUrl(resource)
     for (const [key, value] of Object.entries(query)) if (value !== null && value !== undefined) url.searchParams.set(key, String(value))
+    const hasBody = write && 'data' in write
     let response
     try {
-      response = await fetcher(url.href, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(12000), headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } })
-    } catch { throw Error('Could not reach Asana. Check the network and TLS certificate.') }
+      response = await fetcher(url.href, {
+        method: write?.method ?? 'GET', redirect: 'manual', signal: AbortSignal.timeout(12000),
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, ...(hasBody && { 'Content-Type': 'application/json' }) },
+        body: hasBody ? JSON.stringify({ data: write.data }) : undefined,
+      })
+    } catch {
+      if (write) throw Error('Asana write outcome unknown. Check the task before retrying.')
+      throw Error('Could not reach Asana. Check the network and TLS certificate.')
+    }
     if (!response.ok) {
       await response.body?.cancel()
       if ([401, 403].includes(response.status)) throw Object.assign(Error('Asana rejected the token or denied access. Replace the token in Settings.'), { unauthorized: response.status === 401 })
@@ -56,7 +76,23 @@ export function client(saved: { token?: unknown }, fetcher: Fetch = fetch) {
       if (!isRecord(body)) throw Error()
       return body
     } catch { await reader?.cancel().catch(() => {}); throw Error('Asana did not return valid API JSON, or the response was too large.') }
-  } }
+  }
+  return {
+    read: (resource: string, query: Query = {}) => send(resource, query),
+    async remove(kind: 'task' | 'comment', gid: string) {
+      const collection = kind === 'task' ? 'tasks' : 'stories'
+      await send(`/${collection}/${id(gid)}`, {}, { method: 'DELETE' })
+      return { deleted: true, gid }
+    },
+    async write(request: TaskWrite) {
+      const { task_gid, ...data } = request.input
+      const { method, suffix } = routes[request.method]
+      const body = await send(`/tasks/${id(task_gid)}${suffix}`, { opt_fields: 'gid' }, { method, data })
+      const { gid } = record(body.data)
+      if (typeof gid !== 'string' || !gid) throw Error('Missing Asana result ID. Verify the task before retrying.')
+      return { gid }
+    },
+  }
 }
 
 // Raw, read-only REST endpoints. Preserve API envelopes, values and pagination.

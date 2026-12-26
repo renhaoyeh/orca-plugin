@@ -1,7 +1,7 @@
-import type { McpRead } from '../src/worker'
+import type { McpHandler } from '../src/worker'
 
 export function bridgeDirectory(): string
 export function startMcpBridge(
-  read: McpRead,
+  dispatch: McpHandler,
   directory?: string,
 ): Promise<() => Promise<void>>

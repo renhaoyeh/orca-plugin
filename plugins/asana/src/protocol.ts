@@ -4,7 +4,7 @@ export type AttachmentLink = { id: string; name: string; url: string; hosted: bo
 export type Project = { id: string; name: string; workspaceId?: string; workspaceName?: string }
 export type ConnectionState = { configured: boolean; url: string; workspaceId: string | null; scope?: string; binding?: Project | null; tab?: 'mine' | 'all'; showSubtasks?: boolean; editorSidebar?: EditorSidebar }
 export type Issue = { id: string; title: string; status: string; assignee: string; url: string; section?: string; due?: string; subtasks?: number; attachments?: number; assigneeId?: string; customFields?: { id: string; name: string; type: string; displayValue: string; color?: string }[]; parent?: { id: string; title: string } | null }
-export type IssueDetail = Issue & {
+export type IssueDetail = Omit<Issue, 'attachments'> & {
   description: string; descriptionHtml?: string; images?: { id: string; name: string; url: string }[]
   attachments?: AttachmentLink[]
   comments: { id: string; author: string; authorId?: string | null; authorIdentified?: boolean; authorNamed?: boolean; authorPhoto?: string; text: string; at?: string | null; attachments?: AttachmentLink[] }[]; commentsError: string

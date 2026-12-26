@@ -1,3 +1,4 @@
+import type { DeletePreview } from './confirm-delete.ts'
 import type { Fetch, ResourceId } from './transport.ts'
 import type { ProjectBrowse, TaskBrowse, TaskRow } from './source.ts'
 
@@ -84,9 +85,40 @@ async function readCapped(body: ReadableStream<Uint8Array>, maxBytes: number) {
   }
   return Buffer.concat(chunks)
 }
+export type DeleteRequest =
+  | { method: 'delete_task'; input: { task_gid: string } }
+  | { method: 'delete_comment'; input: { task_gid: string; story_gid: string } }
+
 export function asanaClient(config: { token: string }, request: Fetch = fetch) {
   const token = config.token
+  const rest = api.client(config, request)
   return {
+    write: rest.write,
+    remove: rest.remove,
+    async deletionPreview(action: DeleteRequest): Promise<DeletePreview> {
+      const taskId = action.input.task_gid
+      if (action.method === 'delete_task') {
+        const { data } = await api.getTask(token, taskId, { opt_fields: 'name,projects.name,num_subtasks' }, request)
+        if (data?.gid !== taskId || !data.name || typeof data.num_subtasks !== 'number' || !data.projects) {
+          throw Error('Cannot verify the task for deletion.')
+        }
+        return { kind: 'task', gid: taskId, name: data.name, projects: data.projects.map(p => p.name || p.gid), subtasks: data.num_subtasks }
+      }
+      const gid = action.input.story_gid
+      const [response, user] = await Promise.all([
+        rest.read('/stories/' + encodeURIComponent(gid), { opt_fields: 'resource_subtype,text,target.gid,target.name,created_by.gid,created_by.name' }),
+        api.getUser(token, 'me', { opt_fields: 'gid' }, request),
+      ])
+      const story = record(response.data)
+      const target = record(story.target)
+      const author = record(story.created_by)
+      if (story.gid !== gid || story.resource_subtype !== 'comment_added' || target.gid !== taskId ||
+          typeof target.name !== 'string' || typeof story.text !== 'string') throw Error('Cannot verify this comment on the specified task.')
+      if (!user.data?.gid || author.gid !== user.data.gid || typeof author.name !== 'string') {
+        throw Error('Only comments created by the connected Asana user can be deleted.')
+      }
+      return { kind: 'comment', gid, taskId, task: target.name, author: author.name, text: story.text }
+    },
     async image(gid: string) {
       const file = (await api.getAttachment(token, id(gid), { opt_fields: 'resource_subtype,download_url,size' }, request)).data
       const maxBytes = 8 * 1024 * 1024

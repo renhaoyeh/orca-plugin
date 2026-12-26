@@ -1,6 +1,6 @@
 # Asana
 
-Read-only Asana task browser in Orca's sidebar and editor area. The view follows Orca's
+Asana task browser with Agent read and write tools in Orca's sidebar and editor area. The view follows Orca's
 light or dark setting and uses a dedicated stylesheet for the project list,
 task details, and loading placeholders.
 
@@ -64,7 +64,7 @@ share the task detail layout.
 ## Source layout
 
 The Asana implementation builds on herdr-zed's Asana source and API modules.
-In Orca, `src/transport.ts` owns bounded GET requests and typed REST endpoints.
+In Orca, `src/transport.ts` owns bounded GET, POST and PUT requests and typed REST endpoints.
 `src/source.ts` owns project typeahead, open-task policy, Mine membership, pagination
 and comment filtering. `src/client.ts` maps those records to the panel and MCP models.
 
@@ -87,7 +87,7 @@ Requires Orca 1.4.259+ and its trusted Node worker. Host capabilities:
 - `agent:launch`: list installed Agents and launch a new Agent in the current workspace
   only after the person reviews the prompt and clicks Launch.
 
-The worker uses read-only Node fetch outside host capability enforcement, only to
+The worker uses Node fetch outside host capability enforcement, only to
 `https://app.asana.com/api/1.0`. Every request rejects redirects, uses normal TLS,
 has a 12-second timeout and a 4 MiB JSON-response limit. API errors do not echo bodies,
 headers or tokens. No terminal/agent permissions and no herdr-zed credential migration.
@@ -95,7 +95,7 @@ headers or tokens. No terminal/agent permissions and no herdr-zed credential mig
 Preview text is bounded to 16,000 notes characters, 30 comments and 30 recent Activity
 events of 1,500 characters each; shortening is marked. Images and attachments are not downloaded.
 
-## Read-only MCP tools
+## MCP tools
 
 - `get_current_task` reads the latest task selection from the sidebar or editor
   in the caller's Orca workspace.
@@ -109,6 +109,33 @@ events of 1,500 characters each; shortening is marked. Images and attachments ar
   `null`), assignee, due date, project and completion state.
 - `get_task` reads a task by `task_gid`, including completed tasks. Its reply includes
   the description, assignee, due date, and recent task history.
+
+- `add_comment` posts plain `text` unchanged to `task_gid` as the connected user.
+- `create_subtask` creates a child under `task_gid` with a required `name` and optional
+  `notes`, `assignee` (GID or `me`) and `due_on` (YYYY-MM-DD).
+- `update_task` changes only the supplied fields on `task_gid`. Supply at least one
+  of those four fields. Notes replace the description. Use null to clear the assignee or due date.
+
+- `delete_task` requests deletion of a single task or subtask by `task_gid`.
+- `delete_comment` requires both `task_gid` and `story_gid` (the comment's `id`
+  from a detail tool). Only the connected account's own comments are eligible.
+
+Each deletion requests a confirmation form in the connected MCP client, such as
+Orca Chat. The user must explicitly select the confirmation checkbox and submit
+within 40 seconds. A declined, cancelled or unsupported form, a disconnected client
+or a changed preview prevents deletion. There is no OS dialog fallback.
+Only one prompt can be active. No tool argument can approve a deletion. Use a
+trusted MCP client because the client presents the form and returns the decision.
+Deletion returns `deleted` and `gid`. Do not retry an uncertain outcome automatically.
+
+To test the client form without contacting Asana, call `delete_task` with
+`{"task_gid":"1","dry_run":true}` or `delete_comment` with
+`{"task_gid":"1","story_gid":"2","dry_run":true}`. The simulated response
+includes `confirmed` and always returns `deleted: false`.
+
+Writes return the affected story or task GID. They use the saved account's permissions
+and can target tasks outside the selected project. Refresh open views to see changes.
+Check the task before retrying a write whose outcome is uncertain.
 
 Pass Asana GIDs as strings. The list tools read one page at a time. Pass a non-null
 `next_cursor` back as `cursor` with the same filters, even if the last page was empty.

@@ -3,8 +3,9 @@ import { isAbsolute, join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { validId, type ConnectionState, type EditorTask, type Issue, type IssueDetail, type Page, type Project } from './protocol'
 import { requestCache } from './request-cache'
-import { asanaClient } from './client.ts'
-import { connection } from './transport.ts'
+import { deletionMessage } from './confirm-delete.ts'
+import { asanaClient, type DeleteRequest } from './client.ts'
+import { connection, type TaskWrite } from './transport.ts'
 import { installedAgents, launchAgent, runOrcaCli } from './agent-launch.ts'
 import { record } from './json.ts'
 import { parseBindings } from './schema.ts'
@@ -39,7 +40,7 @@ async function workspaceScope(orca: OrcaWorkerApi) {
   if (!context?.workspaceId) return 'source:asana'
   return (await workspaceSnapshot(orca, context.workspaceId)).scope
 }
-type AsanaClient = Pick<ReturnType<typeof asanaClient>, 'browseProjects' | 'browseTasks'> & {
+type AsanaClient = Pick<ReturnType<typeof asanaClient>, 'browseProjects' | 'browseTasks' | 'write' | 'deletionPreview' | 'remove'> & {
   projects(cursor: null, query: string): Promise<Page<Project>>
   projectInfo(id: string): Promise<Project>
   issues(project: string, cursor: string | null, scope: 'mine' | 'all'): Promise<Page<Issue>>
@@ -50,12 +51,14 @@ type AsanaClient = Pick<ReturnType<typeof asanaClient>, 'browseProjects' | 'brow
 }
 export type McpCaller = { cwd: string; workspaceId?: string }
 type McpRequest =
+  | (DeleteRequest & { signal: AbortSignal; confirm: (message: string, signal: AbortSignal) => Promise<boolean> })
+  | TaskWrite
   | { method: 'current' }
   | { method: 'projects'; input: { query: string; workspace_gid?: string; cursor?: string } }
   | { method: 'tasks'; input: { project_gid?: string; workspace_gid?: string; cursor?: string; assigned_to_me: boolean; include_completed: boolean } }
   | { method: 'detail'; input: { task_gid: string } }
-export type McpRead = (caller: McpCaller, request: McpRequest) => Promise<
-  IssueDetail | null | Awaited<ReturnType<AsanaClient['browseProjects'] | AsanaClient['browseTasks']>>>
+export type McpHandler = (caller: McpCaller, request: McpRequest) => Promise<
+  IssueDetail | null | { deleted: false; gid: string } | Awaited<ReturnType<AsanaClient['remove'] | AsanaClient['write'] | AsanaClient['browseProjects'] | AsanaClient['browseTasks']>>>
 
 const mcpDetailOptions = { includeAllComments: true, includeImages: false, includeAuthorPhotos: false }
 async function mcpSelectionKey(workspaceId: string, scope: string, project: string) {
@@ -89,7 +92,7 @@ export function createWorker(
   makeClient: (config: ReturnType<typeof connection>) => AsanaClient = asanaClient,
   readScope = workspaceScope,
   runCli: (args: string[], signal?: AbortSignal) => Promise<unknown> = runOrcaCli,
-  startBridge?: (read: McpRead) => Promise<() => Promise<void>>,
+  startBridge?: (dispatch: McpHandler) => Promise<() => Promise<void>>,
 ) {
   return async function activate(orca: OrcaWorkerApi) {
     async function agentWorkspace(expectedWorkspaceId?: string) {
@@ -107,6 +110,7 @@ export function createWorker(
       return parseBindings((await orca.host.call('storage.get', { key: 'bindings.v1' })).value)
     }
     let saving = false
+    let deleting = false
     const maxAge = 2 * 60_000
     const projects = requestCache<Page<Project>>(maxAge, 32)
     const issues = requestCache<Page<Issue>>(maxAge, 24)
@@ -304,7 +308,7 @@ export function createWorker(
         ? next({ ...event, env: { ...event.env, ASANA_ORCA_WORKSPACE_ID: event.workspaceId } }) : next(event))
       return startBridge(async (caller, request) => {
         const { workspaces, truncated } = await orca.host.call('workspace.list', {})
-        if (truncated) throw Error('Workspace list is incomplete. Cannot safely read Asana from this Agent.')
+        if (truncated) throw Error('Workspace list is incomplete. Cannot safely access Asana from this Agent.')
         const cwd = await cwdPath(caller.cwd)
         const local = workspaces.filter(row => !row.hostId || row.hostId === 'local')
         const matches = (await Promise.all(local.map(async row => (await cwdPath(row.path)) === cwd ? row : null))).filter(row => row !== null)
@@ -312,13 +316,36 @@ export function createWorker(
           ? matches.find(row => row.id === caller.workspaceId)
           : matches.length === 1 ? matches[0] : undefined
         if (caller.workspaceId !== undefined && !workspace) throw Error('The specified Orca workspace does not match this Agent directory.')
-        if (!workspace) throw Error('Open this Agent in an unambiguous Orca workspace on the same host to read Asana.')
+        if (!workspace) throw Error('Open this Agent in an unambiguous Orca workspace on the same host to access Asana.')
         if (request.method !== 'current') {
           const config = await saved()
           if (!config) throw Error('Connect an Asana API token first.')
           const client = makeClient(config)
           let result
           switch (request.method) {
+            case 'delete_task':
+            case 'delete_comment': {
+              if (deleting) throw Error('Another Asana deletion is awaiting confirmation.')
+              deleting = true
+              try {
+                const preview = await client.deletionPreview(request)
+                request.signal.throwIfAborted()
+                if (await request.confirm(deletionMessage(preview), request.signal) !== true) return { deleted: false, gid: preview.gid }
+                request.signal.throwIfAborted()
+                const current = await client.deletionPreview(request)
+                if (JSON.stringify(current) !== JSON.stringify(preview) || (await saved())?.token !== config.token) {
+                  throw Error('Asana item or connection changed. Nothing was deleted.')
+                }
+                request.signal.throwIfAborted()
+                try { return await client.remove(preview.kind, preview.gid) }
+                finally { clearRequests() }
+              } finally { deleting = false }
+            }
+            case 'add_comment':
+            case 'create_subtask':
+            case 'update_task':
+              try { return await client.write(request) }
+              finally { clearRequests() }
             case 'projects': result = await client.browseProjects(request.input); break
             case 'tasks': result = await client.browseTasks(request.input); break
             case 'detail': result = await client.detail(request.input.task_gid, null, mcpDetailOptions); break
@@ -357,8 +384,8 @@ export function createWorker(
 }
 let closeBridge: (() => Promise<void>) | undefined
 export default async function activate(orca: OrcaWorkerApi) {
-  closeBridge = await createWorker(undefined, undefined, undefined, async read => {
-    try { const { startMcpBridge } = await import('../mcp/bridge.mjs'); return await startMcpBridge(read) }
+  closeBridge = await createWorker(undefined, undefined, undefined, async dispatch => {
+    try { const { startMcpBridge } = await import('../mcp/bridge.mjs'); return await startMcpBridge(dispatch) }
     catch (cause) { const failure = record(cause); const reason = 'code' in failure ? String(failure.code) : 'bridge startup failed'; orca.log(`Asana MCP could not start (${reason}). Check MCP dependencies and reload the plugin.`); return async () => {} }
   })(orca)
 }

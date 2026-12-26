@@ -10,7 +10,7 @@ export function bridgeDirectory() {
   return join(homedir(), '.orca-asana-mcp')
 }
 
-export async function startMcpBridge(read, directory = bridgeDirectory()) {
+export async function startMcpBridge(dispatch, directory = bridgeDirectory()) {
   const key = randomBytes(32).toString('hex')
   const sockets = new Set()
   const listener = createServer(socket => {
@@ -34,7 +34,11 @@ export async function startMcpBridge(read, directory = bridgeDirectory()) {
       socket.off('data', authenticate)
       socket.unshift(pending.subarray(end + 1))
       pending = null
-      const server = createMcpServer(request => read(hello, request))
+      const session = new AbortController()
+      socket.once('close', () => session.abort())
+      const server = createMcpServer(request => dispatch(hello, request.signal
+        ? { ...request, signal: AbortSignal.any([request.signal, session.signal]) }
+        : request))
       const transport = new StdioServerTransport(socket, socket, { maxBufferSize: 1024 * 1024 })
       socket.once('close', () => { void server.close().catch(() => {}) })
       void server.connect(transport).then(() => socket.resume(), () => socket.destroy())

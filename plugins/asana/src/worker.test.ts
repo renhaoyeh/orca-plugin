@@ -3,13 +3,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { PanelRequestContext } from 'orca/worker'
-import { createWorker, type McpRead } from './worker'
+import { deletionMessage } from './confirm-delete.ts'
+import { createWorker, type McpHandler } from './worker'
 import { detail as exampleDetail } from './fixtures'
 import { asanaClient } from './client.ts'
 import { createPanelState } from './panel-state'
 import { readEditorTask } from './protocol'
 import { record } from './json'
-const fake = { image: async () => '', subtasks: async () => [], validate: async () => { throw Error('Original Asana token save does not validate over the network') }, projects: async () => ({ items: [], next: null }), issues: async () => ({ items: [], next: null }), detail: async () => exampleDetail, projectInfo: async (id: string) => ({ id, name: 'Asana project', workspaceId: '1' }),
+const fake = {
+  async attachmentFile(): Promise<never> { throw Error('Unexpected attachment download') },
+  async deletionPreview(): Promise<never> { throw Error('Unexpected delete preview') },
+  async remove(): Promise<never> { throw Error('Unexpected deletion') },
+  write: async () => ({ gid: '123' }), image: async () => '', subtasks: async () => [], validate: async () => { throw Error('Original Asana token save does not validate over the network') }, projects: async () => ({ items: [], next: null }), issues: async () => ({ items: [], next: null }), detail: async () => exampleDetail, projectInfo: async (id: string) => ({ id, name: 'Asana project', workspaceId: '1' }),
   browseProjects: async () => ({ projects: [], next_cursor: null }), browseTasks: async () => ({ tasks: [], next_cursor: null }),
 }
 const input = { url: '', token: 'test-only-token' }
@@ -218,7 +223,7 @@ async function mcpHarness(path: string, makeClient: typeof asanaClient | ((kind:
       throw Error(`Unexpected host call: ${method}`)
     } },
   }
-  let readMcp!: McpRead
+  let readMcp!: McpHandler
   await createWorker(makeClient as any, async () => scope, runCli, async read => {
     readMcp = read
     handlers.readTask = caller => read(caller, { method: 'current' })
@@ -371,6 +376,94 @@ test('MCP rejects a selection change while Asana detail is loading', async () =>
   await harness.handlers['tasks.selection.save']({ workspaceId: 'ws-a', scope, project: '12', id: '43' })
   release(exampleDetail)
   await assert.rejects(result, /selection.*changed/)
+})
+
+test('deletion prompts omit metadata and only mention existing subtasks', () => {
+  assert.equal(deletionMessage({ kind: 'task', gid: '42', name: '測試子任務', projects: ['QA'], subtasks: 0 }), '確定要刪除「測試子任務」嗎？')
+  const preview = deletionMessage({ kind: 'comment', gid: '9', taskId: '42', task: 'Test', author: 'Pat', text: 'hello\n$(exit)' })
+  assert.equal(preview, '確定要刪除這則留言嗎？\n\n「hello $(exit)」')
+})
+
+test('deletion verifies task and own comment, prompts once per item and never retries', async () => {
+  const deleted: string[] = []
+  const dialogs: string[] = []
+  let author = '7', subtype = 'comment_added', title = 'Fix crash'
+  const makeClient = (config: { token: string }) => asanaClient(config, async (url, init) => {
+    const path = new URL(url).pathname
+    if (init.method === 'DELETE') {
+      assert.equal(init.body, undefined)
+      assert.equal(init.redirect, 'manual')
+      deleted.push(path)
+      return Response.json({ data: {} })
+    }
+    if (path.endsWith('/users/me')) return Response.json({ data: { gid: '7' } })
+    if (path.endsWith('/tasks/42')) return Response.json({ data: { gid: '42', name: title, projects: [{ gid: '2', name: 'QA' }], num_subtasks: 3 } })
+    if (path.endsWith('/stories/55')) return Response.json({ data: {
+      gid: '55', resource_subtype: subtype, text: 'Ready', created_by: { gid: author, name: 'Sam' }, target: { gid: '42', name: title },
+    } })
+    throw Error('Unexpected URL')
+  })
+  let answer: () => boolean | Promise<boolean> = () => false
+  const harness = await mcpHarness('C:/repo', makeClient)
+  const confirm = async (message: string) => {
+    dialogs.push(message)
+    return answer()
+  }
+  const caller = { cwd: 'C:/repo', workspaceId: 'ws-a' }
+  const controller = new AbortController()
+  const task = () => harness.readMcp(caller, { method: 'delete_task', input: { task_gid: '42' }, confirm, signal: controller.signal })
+  const comment = (task_gid = '42') => harness.readMcp(caller, { method: 'delete_comment', input: { task_gid, story_gid: '55' }, confirm, signal: controller.signal })
+  await assert.rejects(comment('43'), /verify/)
+  author = '8'
+  await assert.rejects(comment(), /connected Asana user/)
+  author = '7'
+  subtype = 'assigned'
+  await assert.rejects(comment(), /verify/)
+  subtype = 'comment_added'
+  assert.equal(dialogs.length, 0)
+  assert.deepEqual(await comment(), { deleted: false, gid: '55' })
+  assert.equal(dialogs[0], '確定要刪除這則留言嗎？\n\n「Ready」')
+  answer = () => { title = 'Changed'; return true }
+  await assert.rejects(task(), /changed/)
+  assert.equal(dialogs[1], '確定要刪除「Fix crash」嗎？\n此任務包含 3 個子任務。')
+  answer = () => { harness.setToken('different'); return true }
+  await assert.rejects(comment(), /changed/)
+  assert.deepEqual(deleted, [])
+  answer = async () => {
+    await assert.rejects(comment(), /Another Asana deletion/)
+    return true
+  }
+  await task()
+  answer = () => true
+  await comment()
+  answer = () => { controller.abort(); return true }
+  await assert.rejects(task(), /abort/i)
+  assert.deepEqual(deleted, ['/api/1.0/tasks/42', '/api/1.0/stories/55'])
+})
+
+test('MCP writes require a matching workspace and invalidate cached subtasks', async () => {
+  let reads = 0
+  const writes: string[] = []
+  const harness = await mcpHarness('C:/repo', () => ({
+    ...fake,
+    async subtasks() { reads++; return [] },
+    async write(request: Parameters<ReturnType<typeof asanaClient>['write']>[0]) {
+      writes.push(request.input.task_gid)
+      return { gid: '99' }
+    },
+  }))
+  const load = () => harness.handlers['issues.subtasks']({ id: '42' })
+  await load()
+  await load()
+  assert.equal(reads, 1)
+  const create = (cwd: string) => harness.readMcp({ cwd, workspaceId: 'ws-a' }, {
+    method: 'create_subtask', input: { task_gid: '42', name: 'Test' },
+  })
+  await assert.rejects(create('C:/elsewhere'), /does not match/)
+  assert.deepEqual(await create('C:/repo'), { gid: '99' })
+  assert.deepEqual(writes, ['42'])
+  await load()
+  assert.equal(reads, 2)
 })
 
 test('MCP browse tools authorize the caller and discard results after a token change', async () => {
