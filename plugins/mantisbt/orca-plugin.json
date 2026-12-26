@@ -4,7 +4,7 @@
   "name": "MantisBT",
   "icon": "assets/mantisbt.png",
   "version": "0.2.3",
-  "description": "Browse MantisBT issues and let an Orca Agent read the issue selected in the sidebar.",
+  "description": "Browse MantisBT issues and let an Orca Agent read and comment on the issue selected in the sidebar.",
   "engines": { "orca": ">=1.4.276" },
   "execution": "trusted-worker",
   "pluginApi": 1,

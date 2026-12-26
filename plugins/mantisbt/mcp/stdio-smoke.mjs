@@ -11,16 +11,31 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { mantisClient } from '../src/client.ts'
 import { startMcpBridge } from './bridge.mjs'
 
-test('Orca launch command reads live sidebar state through the authenticated MCP bridge', { timeout: 15_000 }, async t => {
+test('Orca launch command reads live sidebar state and posts issue comments through the MCP bridge', { timeout: 15_000 }, async t => {
   const token = 'local-fixture-token'
   const issue = { id: 42, summary: 'Login redirect', project: { id: 12, name: 'Demo' },
     status: { id: 80, name: 'resolved' }, description: 'Redirect target is wrong.',
     notes: [{ id: 1, text: 'Updated', reporter: { name: 'Tester' } }] }
   const requests = []
-  const fixture = createServer((request, response) => {
+  const comments = []
+  const fixture = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost')
     requests.push({ method: request.method, path: url.pathname, query: url.searchParams, auth: request.headers.authorization })
     response.setHeader('content-type', 'application/json')
+    if (request.method === 'POST' && /^\/api\/rest\/issues\/(42|43)\/notes$/.test(url.pathname)) {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      const { text } = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      comments.push({ path: url.pathname, text, contentType: request.headers['content-type'] })
+      if (url.pathname.endsWith('/43/notes')) {
+        response.writeHead(202).end()
+      } else {
+        const note = { id: 2, text }
+        issue.notes.push(note)
+        response.writeHead(201).end(JSON.stringify({ note, issue }))
+      }
+      return
+    }
     const fixtures = {
       '/api/rest/projects': { projects: [{ id: 12, name: 'Demo', subprojects: [{ id: 13, name: 'Product' }] }] },
       '/api/rest/config': { configs: [{ option: 'bug_resolved_status_threshold', value: 80 }] },
@@ -61,8 +76,10 @@ test('Orca launch command reads live sidebar state through the authenticated MCP
   t.after(() => client.close())
   await client.connect(transport)
   const { tools } = await client.listTools()
-  assert.deepEqual(tools.map(tool => tool.name), ['get_current_issue', 'list_projects', 'list_issues', 'get_issue'])
-  assert.ok(tools.every(tool => tool.annotations.readOnlyHint))
+  assert.deepEqual(tools.map(tool => tool.name), ['get_current_issue', 'list_projects', 'list_issues', 'get_issue', 'add_issue_comment'])
+  assert.ok(tools.slice(0, -1).every(tool => tool.annotations.readOnlyHint))
+  assert.equal(tools.at(-1).annotations.readOnlyHint, false)
+  assert.equal(tools.at(-1).annotations.idempotentHint, false)
 
   async function read(name, args) {
     const result = await client.callTool({ name, arguments: args })
@@ -84,10 +101,27 @@ test('Orca launch command reads live sidebar state through the authenticated MCP
   assert.deepEqual(await read('get_current_issue', {}), { issue: null })
   selected = detail
   assert.equal((await read('get_current_issue', {})).issue.id, '42')
+  assert.deepEqual(await read('add_issue_comment', { text: '測試通過\nCompleted' }),
+    { issue_id: '42', status: 'posted', note_id: '2' })
+  assert.equal((await read('get_issue', { issue_id: 42 })).comments.at(-1).text, '測試通過\nCompleted')
+  selected = { ...detail, url: 'https://another-mantis.example/view.php?id=42' }
+  const wrongServer = await client.callTool({ name: 'add_issue_comment', arguments: { text: 'Wrong server' } })
+  assert.equal(wrongServer.isError, true)
+  assert.match(wrongServer.content[0].text, /connection changed/)
   selected = { ...detail, id: '43' }
   assert.equal((await read('get_current_issue', {})).issue.id, '43')
   selected = null
   assert.deepEqual(await read('get_current_issue', {}), { issue: null })
+  assert.deepEqual(await read('add_issue_comment', { issue_id: 43, text: 'Needs review' }),
+    { issue_id: '43', status: 'pending_moderation' })
+  for (const args of [{ text: 'No selection' }, { issue_id: 42, text: '   ' }, { issue_id: '../42', text: 'Invalid ID' }]) {
+    const rejected = await client.callTool({ name: 'add_issue_comment', arguments: args })
+    assert.equal(rejected.isError, true)
+  }
+  assert.deepEqual(comments, [
+    { path: '/api/rest/issues/42/notes', text: '測試通過\nCompleted', contentType: 'application/json' },
+    { path: '/api/rest/issues/43/notes', text: 'Needs review', contentType: 'application/json' },
+  ])
   const missing = await client.callTool({ name: 'get_issue', arguments: { issue_id: 999 } })
   assert.equal(missing.isError, true)
   assert.doesNotMatch(missing.content[0].text, /local-fixture-token/)
@@ -95,5 +129,5 @@ test('Orca launch command reads live sidebar state through the authenticated MCP
   const invalid = await client.callTool({ name: 'get_issue', arguments: { issue_id: '../42' } })
   assert.equal(invalid.isError, true)
   assert.equal(requests.length, count)
-  assert.ok(requests.every(item => item.method === 'GET' && item.auth === token))
+  assert.ok(requests.every(item => item.auth === token))
 })

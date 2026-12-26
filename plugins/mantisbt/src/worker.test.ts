@@ -3,12 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createWorker } from './worker'
+import type { MantisClient } from './worker'
 import { detail } from './fixtures'
 import { pmPriorityOptions, priorityColor, priorityLabel } from './fields'
 import { createPanelState } from './panel-state'
 import { readEditorIssue } from './protocol'
 import { record } from './json'
-const fake = { image: async () => { throw Error('Unexpected image request') }, issuesPage: async () => ({ items: [], next: null }), subtasks: async () => [], projects: async () => ({ items: [], next: null }), issues: async () => ({ items: [], next: null }), detail: async () => detail, projectInfo: async (id: string) => ({ id, name: 'MantisBT project', workspaceId: id }), projectFields: async () => detail.customFields }
+const fake = { addIssueComment: async () => { throw Error('Unexpected comment request') }, image: async () => { throw Error('Unexpected image request') }, issuesPage: async () => ({ items: [], next: null }), subtasks: async () => [], projects: async () => ({ items: [], next: null }), issues: async () => ({ items: [], next: null }), detail: async () => detail, projectInfo: async (id: string) => ({ id, name: 'MantisBT project', workspaceId: id }), projectFields: async () => detail.customFields }
 const input = { url: 'https://mantis.example.test', token: 'test-only-token' }
 const capabilities = ['secrets:own', 'storage:own', 'workspace:read']
 
@@ -94,7 +95,7 @@ test('opens an exact issue in the editor and leaves the sidebar selection intact
     await rm(directory, { recursive: true, force: true })
   }
 })
-test('MCP current issue shares the sidebar selection and credentials for the calling workspace', async () => {
+test('MCP uses the calling workspace selection and refreshes cached issue data after posting', async () => {
   const workspaces = [
     { id: 'ws-1', path: 'C:/first', hostId: 'local', kind: 'worktree' as const, name: 'First', branch: 'main' },
     { id: 'ws-2', path: 'C:/second', hostId: 'local', kind: 'worktree' as const, name: 'Second', branch: 'main' },
@@ -105,13 +106,21 @@ test('MCP current issue shares the sidebar selection and credentials for the cal
     'project.list': { projects: [], truncated: false },
   } })
   let current: (caller: { cwd: string }) => Promise<unknown> = async () => { throw Error('Bridge not started') }
+  let mcpApi: () => Promise<MantisClient> = async () => { throw Error('Bridge not started') }
+  let notes = detail.comments
   const worker = await mountWorker({ default: async orca => {
     await createWorker(config => ({
       ...fake, detail: async id => {
         assert.equal(config.token, input.token)
-        return { ...detail, id }
+        return { ...detail, id, comments: notes }
       },
-    }), undefined, undefined, async (_api, currentIssue) => {
+      addIssueComment: async ({ issueId, text }) => {
+        assert.equal(issueId, '42')
+        notes = [...notes, { id: '2', text, author: 'Tester', at: '' }]
+        return { status: 'posted', note_id: '2' }
+      },
+    }), undefined, undefined, async (api, currentIssue) => {
+      mcpApi = api
       current = currentIssue
       return async () => {}
     })(orca)
@@ -127,6 +136,9 @@ test('MCP current issue shares the sidebar selection and credentials for the cal
   await assert.rejects(current({ cwd: 'C:/outside' }), /Open this Agent/)
   await worker.request('issues.selection.save', { ...selection, id: '43' })
   assert.deepEqual(await current(caller), { ...detail, id: '43' })
+  assert.deepEqual((await worker.request('issues.detail', { id: '42' })).comments, detail.comments)
+  await (await mcpApi()).addIssueComment({ issueId: '42', text: 'Test result' })
+  assert.equal((await worker.request('issues.detail', { id: '42' })).comments.at(-1)?.text, 'Test result')
   await worker.request('issues.selection.save', { ...selection, id: null })
   assert.equal(await current(caller), null)
   await worker.deactivate()

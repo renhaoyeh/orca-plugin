@@ -42,6 +42,12 @@ export function mantisClient(config: Connection, request: Fetch = fetch) {
     return item
   }
   return {
+    async addIssueComment({ issueId, text, expectedIssueUrl }: { issueId: string; text: string; expectedIssueUrl?: string }) {
+      if (expectedIssueUrl !== undefined && expectedIssueUrl !== source.issueUrl(config, issueId)) {
+        throw Error('The MantisBT connection changed. Resolve the selected issue again before posting.')
+      }
+      return api.client(config, request).addIssueComment(id(issueId), text)
+    },
     async image(issueId: string, fileId: string) {
       issueId = id(issueId)
       fileId = id(fileId)

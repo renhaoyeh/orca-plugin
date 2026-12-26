@@ -48,6 +48,7 @@ async function workspaceScope(orca: OrcaWorkerApi, caller?: McpCaller, workspace
   return JSON.stringify([project?.hostId || row.hostId || 'local', (project?.path || row.path).replace(/\\/g, '/').replace(/\/+$/, '')])
 }
 export type MantisClient = {
+  addIssueComment: ReturnType<typeof mantisClient>['addIssueComment']
   image(issueId: string, fileId: string): Promise<string>
   issuesPage: ReturnType<typeof mantisClient>['issuesPage']
   projects(cursor: null, query: string): Promise<Page<Project>>
@@ -288,7 +289,16 @@ export function createWorker(
       orca.hooks.on('agent.launch.before', (event, next) => event.workspaceId
         ? next({ ...event, env: { ...event.env, MANTISBT_ORCA_WORKSPACE_ID: event.workspaceId } })
         : next(event))
-      return startBridge(api, async caller => {
+      return startBridge(async () => {
+        const mantis = await api()
+        return {
+          ...mantis,
+          async addIssueComment(input) {
+            try { return await mantis.addIssueComment(input) }
+            finally { clearRequests() }
+          },
+        }
+      }, async caller => {
         const { scope, binding } = await state(caller)
         if (!scope || !binding) return null
         const { id } = await readSelection({ scope, project: binding.id })

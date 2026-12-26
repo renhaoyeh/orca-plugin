@@ -61,7 +61,7 @@ async function resolvedThreshold(connection: Connection, project: ResourceId, re
 }
 
 const relationships = (issue: Issue, type: string) => (issue.relationships || []).filter(relation => relation.type?.name === type);
-const issueUrl = (connection: Connection, issue: ResourceId) => `${normalizeUrl(connection.url)}/view.php?id=${id(issue)}`;
+export const issueUrl = (connection: Connection, issue: ResourceId) => `${normalizeUrl(connection.url)}/view.php?id=${id(issue)}`;
 const customField = (entry: CustomField) => ({ gid: String(entry.field?.id ?? entry.id), name: entry.field?.name || entry.name || 'Custom field',
   type: entry.type || 'text', value: entry.value ?? null,
   displayValue: Array.isArray(entry.value) ? entry.value.join(', ') : String(entry.value ?? ''),

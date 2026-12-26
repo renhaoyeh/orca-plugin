@@ -76,12 +76,11 @@ characters each, with a shortening notice. History is in memory and limited to 3
 
 Not ported: wide table, in-list child expansion,
 original on-disk issue caches, attachment downloads or Tasks import.
-No remote writes, agents, dispatch or terminal operations.
 
 ## Source and access
 
 The MantisBT implementation builds on herdr-zed's MantisBT source and API modules.
-In Orca, `src/transport.ts` owns bounded GET requests and typed REST endpoints.
+In Orca, `src/transport.ts` owns bounded REST requests and typed endpoints.
 `src/source.ts` owns field definitions, the server-resolved threshold, filters, paging
 and relationships. `src/client.ts` maps those records to the panel and MCP models.
 
@@ -97,8 +96,8 @@ The trusted Node worker requires:
 
 Node fetch runs outside host capability enforcement, with the user's machine access.
 It sends a token only to the explicitly configured Mantis server, tries raw then Bearer
-auth on 401/403, refuses redirects and escaped API paths, has a 12-second per-request
-timeout, and does not echo response bodies or tokens in errors. The project list returns all
+auth on 401/403 for reads and on 401 for comment posts, refuses redirects and escaped API paths,
+has a 12-second per-request timeout, and does not echo response bodies or tokens in errors. The project list returns all
 accessible projects with metadata in one response and has a 32 MiB limit. Other API responses
 have a 4 MiB limit. HTTP is permitted for legacy servers but visibly warns that tokens are
 unencrypted.
@@ -119,6 +118,14 @@ worker. The worker passes only tool results back to the Agent.
   `next_page` when present, even if the page contains no issues.
 - `get_issue` reads an issue by ID, including a resolved issue, with its description,
   reproduction steps, recent comments and attachment names.
+- `add_issue_comment` posts `text` as the connected MantisBT account. Omit `issue_id` to
+  use the selected issue in the Agent's workspace, or provide it to target a specific issue.
+  MantisBT applies the account's permissions and the server's default comment visibility.
+  The tool reports whether the comment was posted or accepted for moderation. If the write
+  times out, read the issue before trying again to avoid duplicate comments.
+  **Verification status:** The Windows development plugin lists the tool, and the MCP
+  integration test exercises comment posting against a local HTTP fixture. Posting to a
+  real MantisBT server and verifying that the comment appears on the issue are still pending.
 
 For a development folder, install the dependencies on the Orca host with Node.js
 22+ from the repository root:

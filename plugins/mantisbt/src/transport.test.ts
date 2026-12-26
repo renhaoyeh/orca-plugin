@@ -62,3 +62,12 @@ test('distinguishes unreadable, empty, HTML and malformed API responses without 
     await assert.rejects(api.read('/users/me'), (error: Error & { status?: number }) => message.test(error.message) && !error.message.includes(saved.token))
   }
 })
+
+test('a comment POST is sent once when its outcome is uncertain', async () => {
+  for (const send of [() => { throw Error(saved.token) }, () => new Response(saved.token, { status: 502 })]) {
+    let attempts = 0
+    const api = client(saved, async () => { attempts++; return send() })
+    await assert.rejects(api.addIssueComment('42', 'Test result'), /may have been posted/)
+    assert.equal(attempts, 1)
+  }
+})
