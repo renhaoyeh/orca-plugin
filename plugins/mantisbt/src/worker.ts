@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
+import type { HostMethods } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { validIssueId, type ConnectionState, type EditorIssue, type FieldOption, type Issue, type IssueDetail, type Page, type Project } from './protocol'
 import { storageKey } from './storage-key.ts'
@@ -28,24 +29,53 @@ async function normalizedPath(value: string) {
   const path = value.replace(/\\/g, '/').replace(/\/+$/, '') || '/'
   return process.platform === 'win32' ? path.toLowerCase() : path
 }
-async function workspaceScope(orca: OrcaWorkerApi, caller?: McpCaller, workspaceId?: string | null) {
-  const targetId = !caller && workspaceId === undefined ? (await orca.host.call('workspace.readContext', {}))?.workspaceId : workspaceId
-  if (!caller && !targetId) return 'source:mantisbt'
+type Workspace = HostMethods['workspace.list']['result']['workspaces'][number]
+
+function workspacePath(value: string) {
+  return value.replace(/\\/g, '/').replace(/\/+$/, '')
+}
+
+// Orca can supply repoId::path even when workspace.list uses identity:wt2:...
+function resolveWorkspace(rows: Workspace[], id: string) {
+  const direct = rows.find(row => row.id === id)
+  if (direct) return direct
+  const separator = id.indexOf('::')
+  if (separator <= 0) return
+  const project = id.slice(0, separator)
+  const path = workspacePath(id.slice(separator + 2))
+  const windows = /^[A-Za-z]:\//.test(path) || path.startsWith('//')
+  if (!windows && !path.startsWith('/')) return
+  const matches = rows.filter(row => {
+    if (row.kind !== 'worktree' || row.projectId !== project) return false
+    const candidate = workspacePath(row.path)
+    return windows ? candidate.toLowerCase() === path.toLowerCase() : candidate === path
+  })
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+async function workspaceRows(orca: OrcaWorkerApi) {
   const list = await orca.host.call('workspace.list', {})
   if (list.truncated) throw Error('Workspace list is incomplete. Cannot safely bind a MantisBT project.')
-  const cwd = caller ? await normalizedPath(caller.cwd) : null
-  const local = caller ? list.workspaces.filter(row => !row.hostId || row.hostId === 'local') : []
-  const localMatches = (await Promise.all(local.map(async row => (await normalizedPath(row.path)) === cwd ? row : null))).filter(row => row !== null)
-  const row = caller
-    ? localMatches.find(row => row.id === caller.workspaceId) ?? (localMatches.length === 1 ? localMatches[0] : undefined)
-    : list.workspaces.find(row => row.id === targetId)
-  if (caller && !row) throw Error('Open this Agent in an Orca workspace on the same host to read the selected MantisBT issue.')
-  if (!row) throw Error('Workspace changed. Reopen MantisBT.')
+  return list.workspaces
+}
+
+async function callerWorkspace(rows: Workspace[], caller: McpCaller) {
+  const cwd = await normalizedPath(caller.cwd)
+  const local = rows.filter(row => !row.hostId || row.hostId === 'local')
+  const matches = (await Promise.all(local.map(async row => (await normalizedPath(row.path)) === cwd ? row : null))).filter(row => row !== null)
+  const row = caller.workspaceId !== undefined ? resolveWorkspace(matches, caller.workspaceId)
+    : matches.length === 1 ? matches[0] : undefined
+  if (!row) throw Error('Open this Agent in an Orca workspace on the same host to read the selected MantisBT issue.')
+  return row
+}
+
+async function workspaceSnapshot(orca: OrcaWorkerApi, row: Workspace) {
   const projects = await orca.host.call('project.list', {})
   if (projects.truncated) throw Error('Project list is incomplete. Cannot safely bind a MantisBT project.')
   const project = projects.projects.find(project => project.id === row.projectId)
-  if (row.projectId && !project) throw Error('Workspace project is unavailable. Reopen MantisBT.')
-  return JSON.stringify([project?.hostId || row.hostId || 'local', (project?.path || row.path).replace(/\\/g, '/').replace(/\/+$/, '')])
+  if (row.projectId && !project) return null
+  const scope = JSON.stringify([project?.hostId || row.hostId || 'local', workspacePath(project?.path || row.path)])
+  return { workspaceId: row.id, scope }
 }
 export type MantisClient = {
   addIssueComment: ReturnType<typeof mantisClient>['addIssueComment']
@@ -61,7 +91,7 @@ export type MantisClient = {
 
 export function createWorker(
   makeClient: (config: ReturnType<typeof connection>) => MantisClient = mantisClient,
-  readScope = workspaceScope,
+  readScope?: (orca: OrcaWorkerApi) => Promise<string>,
   runCli: typeof runOrcaCli = runOrcaCli,
   startBridge?: (api: () => Promise<MantisClient>, currentIssue: (caller: McpCaller) => Promise<IssueDetail | null>) => Promise<() => Promise<void>>,
 ) {
@@ -70,11 +100,10 @@ export function createWorker(
       const context = await orca.host.call('workspace.readContext', {})
       const workspaceId = context?.workspaceId
       if (!workspaceId) throw Error('Open a workspace before launching an Agent.')
-      if (expectedWorkspaceId !== undefined && workspaceId !== expectedWorkspaceId) throw Error('Workspace changed. Reopen MantisBT before launching an Agent.')
-      const list = await orca.host.call('workspace.list', {})
-      if (list.truncated) throw Error('Workspace list is incomplete. Cannot safely launch an Agent.')
-      const workspace = list.workspaces.find(row => row.id === workspaceId)
-      if (!workspace) throw Error('Workspace changed. Reopen MantisBT before launching an Agent.')
+      const workspace = resolveWorkspace(await workspaceRows(orca), workspaceId)
+      if (!workspace || (expectedWorkspaceId !== undefined && workspace.id !== expectedWorkspaceId)) {
+        throw Error('Workspace changed. Reopen MantisBT before launching an Agent.')
+      }
       return workspace.id
     }
     async function readBindings() {
@@ -96,7 +125,30 @@ export function createWorker(
       if (!value) return null
       try { return connection(JSON.parse(value)) } catch { throw Error('Saved connection is invalid. Replace it in Settings.') }
     }
-    async function scope() { return JSON.stringify([await readScope(orca), (await saved())?.url || '']) }
+    async function activeWorkspace(caller?: McpCaller) {
+      if (caller) {
+        const row = await callerWorkspace(await workspaceRows(orca), caller)
+        const snapshot = await workspaceSnapshot(orca, row)
+        if (!snapshot) throw Error('Workspace project is unavailable. Reopen MantisBT.')
+        return snapshot
+      }
+      // A focus change can race the host's workspace list. Read both again together.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const workspaceId = (await orca.host.call('workspace.readContext', {}))?.workspaceId ?? null
+        if (readScope) return { workspaceId, scope: await readScope(orca) }
+        if (!workspaceId) return { workspaceId: null, scope: 'source:mantisbt' }
+        const row = resolveWorkspace(await workspaceRows(orca), workspaceId)
+        const snapshot = row && await workspaceSnapshot(orca, row)
+        if (snapshot) return snapshot
+      }
+      // A remote workspace can be focused without being listed on this host.
+      return null
+    }
+    async function connectionContext(caller?: McpCaller) {
+      const [workspace, config] = await Promise.all([activeWorkspace(caller), saved()])
+      const scope = workspace && JSON.stringify([workspace.scope, config?.url || ''])
+      return { config, workspaceId: workspace?.workspaceId ?? null, scope }
+    }
     async function api(expectedSource?: string) {
       const config = await saved()
       if (!config) throw Error('Connect an API token first.')
@@ -112,18 +164,16 @@ export function createWorker(
       return config
     }
     async function state(caller?: McpCaller): Promise<ConnectionState> {
-      const workspaceId = caller ? null : (await orca.host.call('workspace.readContext', {}))?.workspaceId ?? null
-      const config = await saved(), key = JSON.stringify([await readScope(orca, caller, workspaceId), config?.url || ''])
+      const { config, workspaceId, scope } = await connectionContext(caller)
       const bindings = await readBindings()
       const tab = (await orca.host.call('storage.get', { key: 'tab' })).value === 'all' ? 'all' : 'mine'
       const editorSource = config && serverFingerprint(config.url)
-      return { configured: !!config, url: config?.url ?? '', workspaceId, ...(editorSource ? { editorSource } : {}), scope: key, binding: bindings[key] || null, tab }
+      return { configured: !!config, url: config?.url ?? '', workspaceId, ...(editorSource ? { editorSource } : {}), ...(scope ? { scope } : {}), binding: scope ? bindings[scope] ?? null : null, tab }
     }
     async function openEditor({ workspaceId, issue, signal }: { workspaceId?: string; issue?: EditorIssue; signal?: AbortSignal } = {}) {
       const targetId = workspaceId ?? (await orca.host.call('workspace.readContext', {}))?.workspaceId
       if (!targetId) throw Error('Open a local workspace before opening this in the editor.')
-      const { workspaces } = await orca.host.call('workspace.list', {})
-      const workspace = workspaces.find(row => row.id === targetId)
+      const workspace = resolveWorkspace(await workspaceRows(orca), targetId)
       if (!workspace || (workspace.hostId && workspace.hostId !== 'local')
         || !isAbsolute(workspace.path) || /^[\\/]{2}wsl(?:\.localhost|\$)[\\/]/i.test(workspace.path)) {
         throw Error('Open a local workspace before opening this in the editor.')
@@ -208,9 +258,9 @@ export function createWorker(
       if (saving) throw Error('Settings are being saved. Please wait.')
       saving = true
       try {
-        if (await scope() !== input.scope) throw Error('Workspace or server changed. Choose the project again.')
+        if (!input.scope || (await connectionContext()).scope !== input.scope) throw Error('Workspace or server changed. Choose the project again.')
         const project = await (await api()).projectInfo(input.id)
-        if (await scope() !== input.scope) throw Error('Workspace or server changed. Choose the project again.')
+        if (!input.scope || (await connectionContext()).scope !== input.scope) throw Error('Workspace or server changed. Choose the project again.')
         const bindings = await readBindings()
         await orca.host.call('storage.set', { key: 'bindings.v1', value: { ...bindings, [input.scope]: project } })
         return project

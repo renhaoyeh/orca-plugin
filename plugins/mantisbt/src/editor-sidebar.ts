@@ -46,8 +46,8 @@ export function registerEditorSidebar(
       key = await findSidebarPlugin()
       if (!current()) return { opened: true }
       if (!key) return { opened: false }
-      const context = await orca.host.call('workspace.readContext', {})
-      if (!current() || context?.workspaceId !== workspaceId) return { opened: true }
+      const active = await readConnection()
+      if (!current() || active.workspaceId !== workspaceId || active.scope !== scope) return { opened: true }
       await runCli(['plugin', 'open', key, '--panel', 'issues', '--environment', 'local', '--json'], signal)
       return { opened: true }
     } catch {

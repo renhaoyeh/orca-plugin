@@ -7,7 +7,7 @@ import type { MantisClient } from './worker'
 import { detail } from './fixtures'
 import { pmPriorityOptions, priorityColor, priorityLabel } from './fields'
 import { createPanelState } from './panel-state'
-import { readEditorIssue } from './protocol'
+import { readEditorIssue, type IssueDetail } from './protocol'
 import { record } from './json'
 const fake = { addIssueComment: async () => { throw Error('Unexpected comment request') }, image: async () => { throw Error('Unexpected image request') }, issuesPage: async () => ({ items: [], next: null }), subtasks: async () => [], projects: async () => ({ items: [], next: null }), issues: async () => ({ items: [], next: null }), detail: async () => detail, projectInfo: async (id: string) => ({ id, name: 'MantisBT project', workspaceId: id }), projectFields: async () => detail.customFields }
 const input = { url: 'https://mantis.example.test', token: 'test-only-token' }
@@ -95,6 +95,39 @@ test('opens an exact issue in the editor and leaves the sidebar selection intact
     await rm(directory, { recursive: true, force: true })
   }
 })
+test('legacy IDs resolve uniquely and switching to an unlisted host never inherits a binding', async () => {
+  const row = { id: 'identity:wt2:local:repo', path: 'C:/Code/repo', projectId: 'repo', kind: 'worktree' as const, hostId: 'local', name: 'Repo', branch: 'main' }
+  const context = (workspaceId: string) => ({ workspaceId, branch: 'main', displayName: 'Repo', terminals: [] })
+  const host = mockHost({ capabilities: [...capabilities, 'agent:launch'], secrets: { 'connection.v1': JSON.stringify(input) }, results: {
+    'workspace.readContext': context('repo::c:\\code\\REPO'),
+    'workspace.list': { workspaces: [row], truncated: false },
+    'project.list': { projects: [{ id: 'repo', name: 'Repo', path: row.path, hostId: 'local', kind: 'git' }], truncated: false },
+  } })
+  const worker = await mountWorker({ default: createWorker(() => fake, undefined, async () => ({ agents: [] })) }, { host })
+  const initial = await worker.request('connection.read')
+  assert.equal(initial.workspaceId, row.id)
+  assert.ok(initial.scope)
+  await worker.request('project.bind', { id: '12', scope: initial.scope })
+  assert.equal((await worker.request('agent.options', undefined)).workspaceId, row.id)
+  host.respond('workspace.list', { workspaces: [row, { ...row, id: 'duplicate' }], truncated: false })
+  assert.equal((await worker.request('connection.read')).workspaceId, null)
+  host.respond('workspace.readContext', context('remote::/Users/test/repo'))
+  const remote = await worker.request('connection.read')
+  assert.equal(remote.workspaceId, null)
+  assert.equal(remote.binding, null)
+  assert.equal('scope' in remote, false)
+  await assert.rejects(worker.request('project.bind', { id: '13', scope: initial.scope }), /Workspace or server changed/)
+  await assert.rejects(worker.request('agent.launch', { workspaceId: row.id, agent: 'codex', prompt: 'Test' }), /Workspace changed/)
+  host.respond('workspace.readContext', context(row.id))
+  assert.equal((await worker.request('connection.read')).binding?.id, '12')
+  host.respond('workspace.list', { workspaces: [{ ...row, path: '/Users/test/repo' }], truncated: false })
+  host.respond('workspace.readContext', context('repo::/Users/test/repo'))
+  assert.equal((await worker.request('connection.read')).workspaceId, row.id)
+  host.respond('workspace.readContext', context('repo::/Users/test/Repo'))
+  assert.equal((await worker.request('connection.read')).workspaceId, null)
+  await worker.deactivate()
+})
+
 test('MCP uses the calling workspace selection and refreshes cached issue data after posting', async () => {
   const workspaces = [
     { id: 'ws-1', path: 'C:/first', hostId: 'local', kind: 'worktree' as const, name: 'First', branch: 'main' },
@@ -105,9 +138,9 @@ test('MCP uses the calling workspace selection and refreshes cached issue data a
     'workspace.list': { workspaces, truncated: false },
     'project.list': { projects: [], truncated: false },
   } })
-  let current: (caller: { cwd: string }) => Promise<unknown> = async () => { throw Error('Bridge not started') }
+  let current: (caller: { cwd: string; workspaceId?: string }) => Promise<unknown> = async () => { throw Error('Bridge not started') }
   let mcpApi: () => Promise<MantisClient> = async () => { throw Error('Bridge not started') }
-  let notes = detail.comments
+  let notes: IssueDetail['comments'] = detail.comments
   const worker = await mountWorker({ default: async orca => {
     await createWorker(config => ({
       ...fake, detail: async id => {
@@ -132,6 +165,7 @@ test('MCP uses the calling workspace selection and refreshes cached issue data a
   assert.equal(await current(caller), null)
   await worker.request('issues.selection.save', { ...selection, id: '42' })
   assert.deepEqual(await current(caller), detail)
+  await assert.rejects(current({ ...caller, workspaceId: 'ws-2' }), /Open this Agent/)
   assert.equal(await current({ cwd: 'C:/second' }), null)
   await assert.rejects(current({ cwd: 'C:/outside' }), /Open this Agent/)
   await worker.request('issues.selection.save', { ...selection, id: '43' })
@@ -157,7 +191,7 @@ test('macOS MCP matches a physical cwd to the local workspace alias', async () =
       ], truncated: false },
       'project.list': { projects: [], truncated: false },
     } })
-    let current: (caller: { cwd: string }) => Promise<unknown> = async () => { throw Error('Bridge not started') }
+    let current: (caller: { cwd: string; workspaceId?: string }) => Promise<unknown> = async () => { throw Error('Bridge not started') }
     const worker = await mountWorker({ default: createWorker(() => fake, undefined, undefined, async (_api, currentIssue) => {
       current = currentIssue
       return async () => {}
@@ -306,6 +340,7 @@ test('Agent handoff discovers available CLIs and only launches in the still-focu
 test('Agent handoff rejects a changed workspace before launch', async () => {
   const host = mockHost({ capabilities: [...capabilities, 'agent:launch'], results: {
     'workspace.readContext': { workspaceId: 'ws-other', branch: 'main', displayName: 'Other', terminals: [] },
+    'workspace.list': { workspaces: [{ id: 'ws-other', path: '/other', kind: 'worktree', hostId: 'local', name: 'Other', branch: 'main' }], truncated: false },
   } })
   let calls = 0
   const worker = await mountWorker({ default: createWorker(() => fake, async () => 'repo-a', async () => { calls++; return {} }) }, { host })

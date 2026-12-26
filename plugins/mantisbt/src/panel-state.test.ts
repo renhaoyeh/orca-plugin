@@ -212,6 +212,31 @@ test('initial sidebar load follows the workspace reached while its connection re
   model.dispose()
 })
 
+test('a sidebar switch clears the previous issue before a slow detail response arrives', async () => {
+  let remote = false
+  let finish!: (value: typeof detail) => void
+  const pending = new Promise<typeof detail>(resolve => { finish = resolve })
+  const model = createModel({
+    'connection.read': () => remote ? { configured: true, url: bound.url, workspaceId: null, binding: null } : { ...bound, workspaceId: 'ws-a' },
+    'issues.selection.read': () => ({ id: null }),
+    'issues.detail': () => pending,
+  }, { editor: false })
+  await model.reload()
+  const loading = model.openTask(detail.id)
+  remote = true
+  await model.onWorkspace('remote::/Users/test/repo')
+  assert.equal(model.state.detailId, '')
+  assert.equal(model.state.project, null)
+  finish(detail)
+  await loading
+  assert.equal(model.state.detail, null)
+  assert.equal(model.state.detailLoading, false)
+  remote = false
+  await model.onWorkspace('ws-a')
+  assert.deepEqual(model.state.project, project)
+  model.dispose()
+})
+
 test('a mounted sidebar follows the latest editor selection and keeps its stored revision', async () => {
   const workspaceId = 'ws-1'
   const context = { workspaceId, scope: bound.scope, project: project.id }

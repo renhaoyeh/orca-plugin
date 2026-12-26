@@ -359,6 +359,13 @@ export function createPanelState(request: Request, changed: () => void, { editor
     if (workspace === id) return
     if (workspace !== undefined) workspaceChanged = true
     workspace = id
+    if (!editor && !state.settings) {
+      generation++
+      pendingSidebarIssue = undefined
+      selectionRevision = null
+      patch({ config: null, busy: false, project: null, detailId: '', detail: null, detailLoading: false, children: [], history: [] })
+      return reload()
+    }
     if (workspaceChanged && state.fetchingAll) stopFetching = true
     if (workspaceChanged && !state.settings) {
       closeProjectPicker()

@@ -1014,9 +1014,9 @@ function taskDetail(pane = main) {
       else body.replaceChildren(...(loading ? [skeleton('detail', 5)] : []))
     }
     if (inInspector) {
-      for (const control of body.querySelectorAll<HTMLButtonElement>('.related :is(.parent-task, .task-row)')) {
+      body.querySelectorAll<HTMLButtonElement>('.related :is(.parent-task, .task-row)').forEach(control => {
         control.disabled = state.busy
-      }
+      })
     }
   }
 }
@@ -1221,8 +1221,13 @@ function connectionSettings() {
 
 function waitingForIssue() {
   const open = button('view-button sidebar-open-editor', () => openInEditor(open), icon('editor'), t('Open MantisBT in editor'))
-  main.append(element('div', 'sidebar-waiting', open))
-  return () => {}
+  const hint = element('span', '', t('Open a local workspace before opening this in the editor.'))
+  main.append(element('div', 'sidebar-waiting', open, hint))
+  return () => {
+    const unavailable = state.config?.workspaceId === null
+    open.hidden = unavailable
+    hint.hidden = !unavailable
+  }
 }
 
 const screens = { tasks: taskTable, detail: taskDetail, settings: connectionSettings, fields: fieldEditor, waiting: waitingForIssue }
@@ -1322,7 +1327,11 @@ function render() {
   checkPagination()
 }
 
-const workspace = frame.on('workspace.changed', ({ context }) => model.onWorkspace(context?.workspaceId || null))
+const workspace = frame.on('workspace.changed', ({ context }) => {
+  openError.hidden = true
+  sidebarIssue = undefined
+  model.onWorkspace(context?.workspaceId || null)
+})
 const issueSelection = frame.plugin.on('sidebar.issueSelected', issue => {
   if (!editorDocument) void model.followSidebarIssue(issue)
   else if (!linkedIssue) {
