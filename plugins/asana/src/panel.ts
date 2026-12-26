@@ -1075,8 +1075,13 @@ function connectionSettings() {
 function waitingForTask() {
   const open = button('sidebar-open-editor', () => openInEditor(open), icon('editor'), t('Open Asana in editor'))
   open.dataset.focus = 'open-asana-editor'
-  main.append(element('div', 'sidebar-waiting', open))
-  return () => {}
+  const hint = element('span', '', t('Open a local workspace before opening this in the editor.'))
+  main.append(element('div', 'sidebar-waiting', open, hint))
+  return () => {
+    const unavailable = Boolean(state.config && !state.config.workspaceId)
+    open.hidden = unavailable
+    hint.hidden = !unavailable
+  }
 }
 
 const screens = { tasks: taskTable, detail: taskDetail, settings: connectionSettings, waiting: waitingForTask }
@@ -1174,6 +1179,7 @@ function render() {
 
 const workspace = frame.on('workspace.changed', ({ context }) => {
   const id = context?.workspaceId || null
+  openError.hidden = true
   // The workspace can change while its previous editor frame is being detached.
   if (editorWorkspaceId && editorWorkspaceId !== id) {
     taskClick++

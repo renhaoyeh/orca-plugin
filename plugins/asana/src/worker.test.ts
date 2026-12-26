@@ -547,6 +547,36 @@ test('get_current_task reads a current task and subtasks through asanaClient fix
   assert.equal(paths.includes('/api/1.0/attachments'), false)
 })
 
+test('legacy workspace context resolves to the stable worktree for sidebar and Agent launch', async () => {
+  const workspace = { id: 'identity:wt2:local:example', path: 'C:/Code/repo', projectId: 'repo', kind: 'worktree' as const, hostId: 'local', name: 'Repo', branch: 'main' }
+  const host = mockHost({ capabilities: [...capabilities, 'agent:launch'], results: {
+    'workspace.readContext': { workspaceId: 'repo::c:\\code\\REPO', branch: 'main', displayName: 'Repo', terminals: [] },
+    'workspace.list': { workspaces: [workspace], truncated: false },
+    'project.list': { projects: [{ id: 'repo', name: 'Repo', path: workspace.path, hostId: 'local', kind: 'git' }], truncated: false },
+  } })
+  const worker = await mountWorker({ default: createWorker(() => fake, undefined, async () => ({ agents: [] })) }, { host })
+  assert.equal((await worker.request('connection.read')).workspaceId, workspace.id)
+  assert.equal((await worker.request('agent.options', undefined)).workspaceId, workspace.id)
+  host.respond('workspace.list', { workspaces: [workspace, { ...workspace, id: 'duplicate' }], truncated: false })
+  assert.equal((await worker.request('connection.read')).workspaceId, null)
+  await assert.rejects(worker.request('agent.options', undefined), /Workspace changed/)
+  host.respond('workspace.readContext', { workspaceId: 'remote::/Users/test/repo', branch: 'main', displayName: 'Repo', terminals: [] })
+  const remote = await worker.request('connection.read')
+  assert.equal(remote.workspaceId, null)
+  assert.equal('scope' in remote, false)
+  assert.equal(remote.binding, null)
+  await assert.rejects(worker.request('project.bind', { id: '12', scope: 'source:asana' }), /Workspace changed/)
+  host.respond('workspace.readContext', { workspaceId: workspace.id, branch: 'main', displayName: 'Repo', terminals: [] })
+  assert.equal((await worker.request('connection.read')).workspaceId, workspace.id)
+  const mac = { ...workspace, path: '/Users/test/repo' }
+  host.respond('workspace.list', { workspaces: [mac], truncated: false })
+  host.respond('workspace.readContext', { workspaceId: 'repo::/Users/test/repo', branch: 'main', displayName: 'Repo', terminals: [] })
+  assert.equal((await worker.request('connection.read')).workspaceId, workspace.id)
+  host.respond('workspace.readContext', { workspaceId: 'repo::/Users/test/Repo', branch: 'main', displayName: 'Repo', terminals: [] })
+  assert.equal((await worker.request('connection.read')).workspaceId, null)
+  await worker.deactivate()
+})
+
 test('Agent handoff discovers available CLIs and only launches in the still-focused workspace', async () => {
   const host = mockHost({ capabilities: [...capabilities, 'workspace:read', 'agent:launch'], results: {
     'workspace.readContext': { workspaceId: 'ws-1', branch: 'main', displayName: 'Workspace', terminals: [] },
@@ -571,6 +601,7 @@ test('Agent handoff discovers available CLIs and only launches in the still-focu
 test('Agent handoff rejects a changed workspace before launch', async () => {
   const host = mockHost({ capabilities: [...capabilities, 'workspace:read', 'agent:launch'], results: {
     'workspace.readContext': { workspaceId: 'ws-other', branch: 'main', displayName: 'Other', terminals: [] },
+    'workspace.list': { workspaces: [{ id: 'ws-other', path: '/other', hostId: 'local', kind: 'worktree', name: 'Other', branch: 'main' }], truncated: false },
   } })
   let calls = 0
   const worker = await mountWorker({ default: createWorker(() => fake, async () => 'repo-a', async () => { calls++; return {} }) }, { host })

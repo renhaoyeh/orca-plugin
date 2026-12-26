@@ -31,8 +31,8 @@ export function connectEditorSidebar(
       .filter((key): key is string => typeof key === 'string' && key.endsWith('.asana'))
     const [key, duplicate] = keys
     if (!key || duplicate) return 'unavailable'
-    const context = await orca.host.call('workspace.readContext', {})
-    if (!current() || context?.workspaceId !== workspaceId) return 'superseded'
+    const connection = await activeConnection()
+    if (!current() || connection.workspaceId !== workspaceId) return 'superseded'
     await runCli(['plugin', 'open', key, '--panel', 'issues', '--environment', 'local', '--json'], signal)
     return 'opened'
   }

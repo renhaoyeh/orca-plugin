@@ -1,5 +1,6 @@
 import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
+import type { HostMethods } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { validId, type ConnectionState, type EditorTask, type Issue, type IssueDetail, type Page, type Project } from './protocol'
 import { requestCache } from './request-cache'
@@ -24,21 +25,48 @@ async function cwdPath(value: string) {
 function scopeOf(row: { hostId?: string | null; path: string }, project: { hostId?: string | null; path: string } | undefined) {
   return JSON.stringify([project?.hostId || row.hostId || 'local', scopePath(project?.path || row.path)])
 }
-async function workspaceSnapshot(orca: OrcaWorkerApi, workspaceId?: string) {
+type Workspace = HostMethods['workspace.list']['result']['workspaces'][number]
+
+// Orca can report repoId::path at launch while workspace.list uses identity:wt2:...
+function resolveWorkspace(rows: Workspace[], id: string) {
+  const direct = rows.find(row => row.id === id)
+  if (direct) return direct
+  const separator = id.indexOf('::')
+  if (separator <= 0) return
+  const project = id.slice(0, separator)
+  const path = scopePath(id.slice(separator + 2))
+  const windows = /^[A-Za-z]:\//.test(path) || path.startsWith('//')
+  if (!windows && !path.startsWith('/')) return
+  const matches = rows.filter(row => {
+    if (row.kind !== 'worktree' || row.projectId !== project) return false
+    const candidate = scopePath(row.path)
+    return windows ? candidate.toLowerCase() === path.toLowerCase() : candidate === path
+  })
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+async function workspaceSnapshot(orca: OrcaWorkerApi, workspaceId: string) {
   const { workspaces, truncated } = await orca.host.call('workspace.list', {})
   if (truncated) throw Error('Workspace list is incomplete. Cannot safely bind an Asana project.')
-  const row = workspaces.find(row => row.id === workspaceId)
-  if (!row) throw Error('Workspace changed. Reopen Asana.')
+  const row = resolveWorkspace(workspaces, workspaceId)
+  if (!row) return null
   const list = await orca.host.call('project.list', {})
   if (list.truncated) throw Error('Project list is incomplete. Cannot safely bind an Asana project.')
   const project = list.projects.find(project => project.id === row.projectId)
-  if (row.projectId && !project) throw Error('Workspace project is unavailable. Reopen Asana.')
-  return { workspace: row, scope: scopeOf(row, project) }
+  if (row.projectId && !project) return null
+  return { workspaceId: row.id, scope: scopeOf(row, project) }
 }
-async function workspaceScope(orca: OrcaWorkerApi) {
-  const context = await orca.host.call('workspace.readContext', {})
-  if (!context?.workspaceId) return 'source:asana'
-  return (await workspaceSnapshot(orca, context.workspaceId)).scope
+async function focusedWorkspace(orca: OrcaWorkerApi, readScope?: (orca: OrcaWorkerApi) => Promise<string>) {
+  // The focused context and workspace list can change between the two host calls.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const context = await orca.host.call('workspace.readContext', {})
+    if (readScope) return { workspaceId: context?.workspaceId ?? null, scope: await readScope(orca) }
+    if (!context?.workspaceId) return { workspaceId: null, scope: 'source:asana' }
+    const snapshot = await workspaceSnapshot(orca, context.workspaceId)
+    if (snapshot) return snapshot
+  }
+  // Focus can belong to a different host with no listing in this worker.
+  return { workspaceId: null, scope: undefined }
 }
 type AsanaClient = Pick<ReturnType<typeof asanaClient>, 'browseProjects' | 'browseTasks' | 'write' | 'deletionPreview' | 'remove'> & {
   projects(cursor: null, query: string): Promise<Page<Project>>
@@ -90,7 +118,7 @@ function parseLaunch(input: unknown) {
 
 export function createWorker(
   makeClient: (config: ReturnType<typeof connection>) => AsanaClient = asanaClient,
-  readScope = workspaceScope,
+  readScope?: (orca: OrcaWorkerApi) => Promise<string>,
   runCli: (args: string[], signal?: AbortSignal) => Promise<unknown> = runOrcaCli,
   startBridge?: (dispatch: McpHandler) => Promise<() => Promise<void>>,
 ) {
@@ -99,11 +127,10 @@ export function createWorker(
       const context = await orca.host.call('workspace.readContext', {})
       const workspaceId = context?.workspaceId
       if (!workspaceId) throw Error('Open a workspace before launching an Agent.')
-      if (expectedWorkspaceId !== undefined && workspaceId !== expectedWorkspaceId) throw Error('Workspace changed. Reopen Asana before launching an Agent.')
       const list = await orca.host.call('workspace.list', {})
       if (list.truncated) throw Error('Workspace list is incomplete. Cannot safely launch an Agent.')
-      const workspace = list.workspaces.find(row => row.id === workspaceId)
-      if (!workspace) throw Error('Workspace changed. Reopen Asana before launching an Agent.')
+      const workspace = resolveWorkspace(list.workspaces, workspaceId)
+      if (!workspace || (expectedWorkspaceId !== undefined && workspace.id !== expectedWorkspaceId)) throw Error('Workspace changed. Reopen Asana before launching an Agent.')
       return workspace.id
     }
     async function readBindings() {
@@ -131,19 +158,12 @@ export function createWorker(
       return makeClient(config)
     }
     async function state(): Promise<ConnectionState> {
-      const context = await orca.host.call('workspace.readContext', {})
-      const [config, scope] = await Promise.all([
-        saved(),
-        readScope === workspaceScope
-          ? context?.workspaceId ? workspaceSnapshot(orca, context.workspaceId).then(snapshot => snapshot.scope) : Promise.resolve('source:asana')
-          : readScope(orca),
-      ])
+      const [config, { workspaceId, scope }] = await Promise.all([saved(), focusedWorkspace(orca, readScope)])
       const bindings = await readBindings()
       const tab = (await orca.host.call('storage.get', { key: 'tab' })).value === 'all' ? 'all' : 'mine'
       const showSubtasks = (await orca.host.call('storage.get', { key: 'showSubtasks.v1' })).value !== false
-      const workspaceId = context?.workspaceId || null
       const editorSidebar = workspaceId ? readEditorSidebar(workspaceId) : null
-      return { configured: !!config, url: config?.url ?? '', workspaceId, scope, binding: bindings[scope] || null, tab, showSubtasks,
+      return { configured: !!config, url: config?.url ?? '', workspaceId, ...(scope ? { scope } : {}), binding: scope ? bindings[scope] ?? null : null, tab, showSubtasks,
         ...(editorSidebar ? { editorSidebar } : {}) }
     }
     const readEditorSidebar = connectEditorSidebar(orca, state, runCli)
@@ -151,8 +171,9 @@ export function createWorker(
     async function openEditor({ workspaceId, task, signal }: { workspaceId?: string; task?: EditorTask; signal?: AbortSignal } = {}) {
       const targetId = workspaceId ?? (await orca.host.call('workspace.readContext', {}))?.workspaceId
       if (!targetId) throw Error('Open a local workspace before opening this in the editor.')
-      const { workspaces } = await orca.host.call('workspace.list', {})
-      const workspace = workspaces.find(row => row.id === targetId)
+      const { workspaces, truncated } = await orca.host.call('workspace.list', {})
+      if (truncated) throw Error('Workspace list is incomplete. Cannot safely bind an Asana project.')
+      const workspace = resolveWorkspace(workspaces, targetId)
       if (!workspace || (workspace.hostId && workspace.hostId !== 'local')
         || !isAbsolute(workspace.path) || /^[\\/]{2}wsl(?:\.localhost|\$)[\\/]/i.test(workspace.path)) {
         throw Error('Open a local workspace before opening this in the editor.')
@@ -237,11 +258,12 @@ export function createWorker(
     })
     orca.panels.handle('project.bind', async input => {
       if (saving) throw Error('Settings are being saved. Please wait.')
+      if (!input.scope) throw Error('Workspace changed. Choose the project again.')
       saving = true
       try {
-        if (await readScope(orca) !== input.scope) throw Error('Workspace changed. Choose the project again.')
+        if ((await focusedWorkspace(orca, readScope)).scope !== input.scope) throw Error('Workspace changed. Choose the project again.')
         const project = await (await api()).projectInfo(input.id)
-        if (await readScope(orca) !== input.scope) throw Error('Workspace changed. Choose the project again.')
+        if ((await focusedWorkspace(orca, readScope)).scope !== input.scope) throw Error('Workspace changed. Choose the project again.')
         const bindings = await readBindings()
         await orca.host.call('storage.set', { key: 'bindings.v1', value: { ...bindings, [input.scope]: project } })
         return project
@@ -270,10 +292,8 @@ export function createWorker(
       const queueKey = selectionQueueKey(input.workspaceId, input.scope, input.project)
       const previous = selectionWrites.get(queueKey) ?? Promise.resolve()
       const write = previous.catch(() => {}).then(async () => {
-        const context = await orca.host.call('workspace.readContext', {})
-        if (context?.workspaceId !== input.workspaceId) throw Error('Workspace changed. Ignore this stale task selection.')
-        const active = await workspaceSnapshot(orca, input.workspaceId)
-        if (active.scope !== input.scope) throw Error('Workspace changed. Ignore this stale task selection.')
+        const active = await focusedWorkspace(orca)
+        if (active.workspaceId !== input.workspaceId || active.scope !== input.scope) throw Error('Workspace changed. Ignore this stale task selection.')
         if ((await readBindings())[input.scope]?.id !== input.project) throw Error('Project binding changed. Ignore this stale task selection.')
         const key = await mcpSelectionKey(input.workspaceId, input.scope, input.project)
         if (input.expectedId !== undefined) {
@@ -313,7 +333,7 @@ export function createWorker(
         const local = workspaces.filter(row => !row.hostId || row.hostId === 'local')
         const matches = (await Promise.all(local.map(async row => (await cwdPath(row.path)) === cwd ? row : null))).filter(row => row !== null)
         const workspace = caller.workspaceId !== undefined
-          ? matches.find(row => row.id === caller.workspaceId)
+          ? resolveWorkspace(matches, caller.workspaceId)
           : matches.length === 1 ? matches[0] : undefined
         if (caller.workspaceId !== undefined && !workspace) throw Error('The specified Orca workspace does not match this Agent directory.')
         if (!workspace) throw Error('Open this Agent in an unambiguous Orca workspace on the same host to access Asana.')

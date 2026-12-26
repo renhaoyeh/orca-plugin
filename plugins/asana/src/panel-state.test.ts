@@ -18,6 +18,22 @@ function createModel(overrides: MockRequests = {}, onChange = () => {}, options?
 const project = projects.items[0]
 const bound = { ...connected, binding: project }
 
+test('a switch during the first sidebar read supersedes even a failed workspace lookup', async () => {
+  let fail!: (error: Error) => void
+  const first = new Promise<ConnectionState>((_, reject) => { fail = reject })
+  let reads = 0
+  const model = createModel({
+    'connection.read': () => ++reads === 1 ? first : { ...bound, workspaceId: 'workspace-b' },
+  }, undefined, { editorSidebarOnly: true })
+  const opening = model.reload()
+  const switching = model.onWorkspace('workspace-b')
+  fail(Error('Workspace changed. Reopen Asana.'))
+  await Promise.all([opening, switching])
+  assert.equal(model.state.config?.workspaceId, 'workspace-b')
+  assert.equal(model.state.problem, '')
+  model.dispose()
+})
+
 test('the sidebar waits with or without an editor and only loads selected task details', async () => {
   const waiting = { workspaceId: connected.workspaceId, task: null }
   let release: (value: typeof detail) => void = () => {}

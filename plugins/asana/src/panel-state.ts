@@ -403,7 +403,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
 
   function onWorkspace(id: string | null) {
     if (sidebarDestination ? sidebarDestination.workspaceId === id : state.config?.workspaceId === id) return
-    if (editorSidebarOnly && state.config && !state.settings) {
+    if (editorSidebarOnly && !state.settings) {
       const destination = { workspaceId: id }
       sidebarDestination = destination
       generation++
