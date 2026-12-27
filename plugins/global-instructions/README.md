@@ -45,13 +45,23 @@ Open the **pstack** tab in Agent Setup, expand a group and select automatic trig
 chats. Saving with any skill selected installs the complete library under
 `~/.agents/orca-pstack/`. Full workflows can read their supporting files
 without enabling every skill globally. Clearing a box leaves files in place.
-**Restore defaults** selects these 12 skills, also used in new templates.
+**Restore defaults** selects the same 22 skills as a new template. Each
+skill applies when its task comes up. Unslop covers short replies even
+when Poteto Mode is inactive.
 
 - Poteto Mode, Architect and Swarm
 - Fix Root Causes, Subtract Before You Add and Minimize Reader Load
 - Guard the Context Window and Separate Before Serializing Shared State
 - Prove It Works and Test Behavior Not Implementation
 - Type System Discipline and Boundary Discipline
+- Unslop and Technical Writing
+- Why for decision history and Attack the Premise for repeated failed fixes
+- Experience First, TypeScript Best Practices and Make Operations Idempotent
+- Sequence Verifiable Units, TDD and Benchmark Checklist
+
+Keep extra model panels, history scans and skill generation opt-in. For
+example, How dispatches a worker for a walkthrough, while Recall consults
+earlier conversations. Request either directly or enable it in the panel.
 
 Template updates preserve saved selections. Use **Restore defaults** and
 **Save instructions** to adopt the new selection in an existing setup.

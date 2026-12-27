@@ -141,7 +141,7 @@ test('does not follow a directory link when inspecting or connecting global inst
   assert.equal(await readFile(redirect, 'utf8'), 'Untouched')
 })
 
-test('the starter template enables the twelve engineering defaults', () => {
+test('the starter template enables writing and targeted engineering defaults', () => {
   const settings = workflowSkills(updateWorkflowPreset(''))
   assert.deepEqual(skills.filter(skill => settings[skill.id]).map(skill => skill.id).sort(), [
     'poteto-mode', 'architect', 'swarm',
@@ -149,7 +149,21 @@ test('the starter template enables the twelve engineering defaults', () => {
     'principle-guard-the-context-window', 'principle-separate-before-serializing-shared-state',
     'principle-prove-it-works', 'principle-test-behavior-not-implementation',
     'principle-type-system-discipline', 'principle-boundary-discipline',
+    'unslop', 'technical-writing', 'typescript-best-practices', 'why',
+    'tdd', 'benchmark-checklist', 'principle-attack-the-premise', 'principle-experience-first',
+    'principle-make-operations-idempotent', 'principle-sequence-verifiable-units',
   ].sort())
+})
+
+test('writing triggers work independently of Poteto Mode and preserve explicit opt-outs', () => {
+  const text = updateWorkflowPreset('', { 'poteto-mode': false })
+  assert.equal(workflowSkills(text).unslop, true)
+  assert.match(text, /unslop for user-facing prose, including short replies/)
+  const custom = updateWorkflowSkills(text, { unslop: false, recall: true })
+  const saved = workflowSkills(updateWorkflowPreset(custom))
+  assert.equal(saved.unslop, false)
+  assert.equal(saved.recall, true)
+  assert.equal(saved['poteto-mode'], false)
 })
 
 test('the complete pinned pstack installs byte-for-byte and selections only control triggers', async t => {

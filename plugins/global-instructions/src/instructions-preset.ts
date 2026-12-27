@@ -10,7 +10,7 @@ export const skills = [
   { id: 'arena', label: 'Arena', group: 'Advanced skills', enabled: false },
   { id: 'interrogate', label: 'Interrogate', group: 'Advanced skills', enabled: false },
   { id: 'automate-me', label: 'Automate Me', group: 'Other workflows', enabled: false },
-  { id: 'benchmark-checklist', label: 'Benchmark Checklist', group: 'Testing and verification', enabled: false },
+  { id: 'benchmark-checklist', label: 'Benchmark Checklist', group: 'Testing and verification', enabled: true },
   { id: 'blast-radius', label: 'Blast Radius', group: 'Testing and verification', enabled: false },
   { id: 'bro', label: 'Bro', group: 'Other workflows', enabled: false },
   { id: 'correct', label: 'Correct', group: 'Other workflows', enabled: false },
@@ -27,17 +27,17 @@ export const skills = [
   { id: 'no-comments', label: 'No Comments', group: 'Writing and teaching', enabled: false },
   { id: 'no-prose', label: 'No Prose', group: 'Writing and teaching', enabled: false },
   { id: 'poteto-help', label: 'Poteto Help', group: 'Other workflows', enabled: false },
-  { id: 'principle-attack-the-premise', label: 'Attack The Premise', group: 'Principles', enabled: false },
+  { id: 'principle-attack-the-premise', label: 'Attack The Premise', group: 'Principles', enabled: true },
   { id: 'principle-boundary-discipline', label: 'Boundary Discipline', group: 'Principles', enabled: true },
   { id: 'principle-build-the-lever', label: 'Build The Lever', group: 'Principles', enabled: false },
   { id: 'principle-encode-lessons-in-structure', label: 'Encode Lessons In Structure', group: 'Principles', enabled: false },
   { id: 'principle-exhaust-the-design-space', label: 'Exhaust The Design Space', group: 'Principles', enabled: false },
-  { id: 'principle-experience-first', label: 'Experience First', group: 'Principles', enabled: false },
+  { id: 'principle-experience-first', label: 'Experience First', group: 'Principles', enabled: true },
   { id: 'principle-explain-the-number', label: 'Explain The Number', group: 'Principles', enabled: false },
   { id: 'principle-foundational-thinking', label: 'Foundational Thinking', group: 'Principles', enabled: false },
   { id: 'principle-guard-the-context-window', label: 'Guard The Context Window', group: 'Principles', enabled: true },
   { id: 'principle-laziness-protocol', label: 'Laziness Protocol', group: 'Principles', enabled: false },
-  { id: 'principle-make-operations-idempotent', label: 'Make Operations Idempotent', group: 'Principles', enabled: false },
+  { id: 'principle-make-operations-idempotent', label: 'Make Operations Idempotent', group: 'Principles', enabled: true },
   { id: 'principle-migrate-callers-then-delete-legacy-apis', label: 'Migrate Callers Then Delete Legacy Apis', group: 'Principles', enabled: false },
   { id: 'principle-model-the-domain', label: 'Model The Domain', group: 'Principles', enabled: false },
   { id: 'principle-never-block-on-the-human', label: 'Never Block On The Human', group: 'Principles', enabled: false },
@@ -45,7 +45,7 @@ export const skills = [
   { id: 'principle-prove-it-works', label: 'Prove It Works', group: 'Principles', enabled: true },
   { id: 'principle-redesign-from-first-principles', label: 'Redesign From First Principles', group: 'Principles', enabled: false },
   { id: 'principle-separate-before-serializing-shared-state', label: 'Separate Before Serializing Shared State', group: 'Principles', enabled: true },
-  { id: 'principle-sequence-verifiable-units', label: 'Sequence Verifiable Units', group: 'Principles', enabled: false },
+  { id: 'principle-sequence-verifiable-units', label: 'Sequence Verifiable Units', group: 'Principles', enabled: true },
   { id: 'principle-test-behavior-not-implementation', label: 'Test Behavior Not Implementation', group: 'Principles', enabled: true },
   { id: 'principle-type-system-discipline', label: 'Type System Discipline', group: 'Principles', enabled: true },
   { id: 'recall', label: 'Recall', group: 'Other workflows', enabled: false },
@@ -55,12 +55,12 @@ export const skills = [
   { id: 'sharpen', label: 'Sharpen', group: 'Writing and teaching', enabled: false },
   { id: 'show-me-your-work', label: 'Show Me Your Work', group: 'Other workflows', enabled: false },
   { id: 'statechart', label: 'Statechart', group: 'Testing and verification', enabled: false },
-  { id: 'tdd', label: 'TDD', group: 'Testing and verification', enabled: false },
+  { id: 'tdd', label: 'TDD', group: 'Testing and verification', enabled: true },
   { id: 'teach', label: 'Teach', group: 'Writing and teaching', enabled: false },
-  { id: 'technical-writing', label: 'Technical Writing', group: 'Writing and teaching', enabled: false },
-  { id: 'typescript-best-practices', label: 'TypeScript Best Practices', group: 'Other workflows', enabled: false },
-  { id: 'unslop', label: 'Unslop', group: 'Writing and teaching', enabled: false },
-  { id: 'why', label: 'Why', group: 'Other workflows', enabled: false },
+  { id: 'technical-writing', label: 'Technical Writing', group: 'Writing and teaching', enabled: true },
+  { id: 'typescript-best-practices', label: 'TypeScript Best Practices', group: 'Other workflows', enabled: true },
+  { id: 'unslop', label: 'Unslop', group: 'Writing and teaching', enabled: true },
+  { id: 'why', label: 'Why', group: 'Other workflows', enabled: true },
 ] as const
 export type SkillId = typeof skills[number]['id']
 export type SkillChoices = Partial<Record<SkillId, boolean>>
@@ -79,10 +79,15 @@ const workflowPreset = (settings: SkillChoices) => `## ${ruleHeading}
 ${skillLine(settings)}
 - Before using any pstack skill, read ~/.agents/orca-pstack/orca.md. Follow the full upstream workflow at ~/.agents/orca-pstack/skills/<id>/SKILL.md with that adapter. Start poteto-mode for substantive engineering work when enabled. Simple questions and small follow-ups can stay local.
 - With poteto-mode enabled, the coordinator must proactively delegate implementation, bug investigation and independent parallel work to Orca workers without waiting for another request. Keep design, integration, review and final verification with the coordinator. Dispatched workers follow their brief and do not recursively delegate.
-- Read the enabled principles as needed: Fix Root Causes for debugging, Subtract Before You Add for additions or refactors, and Minimize Reader Load for code that is hard to follow.
-- When enabled, use Guard the Context Window for large inputs, Separate Before Serializing Shared State for concurrent writes, Type System Discipline for types and Boundary Discipline for external inputs. Use Test Behavior Not Implementation for tests and Prove It Works for final verification.
-- Advanced skills: Architect for interface and module design, Swarm for parallel investigation, Arena for comparing independent solutions, and Interrogate for challenging a proposed design. Load an advanced skill only when enabled and relevant. You may suggest enabling an unchecked skill when it would help.
-- The enabled list controls automatic triggers. Read supporting references and principles called by an active workflow. Use other unselected workflows only on explicit request. Skip unavailable external plugins. If a playbook is missing, report it and follow the delegation rule above. Never install dependencies automatically.
+- The enabled list controls automatic triggers. Match the current task to the skill description. Load only relevant skills. Follow supporting references and principles called by an active workflow. Other unselected workflows require an explicit request. Skip unavailable external plugins. If a playbook is missing, report it and follow the delegation rule above. Never install dependencies automatically.
+- Apply the following triggers only for enabled skills, even outside Poteto Mode.
+- Use unslop for user-facing prose, including short replies. Preserve the requested language, tone, quotations and code. Use technical-writing for documentation, PR descriptions and commit messages.
+- Use why for questions about the history of a design decision or regression. Use Fix Root Causes for debugging and Attack the Premise after two fixes based on the same assumption fail the same check.
+- Use Experience First for UI tradeoffs, Architect for interfaces and module boundaries, Subtract Before You Add for additions or refactors and Minimize Reader Load for hard-to-follow code.
+- Use typescript-best-practices for TypeScript, Type System Discipline for types, Boundary Discipline for external inputs and Make Operations Idempotent for retries or interrupted writes.
+- Use Guard the Context Window for large inputs, Swarm for independent parallel investigations, Separate Before Serializing Shared State for concurrent writes and Sequence Verifiable Units for multi-step changes.
+- Use tdd when requested or when a bug has a cheap local regression test. Use Test Behavior Not Implementation for tests, benchmark-checklist for measured performance claims and Prove It Works for final verification.
+- Use Arena to compare independent solutions and Interrogate to challenge a proposed design only when enabled or explicitly requested.
 
 ### Orca
 
