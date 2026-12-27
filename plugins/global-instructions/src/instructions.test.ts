@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -140,7 +141,7 @@ test('does not follow a directory link when inspecting or connecting global inst
   assert.equal(await readFile(redirect, 'utf8'), 'Untouched')
 })
 
-test('only selected original pstack skills are installed', async t => {
+test('the complete pinned pstack installs byte-for-byte and selections only control triggers', async t => {
   const { store, home } = await fixture(t)
   const folder = path.join(home, '.agents', 'orca-pstack')
   const off = Object.fromEntries(skills.map(skill => [skill.id, false]))
@@ -148,15 +149,65 @@ test('only selected original pstack skills are installed', async t => {
   await assert.rejects(readdir(folder), { code: 'ENOENT' })
   const content = updateWorkflowSkills(initial.common, { architect: true, swarm: true })
   const saved = await store.save(content, initial.commonRevision)
-  assert.deepEqual((await readdir(folder)).sort(), ['architect', 'swarm'])
-  for (const id of ['architect', 'swarm']) {
-    assert.deepEqual(await readFile(path.join(folder, id, 'SKILL.md')), await readFile(new URL('../pstack/' + id + '.md', import.meta.url)))
+  const catalog = path.join(folder, 'skills')
+  assert.deepEqual((await readdir(catalog)).sort(), skills.map(skill => skill.id).sort())
+  const digest = createHash('sha256')
+  const entries = await readdir(folder, { recursive: true, withFileTypes: true })
+  const names = entries.filter(entry => entry.isFile())
+    .map(entry => path.relative(folder, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+    .filter(name => name !== 'orca.md').sort()
+  assert.equal(names.length, 629)
+  for (const name of names) {
+    digest.update(name + '\0').update(await readFile(path.join(folder, name))).update('\0')
   }
+  // Hash of the original claude-code tree at the revision linked by Agent Setup.
+  assert.equal(digest.digest('hex'), '6958b13c26cd7a42cca932a6dbe74771aa42cf7c5d0335214a0417074e7449a1')
   assert.equal(updateWorkflowPreset(saved.common, off), initial.common)
-  const local = path.join(folder, 'architect', 'SKILL.md')
+  const local = path.join(catalog, 'architect', 'SKILL.md')
   await writeFile(local, 'Local edits')
   await store.save(updateWorkflowSkills(saved.common, { swarm: false }), saved.commonRevision)
   assert.equal(await readFile(local, 'utf8'), 'Local edits')
+})
+
+test('Poteto upgrades existing installs with all Orca playbooks and repairs missing files', async t => {
+  const { home, store, write } = await fixture(t)
+  const base = '.agents/orca-pstack/skills/poteto-mode'
+  const root = path.join(home, base)
+  const skill = await write(base + '/SKILL.md', 'Personal skill')
+  const worker = await write(base + '/worker.md', 'Personal worker')
+  const old = '## orca-agent-rule\n\n- Enabled pstack skills: poteto-mode\n\n## Local\nKeep'
+  const content = updateWorkflowPreset(old)
+  assert.match(content, /proactively delegate/)
+  assert.match(content, /## Local\nKeep/)
+  assert.equal(workflowSkills(content).swarm, false)
+  const saved = await store.save(content, (await store.read()).commonRevision)
+  assert.equal(await readFile(skill, 'utf8'), 'Personal skill')
+  assert.equal(await readFile(worker, 'utf8'), 'Personal worker')
+  const adapter = await readFile(path.join(root, '..', '..', 'orca.md'), 'utf8')
+  assert.match(adapter, /orchestration worker-start/)
+  assert.match(adapter, /--model gpt-6.2-sol/)
+  const books = await readdir(path.join(root, 'playbooks'))
+  assert.equal(books.length, 22)
+  await readFile(path.join(root, '..', 'principle-guard-the-context-window', 'SKILL.md'))
+  await readFile(path.join(root, 'references', 'bugbot-triage.md'))
+  await rm(worker)
+  await store.save(saved.common, saved.commonRevision)
+  assert.deepEqual(await readFile(worker), await readFile(new URL('../pstack/upstream/skills/poteto-mode/worker.md', import.meta.url)))
+  const disabled = updateWorkflowSkills(content, { 'poteto-mode': false })
+  await rm(worker)
+  await store.save(disabled, saved.commonRevision)
+  await assert.rejects(readFile(worker), { code: 'ENOENT' })
+})
+
+test('Poteto refuses a linked playbook folder before publishing the template', async t => {
+  const { home, store, write } = await fixture(t)
+  const skill = await write('.agents/orca-pstack/skills/poteto-mode/SKILL.md', 'Existing')
+  const outside = path.dirname(await write('outside/keep.md', 'Keep'))
+  await symlink(outside, path.join(path.dirname(skill), 'playbooks'), process.platform === 'win32' ? 'junction' : 'dir')
+  const before = await store.read()
+  await assert.rejects(store.save(updateWorkflowPreset(''), before.commonRevision), /link/)
+  assert.deepEqual(await readdir(outside), ['keep.md'])
+  assert.equal((await store.read()).commonRevision, before.commonRevision)
 })
 
 test('template upgrade removes custom review policy and keeps skill choices and adjacent rules', () => {

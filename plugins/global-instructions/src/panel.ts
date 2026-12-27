@@ -59,6 +59,7 @@ export function createInstructionsPanel({
   let mcpServers: McpServerView[] = []
   const toolTests: Partial<Record<McpToolId, McpToolTest>> = {}
   let othersOpen = true
+  const expandedSkills = new Set<string>(['Core workflow', 'Use when relevant', 'Advanced skills'])
   let testing: McpToolId | undefined
   let busy = false
   let refreshId = 0
@@ -152,17 +153,25 @@ export function createInstructionsPanel({
         ${current ? `<p class="path muted">${escapeHtml(current.commonPath)}</p>` : ''}
         ${current && hasSettings ? `<fieldset class="card preferences" ${busy || refresh ? 'disabled' : ''}>
           <h3>${t('pstack skills')}</h3>
-          ${skillGroups.map(group => `<div class="skill-group">
-          <h4>${t(group)}</h4>
-          ${skills.filter(skill => skill.group === group).map(skill => `<div class="row">
+          ${skillGroups.map(group => {
+            const members = skills.filter(skill => skill.group === group)
+            const expanded = expandedSkills.has(group)
+            return `<div class="skill-group">
+          <button type="button" class="item-main item-toggle" data-action="group-${group}" aria-expanded="${expanded}">
+            ${expanded ? '&#9662;' : '&#9656;'} ${t(group)}
+            <span class="muted">${members.filter(skill => selected[skill.id]).length}/${members.length}</span>
+          </button>
+          <div ${expanded ? '' : 'hidden'}>
+          ${members.map(skill => `<div class="row">
             <label class="item-main">
               <input type="checkbox" id="skill-${skill.id}" ${selected[skill.id] ? 'checked' : ''}>
               <span>${t(skill.label)}</span>
             </label>
             <button type="button" class="link" data-action="docs-${skill.id}" aria-label="${t(skill.label)} · ${t('Docs')} (GitHub)">${t('Docs')} ↗</button>
           </div>`).join('')}
-          </div>`).join('')}
-          <p class="muted">${t('Save to apply changes to new chats.')}</p>
+          </div></div>`
+          }).join('')}
+          <p class="muted">${t('Saving installs the full pstack library. Select automatic triggers for new chats.')}</p>
         </fieldset>` : ''}
         <div class="row actions">
           ${hasSettings ? button('reset', 'Restore defaults', 'ghost', !current || busy || refresh) : ''}
@@ -326,6 +335,11 @@ export function createInstructionsPanel({
         : action === 'github-mac-keys' && showWindowsTools ? macKeysRelease
         : mcpTools.find(tool => action === `github-${tool.id}`)?.repo
       if (repo) return void frame.shell?.openExternal(repo).catch(() => {})
+      const group = skillGroups.find(name => action === 'group-' + name)
+      if (group) {
+        if (!expandedSkills.delete(group)) expandedSkills.add(group)
+        return render()
+      }
       if (action === 'toggle-others') {
         othersOpen = !othersOpen
         return render()

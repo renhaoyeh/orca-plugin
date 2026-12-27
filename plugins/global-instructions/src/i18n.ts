@@ -1,4 +1,9 @@
 const messages: Record<string, [string, string]> = {
+  'Principles': ['工程原則', '工程原则'],
+  'Testing and verification': ['測試與驗證', '测试与验证'],
+  'Writing and teaching': ['寫作與教學', '写作与教学'],
+  'Other workflows': ['其他工作流程', '其他工作流程'],
+  'Saving installs the full pstack library. Select automatic triggers for new chats.': ['儲存後安裝完整 pstack，勾選的技能會在新對話中依需要啟用。', '保存后安装完整 pstack，勾选的技能会在新对话中按需启用。'],
   'Template changes (+ added, − removed)': ['範本變更（+ 新增，− 刪除）', '模板变更（+ 新增，− 删除）'],
   'View instructions': ['查看指令', '查看指令'],
   'Close': ['關閉', '关闭'],
@@ -33,7 +38,6 @@ const messages: Record<string, [string, string]> = {
   'Swarm': ['Swarm（平行分工）', 'Swarm（并行分工）'],
   'Arena': ['Arena（比較多種方案）', 'Arena（比较多种方案）'],
   'Interrogate': ['Interrogate（檢視設計假設）', 'Interrogate（检视设计假设）'],
-  'Save to apply changes to new chats.': ['儲存後套用於新對話。', '保存后应用于新对话。'],
   'Restore defaults': ['恢復預設', '恢复默认'],
   'Shared instructions': ['共用規則', '共享规则'],
   'Save instructions': ['儲存規則', '保存规则'],

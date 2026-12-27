@@ -399,7 +399,11 @@ test('pstack toggles only the skill instruction', async () => {
     const checked = /id="skill-arena"[^>]* checked/
     assert.doesNotMatch(html(), checked)
     assert.doesNotMatch(html(), /Work mode|Model budget|automatic-review|cross-family-review|<h3>Review/)
-    assert.equal(html().match(/id="skill-/g)?.length, 8)
+    assert.equal(html().match(/id="skill-/g)?.length, skills.length)
+    await panel.act('group-Principles')
+    panel.chooseSkill('principle-guard-the-context-window', true)
+    assert.match(html(), /data-action="group-Principles" aria-expanded="true"/)
+    panel.chooseSkill('principle-guard-the-context-window', false)
     panel.chooseSkill('poteto-mode', false)
     panel.chooseSkill('arena', true)
     await panel.act('save')

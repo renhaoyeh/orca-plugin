@@ -41,19 +41,42 @@ The update replaces the entire `## orca-agent-rule` section, upgrades the older
 preserves the other sections. Connected providers read the updated shared file
 in subsequent agent sessions.
 
-Under **pstack skills**, select the skills to use in new chats. Saving copies
-only missing selected files to `~/.agents/orca-pstack/<id>/SKILL.md`.
-Existing local copies keep any edits. Clearing a box
-removes its ID from the shared instructions and leaves the file outside skill
-discovery. **Restore defaults** selects Poteto Mode, Fix Root Causes,
-Subtract Before You Add and Minimize Reader Load.
+Under **pstack skills**, expand a group and select automatic triggers for new
+chats. Saving with any skill selected installs the complete library under
+`~/.agents/orca-pstack/`. Full workflows can read their supporting files
+without enabling every skill globally. Clearing a box leaves files in place.
+**Restore
+defaults** selects Poteto Mode, Fix Root Causes, Subtract Before You Add and
+Minimize Reader Load.
 
-The eight Markdown files are unmodified [pstack skills](https://github.com/cursor/plugins/tree/ab87fbc2134ca71833bfb23e44ac4cb398960053/harness/pstack/claude-code/skills)
-from cursor/plugins ([MIT license](pstack/LICENSE)). The shared instructions
-adapt delegation to Orca. Other referenced skills, playbooks, agents and
-external plugins are omitted, so dependent workflows run only in part.
+### Poteto Mode in Orca
 
-Review behavior comes from the selected skills. Agent Setup does not mandate an independent reviewer or a model family.
+Existing users should choose **Update from template** and **Save instructions**
+to get the delegation rule and supporting files. The coordinator reads
+[the Orca adapter](pstack/orca.md) and the relevant original playbook.
+It delegates substantial implementation and debugging even with Swarm off.
+It keeps design, integration, review and final verification. Simple questions
+and small edits stay local. Dispatched workers do not delegate recursively.
+
+For local Codex Astra sessions the adapter prefers GPT-6.2 Sol workers when
+available. Explicit user choices take precedence. Other sessions follow
+Orca defaults. These are instructions for the agent. The plugin itself does
+not launch workers when saving. Check the Run and Task receipts to verify
+actual delegation.
+
+The complete [Lauren Tan pstack distribution](https://github.com/cursor/plugins/tree/ab87fbc2134ca71833bfb23e44ac4cb398960053/harness/pstack/claude-code)
+([MIT license](pstack/LICENSE)) includes 60 skills, 22 playbooks, agent
+definitions, scripts, tests and illustrated guides. The installer restores
+the original directory structure and bytes. Only the packaged test filenames
+carry an extra `.asset` suffix so Orca does not run upstream tests as plugin
+tests. The installation test checks the entire tree against the pinned digest.
+
+New sessions use `skills/<id>/SKILL.md`. Old flat copies remain untouched
+and inactive. If you customized an old copy, compare it with the corresponding
+file under `skills/` before transferring your edits. Saves fill missing files
+and preserve existing copies. The adapter maps upstream tools to Orca and
+supports per-role model preferences in `~/.agents/orca-pstack/models.md`.
+External plugins, runtimes and script dependencies are not installed.
 
 The bundled template lives in [src/instructions-preset.ts](src/instructions-preset.ts).
 Reload or update the plugin to distribute template changes.

@@ -1,6 +1,6 @@
 import { constants } from 'node:fs'
-import { link, lstat, mkdir, open, readFile as readAsset, realpath, rename, unlink } from 'node:fs/promises'
-import { skills, type SkillId, workflowSkills } from './instructions-preset.ts'
+import { link, lstat, mkdir, open, readdir, readFile as readAsset, realpath, rename, unlink } from 'node:fs/promises'
+import { skills, workflowSkills } from './instructions-preset.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -62,13 +62,39 @@ async function directory(root: string, parts: string[], create = false) {
 
 const missing = { bytes: null, text: '', bom: false, eol: '\n', mode: 0o600, revision: revision(null) }
 
-async function installPstack(home: string, id: SkillId) {
-  const parts = ['.agents', 'orca-pstack', id, 'SKILL.md']
-  const current = await readFile(home, parts)
-  if (current.bytes) return
-  const bytes = await readAsset(new URL('../pstack/' + id + '.md', import.meta.url))
-  await publish(home, parts, current, bytes, async () => {
-    unchanged(current.revision, (await readFile(home, parts)).revision)
+// Preserve the upstream layout so relative links, fixtures and script imports resolve.
+async function installPstack(home: string) {
+  const root = ['.agents', 'orca-pstack']
+  async function copyTree(source: URL, parts: string[]) {
+    await directory(home, parts, true)
+    for (const entry of await readdir(source, { withFileTypes: true })) {
+      const asset = new URL(encodeURIComponent(entry.name), source)
+      if (entry.isDirectory()) {
+        await copyTree(new URL(asset.href + '/'), [...parts, entry.name])
+      } else if (entry.isFile()) {
+        // Keep upstream tests out of Orca's plugin test discovery.
+        const name = entry.name.replace(/\.test\.ts\.asset$/, '.test.ts')
+        await installAsset(home, [...parts, name], asset)
+      } else {
+        throw Error('Unexpected link or special file in pstack.')
+      }
+    }
+  }
+  await copyTree(new URL('../pstack/upstream/', import.meta.url), root)
+  await installAsset(home, [...root, 'orca.md'], new URL('../pstack/orca.md', import.meta.url))
+}
+
+async function installAsset(home: string, parts: string[], source: URL) {
+  const file = path.join(home, ...parts)
+  const current = await stat(file)
+  if (current) {
+    if (!current.isFile() || current.isSymbolicLink()) throw Error('Invalid pstack file or link.')
+    return
+  }
+  const bytes = await readAsset(source)
+  const mode = bytes[0] === 35 && bytes[1] === 33 ? 0o700 : 0o600
+  await publish(home, parts, { ...missing, mode }, bytes, async () => {
+    await directory(home, parts.slice(0, -1))
   })
 }
 
@@ -262,7 +288,7 @@ export function createInstructionStore({ userHome = homedir() } = {}) {
       if (typeof content !== 'string') throw Error('Instruction files must be UTF-8 Markdown.')
       const bytes = markdown(content.replace(/\r?\n/g, current.eol), current.bom)
       const selected = workflowSkills(content)
-      for (const { id } of skills) if (selected[id]) await installPstack(home, id)
+      if (skills.some(({ id }) => selected[id])) await installPstack(home)
       if (!current.bytes?.equals(bytes)) {
         await publish(home, commonParts, current, bytes, async () => {
           unchanged(expected, (await readFile(home, commonParts)).revision)

@@ -1,5 +1,5 @@
 const ruleHeading = 'orca-agent-rule'
-export const skillGroups = ['Core workflow', 'Use when relevant', 'Advanced skills'] as const
+export const skillGroups = ['Core workflow', 'Use when relevant', 'Advanced skills', 'Principles', 'Testing and verification', 'Writing and teaching', 'Other workflows'] as const
 export const skills = [
   { id: 'poteto-mode', label: 'Poteto Mode', group: 'Core workflow', enabled: true },
   { id: 'principle-fix-root-causes', label: 'Fix Root Causes', group: 'Use when relevant', enabled: true },
@@ -9,6 +9,58 @@ export const skills = [
   { id: 'swarm', label: 'Swarm', group: 'Advanced skills', enabled: false },
   { id: 'arena', label: 'Arena', group: 'Advanced skills', enabled: false },
   { id: 'interrogate', label: 'Interrogate', group: 'Advanced skills', enabled: false },
+  { id: 'automate-me', label: 'Automate Me', group: 'Other workflows', enabled: false },
+  { id: 'benchmark-checklist', label: 'Benchmark Checklist', group: 'Testing and verification', enabled: false },
+  { id: 'blast-radius', label: 'Blast Radius', group: 'Testing and verification', enabled: false },
+  { id: 'bro', label: 'Bro', group: 'Other workflows', enabled: false },
+  { id: 'correct', label: 'Correct', group: 'Other workflows', enabled: false },
+  { id: 'create-formal-verification-skill', label: 'Create Formal Verification Skill', group: 'Testing and verification', enabled: false },
+  { id: 'create-verification-skill', label: 'Create Verification Skill', group: 'Testing and verification', enabled: false },
+  { id: 'figure-it-out', label: 'Figure It Out', group: 'Other workflows', enabled: false },
+  { id: 'how', label: 'How', group: 'Other workflows', enabled: false },
+  { id: 'in-your-own-words', label: 'In Your Own Words', group: 'Writing and teaching', enabled: false },
+  { id: 'ketchup', label: 'Ketchup', group: 'Other workflows', enabled: false },
+  { id: 'ketchup-video', label: 'Ketchup Video', group: 'Other workflows', enabled: false },
+  { id: 'maintain-formal-verification-skill', label: 'Maintain Formal Verification Skill', group: 'Testing and verification', enabled: false },
+  { id: 'maintain-verification-skill', label: 'Maintain Verification Skill', group: 'Testing and verification', enabled: false },
+  { id: 'make-bot-ui', label: 'Make Bot UI', group: 'Other workflows', enabled: false },
+  { id: 'no-comments', label: 'No Comments', group: 'Writing and teaching', enabled: false },
+  { id: 'no-prose', label: 'No Prose', group: 'Writing and teaching', enabled: false },
+  { id: 'poteto-help', label: 'Poteto Help', group: 'Other workflows', enabled: false },
+  { id: 'principle-attack-the-premise', label: 'Attack The Premise', group: 'Principles', enabled: false },
+  { id: 'principle-boundary-discipline', label: 'Boundary Discipline', group: 'Principles', enabled: false },
+  { id: 'principle-build-the-lever', label: 'Build The Lever', group: 'Principles', enabled: false },
+  { id: 'principle-encode-lessons-in-structure', label: 'Encode Lessons In Structure', group: 'Principles', enabled: false },
+  { id: 'principle-exhaust-the-design-space', label: 'Exhaust The Design Space', group: 'Principles', enabled: false },
+  { id: 'principle-experience-first', label: 'Experience First', group: 'Principles', enabled: false },
+  { id: 'principle-explain-the-number', label: 'Explain The Number', group: 'Principles', enabled: false },
+  { id: 'principle-foundational-thinking', label: 'Foundational Thinking', group: 'Principles', enabled: false },
+  { id: 'principle-guard-the-context-window', label: 'Guard The Context Window', group: 'Principles', enabled: false },
+  { id: 'principle-laziness-protocol', label: 'Laziness Protocol', group: 'Principles', enabled: false },
+  { id: 'principle-make-operations-idempotent', label: 'Make Operations Idempotent', group: 'Principles', enabled: false },
+  { id: 'principle-migrate-callers-then-delete-legacy-apis', label: 'Migrate Callers Then Delete Legacy Apis', group: 'Principles', enabled: false },
+  { id: 'principle-model-the-domain', label: 'Model The Domain', group: 'Principles', enabled: false },
+  { id: 'principle-never-block-on-the-human', label: 'Never Block On The Human', group: 'Principles', enabled: false },
+  { id: 'principle-outcome-oriented-execution', label: 'Outcome Oriented Execution', group: 'Principles', enabled: false },
+  { id: 'principle-prove-it-works', label: 'Prove It Works', group: 'Principles', enabled: false },
+  { id: 'principle-redesign-from-first-principles', label: 'Redesign From First Principles', group: 'Principles', enabled: false },
+  { id: 'principle-separate-before-serializing-shared-state', label: 'Separate Before Serializing Shared State', group: 'Principles', enabled: false },
+  { id: 'principle-sequence-verifiable-units', label: 'Sequence Verifiable Units', group: 'Principles', enabled: false },
+  { id: 'principle-test-behavior-not-implementation', label: 'Test Behavior Not Implementation', group: 'Principles', enabled: false },
+  { id: 'principle-type-system-discipline', label: 'Type System Discipline', group: 'Principles', enabled: false },
+  { id: 'recall', label: 'Recall', group: 'Other workflows', enabled: false },
+  { id: 'reflect', label: 'Reflect', group: 'Other workflows', enabled: false },
+  { id: 'reframe', label: 'Reframe', group: 'Writing and teaching', enabled: false },
+  { id: 'setup-pstack', label: 'Setup Pstack', group: 'Other workflows', enabled: false },
+  { id: 'sharpen', label: 'Sharpen', group: 'Writing and teaching', enabled: false },
+  { id: 'show-me-your-work', label: 'Show Me Your Work', group: 'Other workflows', enabled: false },
+  { id: 'statechart', label: 'Statechart', group: 'Testing and verification', enabled: false },
+  { id: 'tdd', label: 'TDD', group: 'Testing and verification', enabled: false },
+  { id: 'teach', label: 'Teach', group: 'Writing and teaching', enabled: false },
+  { id: 'technical-writing', label: 'Technical Writing', group: 'Writing and teaching', enabled: false },
+  { id: 'typescript-best-practices', label: 'TypeScript Best Practices', group: 'Other workflows', enabled: false },
+  { id: 'unslop', label: 'Unslop', group: 'Writing and teaching', enabled: false },
+  { id: 'why', label: 'Why', group: 'Other workflows', enabled: false },
 ] as const
 export type SkillId = typeof skills[number]['id']
 export type SkillChoices = Partial<Record<SkillId, boolean>>
@@ -25,15 +77,16 @@ const workflowPreset = (settings: SkillChoices) => `## ${ruleHeading}
 ### pstack
 
 ${skillLine(settings)}
-- Read enabled skills at \`~/.agents/orca-pstack/<id>/SKILL.md\` once per session when needed. Read Poteto Mode when starting substantive engineering work. Skip it for simple questions and small follow-ups.
+- Before using any pstack skill, read ~/.agents/orca-pstack/orca.md. Follow the full upstream workflow at ~/.agents/orca-pstack/skills/<id>/SKILL.md with that adapter. Start poteto-mode for substantive engineering work when enabled. Simple questions and small follow-ups can stay local.
+- With poteto-mode enabled, the coordinator must proactively delegate implementation, bug investigation and independent parallel work to Orca workers without waiting for another request. Keep design, integration, review and final verification with the coordinator. Dispatched workers follow their brief and do not recursively delegate.
 - Read the enabled principles as needed: Fix Root Causes for debugging, Subtract Before You Add for additions or refactors, and Minimize Reader Load for code that is hard to follow.
 - Advanced skills: Architect for interface and module design, Swarm for parallel investigation, Arena for comparing independent solutions, and Interrogate for challenging a proposed design. Load an advanced skill only when enabled and relevant. You may suggest enabling an unchecked skill when it would help.
-- Skip unselected skills, missing playbooks and external plugins. Never install dependencies automatically.
+- The enabled list controls automatic triggers. Read supporting references and principles called by an active workflow. Use other unselected workflows only on explicit request. Skip unavailable external plugins. If a playbook is missing, report it and follow the delegation rule above. Never install dependencies automatically.
 
 ### Orca
 
 - For browser tasks in Orca, use Orca's built-in Browser first for local and external pages. Load the \`orca-cli\` skill and use the session's \`ORCA_CLI_COMMAND\` when set (otherwise follow the skill's CLI resolution). Use \`orca tab list\` or \`orca tab create\` to get a page, then \`orca snapshot\` to inspect it. Use another browser only if explicitly requested or if Orca Browser cannot complete the task. State the blocker before falling back.
-- Use Orca's orchestration guide (\`orca skills get orchestration\`) in place of Cursor and Claude Code adapters. Respect the user's model, effort and delegation preferences.
+- Use Orca's orchestration guide (\`orca skills get orchestration\`) in place of Cursor and Claude Code adapters. Orca instructions override pstack tool, model, permission and publishing defaults. Respect the user's model, effort and delegation preferences.
 - Use Orca workers for delegated work. Create reviews, rechecks and other supporting work as child Tasks with \`--run <run_id> --parent <task_id>\`. Keep worker reports concise.
 - User instructions, project rules and tool permissions take priority over skill defaults. Skills do not authorize messaging others, publishing changes or modifying external services.
 `
