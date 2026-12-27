@@ -23,7 +23,21 @@ Agent Setup selections govern automatic triggers. A direct user request can invo
 
 Read ~/.agents/orca-pstack/models.md if present before dispatch. For setup-pstack follow the original role interview, defaults revision, panel lists, budget adjustments and verification. Store the resulting role lines and budget there instead of writing Cursor or Claude rules. Keep model names as exact supported Orca IDs, with an optional effort separated by a space. Keep the upstream role names and comma-separated panel entries. Preserve unrelated settings. Check the result against the selected host's available provider models. Never infer access from a model name in an example.
 
-Explicit user choices come first, then the applicable role setting. Map inherit-parent to the known supported parent model and effort, and auto to Orca defaults. For a local Codex Astra coordinator without a role override prefer --agent codex --model gpt-6.2-sol for ordinary implementation, investigation and verification when available. Otherwise follow the guide's agent selection. Use --effort only for a supported choice. Use supported distinct models for diverse panels where possible. Preserve the seat count and report missing diversity. Do not pass Cursor model slugs or claim a provider was used without a receipt.
+Explicit user choices come first, then the applicable role setting. Map `inherit-parent` to the supported parent model and effort, and `auto` to Orca defaults.
+
+Keep small tasks in the current session when delegation adds no benefit. When delegating, classify each worker's assignment separately and select the least demanding tier that fits it.
+
+| Tier | Assignment | Default model preference | Effort |
+| --- | --- | --- | --- |
+| Quick | A targeted lookup, running a known test, or a mechanical edit | Luna, Haiku, or Flash. Use another model the catalog describes as lightweight or affordable if these are unavailable. | `low` |
+| Standard | A bounded implementation, a small fix that needs diagnosis, or a focused code review | GPT-6.2 Sol, then another listed Sol or a general-purpose coding model such as Sonnet. | `low` |
+| Deep | An ambiguous root cause, a cross-cutting design, or a high-risk review | Astra or another listed model suited to complex coding or reasoning. | `medium`. Use `high` when the assignment warrants it. |
+
+1. Query `orca agent models --json` on the worker's execution host before dispatch. For a local workspace, pass `--environment local --worktree <selector>`. For a paired server, use `--environment <server>` with the server selected for `worker-start --on`. Pass its workspace selector when known. Filter by `--agent` only when the user or role requires an agent. Reuse the catalog for a batch on the same host and workspace.
+2. Choose a listed model in the assignment's tier that supports the work. For the Quick tier, check Luna, Haiku, and Flash in that order. Use the catalog entry's agent and exact model ID, regardless of the coordinator's agent or model. Pass the tier's effort if the model lists it. Otherwise, use the closest listed effort at or below the target, or omit `--effort` if there is none. For example, a Standard assignment can use `--agent codex --model gpt-6.2-sol --effort low` when the catalog supports that combination.
+3. If a Quick or Standard assignment has no suitable candidate, keep it in the current session when possible. Move to a higher tier only when the assignment needs that capability. If delegation is required and the catalog has no suitable candidate, report the limitation and use the orchestration guide to choose how to proceed. Check the worker receipt for the model that actually started.
+
+Use `--effort` only for a supported choice. Use supported distinct models for diverse panels where possible. Preserve the seat count and report missing diversity. Do not pass Cursor model slugs or claim a provider was used without a receipt.
 
 ## Integrations and local execution
 

@@ -75,11 +75,13 @@ It delegates substantial implementation and debugging even with Swarm off.
 It keeps design, integration, review and final verification. Simple questions
 and small edits stay local. Dispatched workers do not delegate recursively.
 
-For local Codex Astra sessions the adapter prefers GPT-6.2 Sol workers when
-available. Explicit user choices take precedence. Other sessions follow
-Orca defaults. These are instructions for the agent. The plugin itself does
-not launch workers when saving. Check the Run and Task receipts to verify
-actual delegation.
+For delegated tasks, the adapter tells the coordinator to choose a tier and
+query the execution host's model catalog. Quick assignments prefer lightweight
+models such as Luna or Haiku. Standard assignments prefer GPT-6.2 Sol. Deep
+assignments use Astra or a model suited to complex work. The catalog supplies
+the worker's agent, model ID, and supported effort levels. Explicit user choices
+and per-role settings take precedence. Check the Run and Task receipts to
+verify which model a worker used.
 
 The complete [Lauren Tan pstack distribution](https://github.com/cursor/plugins/tree/ab87fbc2134ca71833bfb23e44ac4cb398960053/harness/pstack/claude-code)
 ([MIT license](pstack/LICENSE)) includes 60 skills, 22 playbooks, agent
