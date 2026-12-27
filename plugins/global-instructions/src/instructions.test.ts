@@ -141,6 +141,17 @@ test('does not follow a directory link when inspecting or connecting global inst
   assert.equal(await readFile(redirect, 'utf8'), 'Untouched')
 })
 
+test('the starter template enables the twelve engineering defaults', () => {
+  const settings = workflowSkills(updateWorkflowPreset(''))
+  assert.deepEqual(skills.filter(skill => settings[skill.id]).map(skill => skill.id).sort(), [
+    'poteto-mode', 'architect', 'swarm',
+    'principle-fix-root-causes', 'principle-subtract-before-you-add', 'principle-minimize-reader-load',
+    'principle-guard-the-context-window', 'principle-separate-before-serializing-shared-state',
+    'principle-prove-it-works', 'principle-test-behavior-not-implementation',
+    'principle-type-system-discipline', 'principle-boundary-discipline',
+  ].sort())
+})
+
 test('the complete pinned pstack installs byte-for-byte and selections only control triggers', async t => {
   const { store, home } = await fixture(t)
   const folder = path.join(home, '.agents', 'orca-pstack')

@@ -45,9 +45,16 @@ Under **pstack skills**, expand a group and select automatic triggers for new
 chats. Saving with any skill selected installs the complete library under
 `~/.agents/orca-pstack/`. Full workflows can read their supporting files
 without enabling every skill globally. Clearing a box leaves files in place.
-**Restore
-defaults** selects Poteto Mode, Fix Root Causes, Subtract Before You Add and
-Minimize Reader Load.
+**Restore defaults** selects these 12 skills, also used in new templates.
+
+- Poteto Mode, Architect and Swarm
+- Fix Root Causes, Subtract Before You Add and Minimize Reader Load
+- Guard the Context Window and Separate Before Serializing Shared State
+- Prove It Works and Test Behavior Not Implementation
+- Type System Discipline and Boundary Discipline
+
+Template updates preserve saved selections. Use **Restore defaults** and
+**Save instructions** to adopt the new selection in an existing setup.
 
 ### Poteto Mode in Orca
 

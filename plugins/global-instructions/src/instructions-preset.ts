@@ -5,8 +5,8 @@ export const skills = [
   { id: 'principle-fix-root-causes', label: 'Fix Root Causes', group: 'Use when relevant', enabled: true },
   { id: 'principle-subtract-before-you-add', label: 'Subtract Before You Add', group: 'Use when relevant', enabled: true },
   { id: 'principle-minimize-reader-load', label: 'Minimize Reader Load', group: 'Use when relevant', enabled: true },
-  { id: 'architect', label: 'Architect', group: 'Advanced skills', enabled: false },
-  { id: 'swarm', label: 'Swarm', group: 'Advanced skills', enabled: false },
+  { id: 'architect', label: 'Architect', group: 'Advanced skills', enabled: true },
+  { id: 'swarm', label: 'Swarm', group: 'Advanced skills', enabled: true },
   { id: 'arena', label: 'Arena', group: 'Advanced skills', enabled: false },
   { id: 'interrogate', label: 'Interrogate', group: 'Advanced skills', enabled: false },
   { id: 'automate-me', label: 'Automate Me', group: 'Other workflows', enabled: false },
@@ -28,26 +28,26 @@ export const skills = [
   { id: 'no-prose', label: 'No Prose', group: 'Writing and teaching', enabled: false },
   { id: 'poteto-help', label: 'Poteto Help', group: 'Other workflows', enabled: false },
   { id: 'principle-attack-the-premise', label: 'Attack The Premise', group: 'Principles', enabled: false },
-  { id: 'principle-boundary-discipline', label: 'Boundary Discipline', group: 'Principles', enabled: false },
+  { id: 'principle-boundary-discipline', label: 'Boundary Discipline', group: 'Principles', enabled: true },
   { id: 'principle-build-the-lever', label: 'Build The Lever', group: 'Principles', enabled: false },
   { id: 'principle-encode-lessons-in-structure', label: 'Encode Lessons In Structure', group: 'Principles', enabled: false },
   { id: 'principle-exhaust-the-design-space', label: 'Exhaust The Design Space', group: 'Principles', enabled: false },
   { id: 'principle-experience-first', label: 'Experience First', group: 'Principles', enabled: false },
   { id: 'principle-explain-the-number', label: 'Explain The Number', group: 'Principles', enabled: false },
   { id: 'principle-foundational-thinking', label: 'Foundational Thinking', group: 'Principles', enabled: false },
-  { id: 'principle-guard-the-context-window', label: 'Guard The Context Window', group: 'Principles', enabled: false },
+  { id: 'principle-guard-the-context-window', label: 'Guard The Context Window', group: 'Principles', enabled: true },
   { id: 'principle-laziness-protocol', label: 'Laziness Protocol', group: 'Principles', enabled: false },
   { id: 'principle-make-operations-idempotent', label: 'Make Operations Idempotent', group: 'Principles', enabled: false },
   { id: 'principle-migrate-callers-then-delete-legacy-apis', label: 'Migrate Callers Then Delete Legacy Apis', group: 'Principles', enabled: false },
   { id: 'principle-model-the-domain', label: 'Model The Domain', group: 'Principles', enabled: false },
   { id: 'principle-never-block-on-the-human', label: 'Never Block On The Human', group: 'Principles', enabled: false },
   { id: 'principle-outcome-oriented-execution', label: 'Outcome Oriented Execution', group: 'Principles', enabled: false },
-  { id: 'principle-prove-it-works', label: 'Prove It Works', group: 'Principles', enabled: false },
+  { id: 'principle-prove-it-works', label: 'Prove It Works', group: 'Principles', enabled: true },
   { id: 'principle-redesign-from-first-principles', label: 'Redesign From First Principles', group: 'Principles', enabled: false },
-  { id: 'principle-separate-before-serializing-shared-state', label: 'Separate Before Serializing Shared State', group: 'Principles', enabled: false },
+  { id: 'principle-separate-before-serializing-shared-state', label: 'Separate Before Serializing Shared State', group: 'Principles', enabled: true },
   { id: 'principle-sequence-verifiable-units', label: 'Sequence Verifiable Units', group: 'Principles', enabled: false },
-  { id: 'principle-test-behavior-not-implementation', label: 'Test Behavior Not Implementation', group: 'Principles', enabled: false },
-  { id: 'principle-type-system-discipline', label: 'Type System Discipline', group: 'Principles', enabled: false },
+  { id: 'principle-test-behavior-not-implementation', label: 'Test Behavior Not Implementation', group: 'Principles', enabled: true },
+  { id: 'principle-type-system-discipline', label: 'Type System Discipline', group: 'Principles', enabled: true },
   { id: 'recall', label: 'Recall', group: 'Other workflows', enabled: false },
   { id: 'reflect', label: 'Reflect', group: 'Other workflows', enabled: false },
   { id: 'reframe', label: 'Reframe', group: 'Writing and teaching', enabled: false },
@@ -80,6 +80,7 @@ ${skillLine(settings)}
 - Before using any pstack skill, read ~/.agents/orca-pstack/orca.md. Follow the full upstream workflow at ~/.agents/orca-pstack/skills/<id>/SKILL.md with that adapter. Start poteto-mode for substantive engineering work when enabled. Simple questions and small follow-ups can stay local.
 - With poteto-mode enabled, the coordinator must proactively delegate implementation, bug investigation and independent parallel work to Orca workers without waiting for another request. Keep design, integration, review and final verification with the coordinator. Dispatched workers follow their brief and do not recursively delegate.
 - Read the enabled principles as needed: Fix Root Causes for debugging, Subtract Before You Add for additions or refactors, and Minimize Reader Load for code that is hard to follow.
+- When enabled, use Guard the Context Window for large inputs, Separate Before Serializing Shared State for concurrent writes, Type System Discipline for types and Boundary Discipline for external inputs. Use Test Behavior Not Implementation for tests and Prove It Works for final verification.
 - Advanced skills: Architect for interface and module design, Swarm for parallel investigation, Arena for comparing independent solutions, and Interrogate for challenging a proposed design. Load an advanced skill only when enabled and relevant. You may suggest enabling an unchecked skill when it would help.
 - The enabled list controls automatic triggers. Read supporting references and principles called by an active workflow. Use other unselected workflows only on explicit request. Skip unavailable external plugins. If a playbook is missing, report it and follow the delegation rule above. Never install dependencies automatically.
 

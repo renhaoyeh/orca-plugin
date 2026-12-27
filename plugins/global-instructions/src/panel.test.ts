@@ -409,7 +409,7 @@ test('pstack toggles only the skill instruction', async () => {
     await panel.act('save')
     await panel.refresh()
     assert.match(html(), checked)
-    assert.match(current.common, /, arena\r\n/)
+    assert.match(current.common, /, arena, /)
     await panel.act('reset')
     await panel.act('save')
     assert.equal(current.common, original)
