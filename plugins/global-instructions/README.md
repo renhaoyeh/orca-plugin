@@ -41,7 +41,7 @@ The update replaces the entire `## orca-agent-rule` section, upgrades the older
 preserves the other sections. Connected providers read the updated shared file
 in subsequent agent sessions.
 
-Under **pstack skills**, expand a group and select automatic triggers for new
+Open the **pstack** tab in Agent Setup, expand a group and select automatic triggers for new
 chats. Saving with any skill selected installs the complete library under
 `~/.agents/orca-pstack/`. Full workflows can read their supporting files
 without enabling every skill globally. Clearing a box leaves files in place.

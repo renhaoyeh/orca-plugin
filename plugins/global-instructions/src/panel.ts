@@ -58,6 +58,7 @@ export function createInstructionsPanel({
   let pluginUpdate: PluginUpdate = { kind: 'current', installed: undefined }
   let mcpServers: McpServerView[] = []
   const toolTests: Partial<Record<McpToolId, McpToolTest>> = {}
+  let tab: 'general' | 'pstack' = 'general'
   let othersOpen = true
   const expandedSkills = new Set<string>(['Core workflow', 'Use when relevant', 'Advanced skills'])
   let testing: McpToolId | undefined
@@ -128,10 +129,12 @@ export function createInstructionsPanel({
   function render() {
     if (signal.aborted) return
     const common = current?.common ?? ''
+    const onSkills = tab === 'pstack'
     const reviewing = !!draftState
     const draft = draftInstructions(common)
     const selected = workflowSkills(reviewing ? draft : common)
     const hasSettings = skills.some(skill => selected[skill.id] !== undefined)
+    const skillActions = onSkills && hasSettings
     const canMerge = !!current && draft !== common
     const showDiff = canMerge && !!common.trim()
     const refresh = needsRefresh()
@@ -143,16 +146,30 @@ export function createInstructionsPanel({
       <header class="row setup-header"><h1>${t('Agent Setup')}${pluginUpdate.installed ? `<span class="version">${escapeHtml(pluginUpdate.installed)}</span>` : ''}<button type="button" class="link" data-action="github-plugin" aria-label="GitHub" title="GitHub">${githubMark}</button></h1>
         ${pluginUpdate.kind === 'newer' ? `<button class="primary update-plugin" type="button" data-action="upgrade-plugin" title="${t('A newer version of Agent Setup is available.')} ${escapeHtml(pluginUpdate.installed)} → ${escapeHtml(pluginUpdate.latest)}" ${busy ? 'disabled' : ''}>${t('Update plugins')}</button>` : ''}
       </header>
+      <div class="setup-tabs" role="tablist" aria-label="${t('Agent Setup')}">
+        <button role="tab" id="general" data-action="general" aria-controls="setup-content" aria-selected="${!onSkills}" tabindex="${onSkills ? -1 : 0}">${t('General')}</button>
+        <button role="tab" id="pstack" data-action="pstack" aria-controls="setup-content" aria-selected="${onSkills}" tabindex="${onSkills ? 0 : -1}">pstack
+          ${hasSettings ? `<span>${skills.filter(skill => selected[skill.id]).length}/${skills.length}</span>` : ''}
+        </button>
+      </div>
+      <div role="tabpanel" id="setup-content" aria-labelledby="${tab}">
       ${error ? `<p class="callout danger" role="alert">${t(error)}</p>` : ''}
       ${notice ? `<p class="status-toast" role="status" data-tone="success" data-transient>${t(notice)}</p>` : ''}
 
       <section>
-        <header class="row"><h2>${t('Shared instructions')}</h2>
+        <header class="row"><h2>${t(onSkills ? 'pstack skills' : 'Shared instructions')}</h2>
           ${refresh ? button('refresh', 'Refresh instructions') : ''}
         </header>
-        ${current ? `<p class="path muted">${escapeHtml(current.commonPath)}</p>` : ''}
-        ${current && hasSettings ? `<fieldset class="card preferences" ${busy || refresh ? 'disabled' : ''}>
-          <h3>${t('pstack skills')}</h3>
+        ${!onSkills && current ? `<p class="path muted">${escapeHtml(current.commonPath)}</p>` : ''}
+        <div class="row actions${skillActions ? ' skill-actions' : ''}">
+          ${skillActions ? button('reset', 'Restore defaults', 'ghost', !current || busy || refresh) : ''}
+          <div class="actions">
+            ${!reviewing && !refresh && !skillActions ? button('review', canMerge ? common.trim() ? 'Update from template' : 'Use starter template' : 'View instructions', 'primary', busy || !current) : ''}
+            ${skillActions || reviewing ? button('close', skillActions ? 'Cancel' : 'Close', '', busy || !reviewing) : ''}
+            ${skillActions || (reviewing && canMerge) ? button('save', skillActions ? 'Save' : 'Save instructions', 'primary', busy || refresh || !reviewing || !canMerge) : ''}
+          </div>
+        </div>
+        ${onSkills && current && hasSettings ? `<fieldset class="card preferences" ${busy || refresh ? 'disabled' : ''}>
           ${skillGroups.map(group => {
             const members = skills.filter(skill => skill.group === group)
             const expanded = expandedSkills.has(group)
@@ -173,21 +190,13 @@ export function createInstructionsPanel({
           }).join('')}
           <p class="muted">${t('Saving installs the full pstack library. Select automatic triggers for new chats.')}</p>
         </fieldset>` : ''}
-        <div class="row actions">
-          ${hasSettings ? button('reset', 'Restore defaults', 'ghost', !current || busy || refresh) : ''}
-          <div class="actions">
-            ${!reviewing && !refresh ? button('review', canMerge ? common.trim() ? 'Update from template' : 'Use starter template' : 'View instructions', 'primary', busy || !current) : ''}
-            ${reviewing ? button('close', 'Close') : ''}
-            ${reviewing && canMerge ? button('save', 'Save instructions', 'primary', busy || refresh) : ''}
-          </div>
-        </div>
-        ${reviewing ? `<p class="muted">${t(showDiff ? 'Template changes (+ added, − removed)' : canMerge ? 'This preview uses the template from the orca-plugin project.' : 'Current shared file')}</p>
+        ${reviewing && !(onSkills && draftState?.kind === 'settings') ? `<p class="muted">${t(showDiff ? 'Template changes (+ added, − removed)' : canMerge ? 'This preview uses the template from the orca-plugin project.' : 'Current shared file')}</p>
           <pre class="preview"><code>${showDiff ? diff() : escapeHtml(draft)}</code></pre>`
-          : current && showDiff ? `<p class="muted">${t('A template update is available. Review it before saving.')}</p>` : ''}
+          : current && showDiff && (!onSkills || !hasSettings) ? `<p class="muted">${t('A template update is available. Review it before saving.')}</p>` : ''}
         ${current && !common.trim() && current.targets.some(target => target.state === 'unconnected' || target.state === 'migration')
           ? `<p class="muted">${t('Save shared instructions to connect Codex or Claude Code.')}</p>` : ''}
       </section>
-      ${current ? `<section><h2>${t('System instruction files')}</h2><div class="card group">
+      ${!onSkills && current ? `<section><h2>${t('System instruction files')}</h2><div class="card group">
         ${current.targets.map(target => {
           const proposed = preview?.targetId === target.id ? preview : undefined
           const connect = canApply() && !proposed && target.state === 'unconnected'
@@ -207,7 +216,7 @@ export function createInstructionsPanel({
           </div>`
         }).join('')}
       </div></section>` : ''}
-      ${toolStatuses.some(status => status.state !== 'unsupported') || otherServers().length ? `<section><h2>${t('MCP')}</h2><div class="card group">
+      ${!onSkills && (toolStatuses.some(status => status.state !== 'unsupported') || otherServers().length) ? `<section><h2>${t('MCP')}</h2><div class="card group">
         ${toolStatuses.some(status => status.state !== 'unsupported') ? mcpTools.map(tool => {
           const state = toolState(tool.id)
           return `<div class="item">
@@ -233,11 +242,12 @@ export function createInstructionsPanel({
           </div>`).join('')}</div>` : ''}
         </div>` : ''}
       </div></section>` : ''}
-      ${showWindowsTools ? `<section><h2>${t('Windows tools')}</h2><div class="card group">
+      ${!onSkills && showWindowsTools ? `<section><h2>${t('Windows tools')}</h2><div class="card group">
         <div class="item"><div class="item-main">
           <span class="item-title">MacKeys<button type="button" class="link" data-action="github-mac-keys" aria-label="MacKeys GitHub" title="GitHub">${githubMark}</button></span>
         </div></div>
-      </div></section>` : ''}`)
+      </div></section>` : ''}
+      </div>`)
   }
 
   async function run(action: () => Promise<void>, fallback: string) {
@@ -329,6 +339,10 @@ export function createInstructionsPanel({
     },
     act(action: string) {
       if (busy || signal.aborted) return
+      if (action === 'general' || action === 'pstack') {
+        tab = action
+        return render()
+      }
       const skill = skills.find(item => action === 'docs-' + item.id)
       const repo = skill ? `${skillSource}/${skill.id}/SKILL.md`
         : action === 'github-plugin' ? pluginRepo
@@ -459,6 +473,17 @@ if (typeof window !== 'undefined') {
     }
     const panel = createInstructionsPanel({
       frame, signal: lifecycle.signal, draw,
+    })
+    app.addEventListener('keydown', event => {
+      const target = event.target
+      if (!(target instanceof HTMLButtonElement) || target.role !== 'tab') return
+      const next = event.key === 'Home' ? 'general' : event.key === 'End' ? 'pstack'
+        : event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? (target.id === 'general' ? 'pstack' : 'general')
+        : undefined
+      if (!next) return
+      event.preventDefault()
+      void panel.act(next)
+      document.getElementById(next)?.focus()
     })
     app.addEventListener('click', event => {
       const button = event.target instanceof Element ? event.target.closest('button[data-action]') : null

@@ -1,4 +1,7 @@
 const messages: Record<string, [string, string]> = {
+  'General': ['一般', '常规'],
+  'Cancel': ['取消', '取消'],
+  'Save': ['儲存', '保存'],
   'Principles': ['工程原則', '工程原则'],
   'Testing and verification': ['測試與驗證', '测试与验证'],
   'Writing and teaching': ['寫作與教學', '写作与教学'],

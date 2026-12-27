@@ -338,6 +338,7 @@ test('the first click on return works while a slow refresh is in flight', async 
       return view(orcaWorkflowPreset)
     },
   }, async (panel, html, _mounted, opened) => {
+    await panel.act('pstack')
     const refreshing = panel.refresh()
     try {
       await panel.act('docs-arena')
@@ -363,6 +364,7 @@ test('a late focus refresh cannot undo a successful save', async () => {
     },
     'instructions.save-common': input => view(input.content, 'rev-saved'),
   }, async (panel, html) => {
+    await panel.act('pstack')
     delay = true
     const refreshing = panel.refresh()
     panel.chooseSkill('arena', true)
@@ -376,6 +378,7 @@ test('a late focus refresh cannot undo a successful save', async () => {
 
 test('each skill opens its pinned upstream documentation without changing the draft', async () => {
   await preview({ 'instructions.read': view(orcaWorkflowPreset) }, async (panel, html, _mounted, opened) => {
+    await panel.act('pstack')
     panel.chooseSkill('arena', true)
     const before = html()
     for (const { id } of skills) {
@@ -389,6 +392,22 @@ test('each skill opens its pinned upstream documentation without changing the dr
   })
 })
 
+test('pstack keeps the same toolbar and list when the first and last edits toggle', async () => {
+  await preview({ 'instructions.read': view(orcaWorkflowPreset) }, async (panel, html) => {
+    await panel.act('pstack')
+    const toolbar = () => html().match(/<div class="row actions skill-actions">[\s\S]*?<fieldset/)?.[0]
+    const idle = toolbar()
+    assert.ok(idle)
+    assert.match(idle, /disabled>Cancel/)
+    assert.match(idle, /disabled>Save/)
+    panel.chooseSkill('arena', true)
+    assert.equal(toolbar(), idle.replaceAll('disabled>', '>'))
+    assert.doesNotMatch(html(), /class="preview"/)
+    panel.chooseSkill('arena', false)
+    assert.equal(toolbar(), idle)
+  })
+})
+
 test('pstack toggles only the skill instruction', async () => {
   const original = orcaWorkflowPreset.replaceAll('\n', '\r\n') + '\r\n## Local\r\nKeep\r\n'
   let current = view(original)
@@ -396,6 +415,11 @@ test('pstack toggles only the skill instruction', async () => {
     'instructions.read': () => current,
     'instructions.save-common': input => { current = view(input.content, 'rev-next'); return current },
   }, async (panel, html) => {
+    assert.match(html(), /id="general"[^>]+aria-selected="true"/)
+    assert.doesNotMatch(html(), /id="skill-|Restore defaults/)
+    await panel.act('pstack')
+    assert.match(html(), /id="pstack"[^>]+aria-selected="true"/)
+    assert.doesNotMatch(html(), /System instruction files|<h2>MCP|Windows tools/)
     const checked = /id="skill-arena"[^>]* checked/
     assert.doesNotMatch(html(), checked)
     assert.doesNotMatch(html(), /Work mode|Model budget|automatic-review|cross-family-review|<h3>Review/)
@@ -406,6 +430,13 @@ test('pstack toggles only the skill instruction', async () => {
     panel.chooseSkill('principle-guard-the-context-window', false)
     panel.chooseSkill('poteto-mode', false)
     panel.chooseSkill('arena', true)
+    await panel.act('general')
+    assert.match(html(), /System instruction files/)
+    assert.doesNotMatch(html(), /id="skill-/)
+    assert.equal(current.common, original)
+    await panel.act('pstack')
+    assert.match(html(), checked)
+    assert.match(html(), /data-action="group-Principles" aria-expanded="true"/)
     await panel.act('save')
     await panel.refresh()
     assert.match(html(), checked)
