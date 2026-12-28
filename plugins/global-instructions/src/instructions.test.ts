@@ -152,6 +152,7 @@ test('the starter template enables writing and targeted engineering defaults', (
     'unslop', 'technical-writing', 'typescript-best-practices', 'why',
     'tdd', 'benchmark-checklist', 'principle-attack-the-premise', 'principle-experience-first',
     'principle-make-operations-idempotent', 'principle-sequence-verifiable-units',
+    'automate-me', 'create-verification-skill', 'maintain-verification-skill', 'principle-encode-lessons-in-structure',
   ].sort())
 })
 

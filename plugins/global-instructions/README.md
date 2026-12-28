@@ -45,7 +45,7 @@ Open the **pstack** tab in Agent Setup, expand a group and select automatic trig
 chats. Saving with any skill selected installs the complete library under
 `~/.agents/orca-pstack/`. Full workflows can read their supporting files
 without enabling every skill globally. Clearing a box leaves files in place.
-**Restore defaults** selects the same 22 skills as a new template. Each
+**Restore defaults** selects the same 26 skills as a new template. Each
 skill applies when its task comes up. Unslop covers short replies even
 when Poteto Mode is inactive.
 
@@ -58,8 +58,9 @@ when Poteto Mode is inactive.
 - Why for decision history and Attack the Premise for repeated failed fixes
 - Experience First, TypeScript Best Practices and Make Operations Idempotent
 - Sequence Verifiable Units, TDD and Benchmark Checklist
+- Automate Me, Create/Maintain Verification Skill and Encode Lessons In Structure
 
-Keep extra model panels, history scans and skill generation opt-in. For
+Keep extra model panels opt-in. Automate Me proactively captures durable conventions from repeated corrections, using only authorized relevant history and asking only when a decision is genuinely ambiguous. Create/Maintain Verification Skill applies when project verification guidance is absent or has drifted, and Encode Lessons In Structure applies when a correction recurs. For
 example, How dispatches a worker for a walkthrough, while Recall consults
 earlier conversations. Request either directly or enable it in the panel.
 

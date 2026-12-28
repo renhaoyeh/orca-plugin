@@ -9,20 +9,20 @@ export const skills = [
   { id: 'swarm', label: 'Swarm', group: 'Advanced skills', enabled: true },
   { id: 'arena', label: 'Arena', group: 'Advanced skills', enabled: false },
   { id: 'interrogate', label: 'Interrogate', group: 'Advanced skills', enabled: false },
-  { id: 'automate-me', label: 'Automate Me', group: 'Other workflows', enabled: false },
+  { id: 'automate-me', label: 'Automate Me', group: 'Other workflows', enabled: true },
   { id: 'benchmark-checklist', label: 'Benchmark Checklist', group: 'Testing and verification', enabled: true },
   { id: 'blast-radius', label: 'Blast Radius', group: 'Testing and verification', enabled: false },
   { id: 'bro', label: 'Bro', group: 'Other workflows', enabled: false },
   { id: 'correct', label: 'Correct', group: 'Other workflows', enabled: false },
   { id: 'create-formal-verification-skill', label: 'Create Formal Verification Skill', group: 'Testing and verification', enabled: false },
-  { id: 'create-verification-skill', label: 'Create Verification Skill', group: 'Testing and verification', enabled: false },
+  { id: 'create-verification-skill', label: 'Create Verification Skill', group: 'Testing and verification', enabled: true },
   { id: 'figure-it-out', label: 'Figure It Out', group: 'Other workflows', enabled: false },
   { id: 'how', label: 'How', group: 'Other workflows', enabled: false },
   { id: 'in-your-own-words', label: 'In Your Own Words', group: 'Writing and teaching', enabled: false },
   { id: 'ketchup', label: 'Ketchup', group: 'Other workflows', enabled: false },
   { id: 'ketchup-video', label: 'Ketchup Video', group: 'Other workflows', enabled: false },
   { id: 'maintain-formal-verification-skill', label: 'Maintain Formal Verification Skill', group: 'Testing and verification', enabled: false },
-  { id: 'maintain-verification-skill', label: 'Maintain Verification Skill', group: 'Testing and verification', enabled: false },
+  { id: 'maintain-verification-skill', label: 'Maintain Verification Skill', group: 'Testing and verification', enabled: true },
   { id: 'make-bot-ui', label: 'Make Bot UI', group: 'Other workflows', enabled: false },
   { id: 'no-comments', label: 'No Comments', group: 'Writing and teaching', enabled: false },
   { id: 'no-prose', label: 'No Prose', group: 'Writing and teaching', enabled: false },
@@ -30,7 +30,7 @@ export const skills = [
   { id: 'principle-attack-the-premise', label: 'Attack The Premise', group: 'Principles', enabled: true },
   { id: 'principle-boundary-discipline', label: 'Boundary Discipline', group: 'Principles', enabled: true },
   { id: 'principle-build-the-lever', label: 'Build The Lever', group: 'Principles', enabled: false },
-  { id: 'principle-encode-lessons-in-structure', label: 'Encode Lessons In Structure', group: 'Principles', enabled: false },
+  { id: 'principle-encode-lessons-in-structure', label: 'Encode Lessons In Structure', group: 'Principles', enabled: true },
   { id: 'principle-exhaust-the-design-space', label: 'Exhaust The Design Space', group: 'Principles', enabled: false },
   { id: 'principle-experience-first', label: 'Experience First', group: 'Principles', enabled: true },
   { id: 'principle-explain-the-number', label: 'Explain The Number', group: 'Principles', enabled: false },
@@ -88,6 +88,8 @@ ${skillLine(settings)}
 - Use Guard the Context Window for large inputs, Swarm for independent parallel investigations, Separate Before Serializing Shared State for concurrent writes and Sequence Verifiable Units for multi-step changes.
 - Use tdd when requested or when a bug has a cheap local regression test. Use Test Behavior Not Implementation for tests, benchmark-checklist for measured performance claims and Prove It Works for final verification.
 - Use Arena to compare independent solutions and Interrogate to challenge a proposed design only when enabled or explicitly requested.
+- Proactively use automate-me when repeated corrections reveal a durable working convention, without waiting for the user to request it. Use the current task and authorized relevant history; skip the preference interview when evidence is clear and ask only about genuine ambiguity or consequential scope changes. Update the existing project skill or, for generalized personal conventions, the existing private mode skill under ~/.agents/skills/. Create a skill only when there is no suitable existing one; do not copy private project details into shared skills or modify upstream pstack.
+- Use create-verification-skill when a project lacks a real verifier, maintain-verification-skill when its feature map drifts, and principle-encode-lessons-in-structure when the same correction recurs. Keep project verification skills in the project-supported skills directory. Prefer native checks and existing project tests before adding a new rule. When a convention is saved, report the exact Skill, lint rule or test path and the lesson in the task completion summary; report only changes actually made.
 
 ### Orca
 
