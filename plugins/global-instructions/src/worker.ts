@@ -1,4 +1,5 @@
 import type { OrcaWorkerApi } from 'orca/worker'
+import { createAgentSkills } from './agent-skills.ts'
 import { createInstructionStore } from './instructions.ts'
 import { isMcpToolAction, isMcpToolId, launchToolAgent, readMcpServers, readToolStatus, readToolVersions, testMcpTool } from './mcp-tools.ts'
 import { launchPluginUpdateAgent, readPluginUpdate } from './plugin-update.ts'
@@ -6,6 +7,10 @@ import type { LaunchedAgent } from './protocol.ts'
 
 export default function activate(orca: OrcaWorkerApi) {
   const instructions = createInstructionStore()
+  const skills = createAgentSkills()
+  void skills.status()
+  orca.panels.handle('skills.status', skills.status)
+  orca.panels.handle('skills.manage', skills.manage)
   async function startAgent(launch: (workspaceId: string) => Promise<LaunchedAgent>): Promise<LaunchedAgent> {
     if (!orca.grantedCapabilities.includes('agent:launch')) throw Error('Allow Agent launch in this plugin\'s access review first.')
     const workspaceId = (await orca.host.call('workspace.readContext', {}))?.workspaceId

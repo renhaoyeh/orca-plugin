@@ -6,6 +6,7 @@ export type InstructionTarget = {
 }
 export type InstructionsView = { common: string; commonPath: string; commonRevision: string; commonExists: boolean; targets: InstructionTarget[] }
 export type InstructionPreview = { targetId: InstructionTarget['id']; revision: string; path: string; addition: string; removePath?: string }
+export type AgentSkillStatus = { id: 'mantis-update-defect'; state: 'missing' | 'installed' | 'modified' | 'unavailable' }
 
 declare module 'orca' {
   interface PluginRequests {
@@ -14,6 +15,8 @@ declare module 'orca' {
     'instructions.preview': { input: { targetId: InstructionTarget['id'] }; output: InstructionPreview }
     'instructions.apply': { input: { targetId: InstructionTarget['id']; revision: string }; output: InstructionsView }
     'tools.status': { output: McpToolStatus[] }
+    'skills.status': { output: AgentSkillStatus[] }
+    'skills.manage': { input: { id: AgentSkillStatus['id']; action: 'install' | 'uninstall' }; output: AgentSkillStatus[] }
     'windows-tools.available': { output: boolean }
     'tools.versions': { output: McpToolVersion[] }
     'tools.manage': { input: { toolId: McpToolId; action: McpToolAction }; output: LaunchedAgent }

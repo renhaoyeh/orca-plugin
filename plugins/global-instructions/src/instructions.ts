@@ -45,7 +45,7 @@ async function stat(file: string) {
 }
 
 // The user home is resolved once per operation. Paths below it cannot traverse links.
-async function directory(root: string, parts: string[], create = false) {
+export async function directory(root: string, parts: string[], create = false) {
   let current = root
   for (const part of parts) {
     current = path.join(current, part)
@@ -98,7 +98,7 @@ async function installAsset(home: string, parts: string[], source: URL) {
   })
 }
 
-async function readFile(root: string, parts: string[]) {
+export async function readFile(root: string, parts: string[]) {
   if (!await directory(root, parts.slice(0, -1))) return missing
   const file = path.join(root, ...parts)
   const info = await stat(file)
