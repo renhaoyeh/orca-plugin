@@ -9,7 +9,9 @@ import { pmPriorityOptions, priorityColor, priorityLabel } from './fields'
 import { createPanelState } from './panel-state'
 import { readEditorIssue, type IssueDetail } from './protocol'
 import { record } from './json'
-const fake = { addIssueComment: async () => { throw Error('Unexpected comment request') }, image: async () => { throw Error('Unexpected image request') }, issuesPage: async () => ({ items: [], next: null }), subtasks: async () => [], projects: async () => ({ items: [], next: null }), issues: async () => ({ items: [], next: null }), detail: async () => detail, projectInfo: async (id: string) => ({ id, name: 'MantisBT project', workspaceId: id }), projectFields: async () => detail.customFields }
+const unexpectedComment = async () => { throw Error('Unexpected comment request') }
+const fake = { addIssueComment: unexpectedComment, editIssueComment: unexpectedComment, deleteIssueComment: unexpectedComment,
+  image: async () => { throw Error('Unexpected image request') }, issuesPage: async () => ({ items: [], next: null }), subtasks: async () => [], projects: async () => ({ items: [], next: null }), issues: async () => ({ items: [], next: null }), detail: async () => detail, projectInfo: async (id: string) => ({ id, name: 'MantisBT project', workspaceId: id }), projectFields: async () => detail.customFields }
 const input = { url: 'https://mantis.example.test', token: 'test-only-token' }
 const capabilities = ['secrets:own', 'storage:own', 'workspace:read']
 
@@ -128,7 +130,7 @@ test('legacy IDs resolve uniquely and switching to an unlisted host never inheri
   await worker.deactivate()
 })
 
-test('MCP uses the calling workspace selection and refreshes cached issue data after posting', async () => {
+test('MCP uses the calling workspace selection and refreshes cached issue data after comment writes', async () => {
   const workspaces = [
     { id: 'ws-1', path: 'C:/first', hostId: 'local', kind: 'worktree' as const, name: 'First', branch: 'main' },
     { id: 'ws-2', path: 'C:/second', hostId: 'local', kind: 'worktree' as const, name: 'Second', branch: 'main' },
@@ -152,6 +154,16 @@ test('MCP uses the calling workspace selection and refreshes cached issue data a
         notes = [...notes, { id: '2', text, author: 'Tester', at: '' }]
         return { status: 'posted', note_id: '2' }
       },
+      editIssueComment: async ({ issueId, noteId, text }) => {
+        assert.equal(issueId, '42')
+        notes = notes.map(note => note.id === noteId ? { ...note, text } : note)
+        return { status: 'updated' }
+      },
+      deleteIssueComment: async ({ issueId, noteId }) => {
+        assert.equal(issueId, '42')
+        notes = notes.filter(note => note.id !== noteId)
+        return { status: 'deleted' }
+      },
     }), undefined, undefined, async (api, currentIssue) => {
       mcpApi = api
       current = currentIssue
@@ -173,8 +185,15 @@ test('MCP uses the calling workspace selection and refreshes cached issue data a
   assert.deepEqual((await worker.request('issues.detail', { id: '42' })).comments, detail.comments)
   await (await mcpApi()).addIssueComment({ issueId: '42', text: 'Test result' })
   assert.equal((await worker.request('issues.detail', { id: '42' })).comments.at(-1)?.text, 'Test result')
+  await (await mcpApi()).editIssueComment({ issueId: '42', noteId: '2', text: 'Edited result' })
+  assert.equal((await worker.request('issues.detail', { id: '42' })).comments.at(-1)?.text, 'Edited result')
+  await (await mcpApi()).deleteIssueComment({ issueId: '42', noteId: '2' })
+  assert.deepEqual((await worker.request('issues.detail', { id: '42' })).comments, detail.comments)
+  const beforeConnectionChange = await mcpApi()
   await worker.request('issues.selection.save', { ...selection, id: null })
   assert.equal(await current(caller), null)
+  await worker.request('connection.save', { ...input, token: 'replacement-token' })
+  await assert.rejects(beforeConnectionChange.deleteIssueComment({ issueId: '42', noteId: '2' }), /connection changed/)
   await worker.deactivate()
 })
 test('macOS MCP matches a physical cwd to the local workspace alias', async () => {

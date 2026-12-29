@@ -8,32 +8,52 @@ import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { mantisClient } from '../src/client.ts'
 import { startMcpBridge } from './bridge.mjs'
 
-test('Orca launch command reads live sidebar state and posts issue comments through the MCP bridge', { timeout: 15_000 }, async t => {
+test('Orca launch command reads live sidebar state and manages issue comments through the MCP bridge', { timeout: 15_000 }, async t => {
   const token = 'local-fixture-token'
   const issue = { id: 42, summary: 'Login redirect', project: { id: 12, name: 'Demo' },
     status: { id: 80, name: 'resolved' }, description: 'Redirect target is wrong.',
     notes: [{ id: 1, text: 'Updated', reporter: { name: 'Tester' } }] }
   const requests = []
   const comments = []
+  const edits = []
+  const issueEtag = '"issue-42"'
   const fixture = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost')
     requests.push({ method: request.method, path: url.pathname, query: url.searchParams, auth: request.headers.authorization })
     response.setHeader('content-type', 'application/json')
-    if (request.method === 'POST' && /^\/api\/rest\/issues\/(42|43)\/notes$/.test(url.pathname)) {
+    const postingNote = request.method === 'POST' && /^\/api\/rest\/issues\/(42|43)\/notes$/.test(url.pathname)
+    const editingNote = request.method === 'PATCH' && url.pathname === '/api/rest/issues/42'
+    if (postingNote || editingNote) {
       const chunks = []
       for await (const chunk of request) chunks.push(chunk)
-      const { text } = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      if (editingNote) {
+        edits.push({ body, ifMatch: request.headers['if-match'] })
+        const [edit] = body.notes
+        const note = issue.notes.find(note => note.id === edit.id)
+        if (!note) return response.writeHead(404).end()
+        Object.assign(note, edit)
+        response.writeHead(200).end(JSON.stringify({ issues: [issue] }))
+        return
+      }
+      const { text } = body
       comments.push({ path: url.pathname, text, contentType: request.headers['content-type'] })
       if (url.pathname.endsWith('/43/notes')) {
         response.writeHead(202).end()
       } else {
-        const note = { id: 2, text }
+        const note = { id: 2, text, view_state: { id: 50, name: 'private' } }
         issue.notes.push(note)
         response.writeHead(201).end(JSON.stringify({ note, issue }))
       }
+      return
+    }
+    if (request.method === 'DELETE' && url.pathname === '/api/rest/issues/42/notes/2' && issue.notes.some(note => note.id === 2)) {
+      issue.notes = issue.notes.filter(note => note.id !== 2)
+      response.writeHead(200).end(JSON.stringify({ issue }))
       return
     }
     const fixtures = {
@@ -43,6 +63,7 @@ test('Orca launch command reads live sidebar state and posts issue comments thro
       '/api/rest/issues/42': { issues: [issue] },
     }
     if (!fixtures[url.pathname]) response.statusCode = 404
+    if (request.method === 'GET' && url.pathname === '/api/rest/issues/42') response.setHeader('etag', issueEtag)
     response.end(JSON.stringify(fixtures[url.pathname] ?? { error: token }))
   })
   await new Promise((resolve, reject) => fixture.listen(0, '127.0.0.1', resolve).once('error', reject))
@@ -68,51 +89,120 @@ test('Orca launch command reads live sidebar state and posts issue comments thro
   assert.deepEqual(unexpected, [])
   const manifest = JSON.parse(await readFile(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
   const [{ args }] = manifest.contributes.mcpServers
-  const transport = new StdioClientTransport({
+  const makeTransport = () => new StdioClientTransport({
     command: process.execPath, args,
     env: { HOME: home, USERPROFILE: home, MANTISBT_ORCA_WORKSPACE_ID: 'workspace-test' },
   })
-  const client = new Client({ name: 'mantisbt-mcp-test', version: '1' })
-  t.after(() => client.close())
-  await client.connect(transport)
-  const { tools } = await client.listTools()
-  assert.deepEqual(tools.map(tool => tool.name), ['get_current_issue', 'list_projects', 'list_issues', 'get_issue', 'add_issue_comment'])
-  assert.ok(tools.slice(0, -1).every(tool => tool.annotations.readOnlyHint))
-  assert.equal(tools.at(-1).annotations.readOnlyHint, false)
-  assert.equal(tools.at(-1).annotations.idempotentHint, false)
+  const unsupported = new Client({ name: 'no-forms', version: '1' })
+  t.after(() => unsupported.close())
+  await unsupported.connect(makeTransport())
 
-  async function read(name, args) {
+  const client = new Client({ name: 'mantisbt-mcp-test', version: '1' }, { capabilities: { elicitation: { form: {} } } })
+  const prompts = []
+  let respond = () => ({ action: 'decline' })
+  client.setRequestHandler(ElicitRequestSchema, ({ params }) => {
+    assert.equal(params.mode, 'form')
+    assert.equal(params.requestedSchema.properties.confirm.default, false)
+    assert.deepEqual(params.requestedSchema.required, ['confirm'])
+    prompts.push(params.message)
+    return respond()
+  })
+  t.after(() => client.close())
+  await client.connect(makeTransport())
+  const { tools } = await client.listTools()
+  assert.deepEqual(tools.map(tool => tool.name), [
+    'get_current_issue', 'list_projects', 'list_issues', 'get_issue',
+    'add_issue_comment', 'edit_issue_comment', 'delete_issue_comment',
+  ])
+  assert.ok(tools.slice(0, 4).every(tool => tool.annotations.readOnlyHint))
+  for (const tool of tools.slice(4)) {
+    assert.equal(tool.annotations.readOnlyHint, false)
+    assert.equal(tool.annotations.destructiveHint, tool.name !== 'add_issue_comment')
+    assert.equal(tool.annotations.idempotentHint, false)
+  }
+
+  async function callTool(name, args) {
     const result = await client.callTool({ name, arguments: args })
     assert.ok(!result.isError, result.content[0].text)
     return JSON.parse(result.content[0].text)
   }
-  assert.deepEqual((await read('list_projects', { query: 'Demo Product' })).projects,
+  assert.deepEqual((await callTool('list_projects', { query: 'Demo Product' })).projects,
     [{ id: '13', name: 'Product', parent: 'Demo' }])
-  assert.deepEqual(await read('list_issues', { project_id: 12, assigned_to_me: true }),
+  assert.deepEqual(await callTool('list_issues', { project_id: 12, assigned_to_me: true }),
     { issues: [], next_page: 2 })
-  const page = await read('list_issues', { project_id: '12', page: 2, include_resolved: true })
+  const page = await callTool('list_issues', { project_id: '12', page: 2, include_resolved: true })
   assert.equal(page.issues[0].resolved, true)
   assert.equal(requests.find(item => item.query.get('filter_id') === 'assigned').query.get('page'), '1')
   assert.ok(requests.some(item => item.query.get('page') === '2'))
-  const detail = await read('get_issue', { issue_id: 42 })
+  const detail = await callTool('get_issue', { issue_id: 42 })
   assert.equal(detail.description, issue.description)
   assert.equal(detail.comments[0].text, 'Updated')
-  assert.deepEqual((await read('get_issue', { issue_id: 42, comment_limit: 0 })).comments, [])
-  assert.deepEqual(await read('get_current_issue', {}), { issue: null })
+  assert.deepEqual((await callTool('get_issue', { issue_id: 42, comment_limit: 0 })).comments, [])
+  assert.deepEqual(await callTool('get_current_issue', {}), { issue: null })
   selected = detail
-  assert.equal((await read('get_current_issue', {})).issue.id, '42')
-  assert.deepEqual(await read('add_issue_comment', { text: '測試通過\nCompleted' }),
+  assert.equal((await callTool('get_current_issue', {})).issue.id, '42')
+  const posted = await callTool('add_issue_comment', { text: '測試通過\nCompleted' })
+  assert.deepEqual(posted,
     { issue_id: '42', status: 'posted', note_id: '2' })
-  assert.equal((await read('get_issue', { issue_id: 42 })).comments.at(-1).text, '測試通過\nCompleted')
+  assert.equal((await callTool('get_issue', { issue_id: 42 })).comments.at(-1).text, '測試通過\nCompleted')
+  const editText = '測試完成\nReady for review'
+  const target = { issue_id: 42, note_id: posted.note_id }
+  const editMissing = await client.callTool({ name: 'edit_issue_comment', arguments: { ...target, note_id: 999, text: editText } })
+  assert.equal(editMissing.isError, true)
+  assert.deepEqual(edits, [])
+  assert.deepEqual(await callTool('edit_issue_comment', { ...target, text: editText }),
+    { issue_id: '42', note_id: '2', status: 'updated' })
+  assert.deepEqual(edits, [{ body: { notes: [{ id: 2, text: editText, view_state: { id: 50 } }] }, ifMatch: issueEtag }])
+  assert.deepEqual((await callTool('get_issue', { issue_id: 42 })).comments.map(({ id, text }) => ({ id, text })),
+    [{ id: '1', text: 'Updated' }, { id: '2', text: editText }])
+
+  const requestCount = requests.length
+  const blocked = await unsupported.callTool({ name: 'delete_issue_comment', arguments: target })
+  assert.equal(blocked.isError, true)
+  assert.match(blocked.content[0].text, /does not support MCP form/)
+  const spoofed = await client.callTool({ name: 'delete_issue_comment', arguments: { ...target, confirmed: true } })
+  assert.equal(spoofed.isError, true)
+  assert.equal(requests.length, requestCount)
+  const wrongNote = await client.callTool({ name: 'delete_issue_comment', arguments: { ...target, note_id: 999 } })
+  assert.equal(wrongNote.isError, true)
+  assert.equal(prompts.length, 0)
+
+  const notDeleted = { issue_id: '42', note_id: '2', deleted: false }
+  for (const reply of [{ action: 'decline' }, { action: 'cancel' }, { action: 'accept' },
+    { action: 'accept', content: { confirm: false } }, { action: 'accept', content: { confirm: 'true' } }]) {
+    respond = () => reply
+    assert.deepEqual(await callTool('delete_issue_comment', target), notDeleted)
+  }
+  assert.deepEqual(prompts, Array(5).fill('Permanently delete MantisBT comment #2 on issue #42?\n\nComment excerpt: “測試完成 Ready for review”'))
+
+  respond = () => {
+    issue.notes.find(note => note.id === 2).text = 'Changed while awaiting confirmation\n\u202e<em>Review again</em>'
+    return { action: 'accept', content: { confirm: true } }
+  }
+  const stale = await client.callTool({ name: 'delete_issue_comment', arguments: target })
+  assert.equal(stale.isError, true)
+  assert.match(stale.content[0].text, /comment changed/)
+  assert.ok(!requests.some(request => request.method === 'DELETE'))
+
+  respond = () => ({ action: 'accept', content: { confirm: true } })
+  assert.deepEqual(await callTool('delete_issue_comment', target),
+    { issue_id: '42', note_id: '2', status: 'deleted' })
+  assert.ok(prompts.at(-1).endsWith('“Changed while awaiting confirmation \\<em\\>Review again\\</em\\>”'))
+  const deleteMissing = await client.callTool({ name: 'delete_issue_comment', arguments: target })
+  assert.equal(deleteMissing.isError, true)
+  assert.equal(prompts.length, 7)
+  assert.deepEqual(requests.filter(request => request.method === 'DELETE').map(request => request.path),
+    ['/api/rest/issues/42/notes/2'])
+  assert.deepEqual((await callTool('get_issue', { issue_id: 42 })).comments, detail.comments)
   selected = { ...detail, url: 'https://another-mantis.example/view.php?id=42' }
   const wrongServer = await client.callTool({ name: 'add_issue_comment', arguments: { text: 'Wrong server' } })
   assert.equal(wrongServer.isError, true)
   assert.match(wrongServer.content[0].text, /connection changed/)
   selected = { ...detail, id: '43' }
-  assert.equal((await read('get_current_issue', {})).issue.id, '43')
+  assert.equal((await callTool('get_current_issue', {})).issue.id, '43')
   selected = null
-  assert.deepEqual(await read('get_current_issue', {}), { issue: null })
-  assert.deepEqual(await read('add_issue_comment', { issue_id: 43, text: 'Needs review' }),
+  assert.deepEqual(await callTool('get_current_issue', {}), { issue: null })
+  assert.deepEqual(await callTool('add_issue_comment', { issue_id: 43, text: 'Needs review' }),
     { issue_id: '43', status: 'pending_moderation' })
   for (const args of [{ text: 'No selection' }, { issue_id: 42, text: '   ' }, { issue_id: '../42', text: 'Invalid ID' }]) {
     const rejected = await client.callTool({ name: 'add_issue_comment', arguments: args })
@@ -128,6 +218,17 @@ test('Orca launch command reads live sidebar state and posts issue comments thro
   const count = requests.length
   const invalid = await client.callTool({ name: 'get_issue', arguments: { issue_id: '../42' } })
   assert.equal(invalid.isError, true)
+  for (const [name, args] of [
+    ['edit_issue_comment', { note_id: 1, text: 'Missing issue ID' }],
+    ['edit_issue_comment', { issue_id: 42, text: 'Missing note ID' }],
+    ['edit_issue_comment', { issue_id: 42, note_id: 1 }],
+    ['edit_issue_comment', { issue_id: 42, note_id: '9007199254740993', text: 'Unsafe ID' }],
+    ['delete_issue_comment', { note_id: 1 }],
+    ['delete_issue_comment', { issue_id: 42 }],
+  ]) {
+    const rejected = await client.callTool({ name, arguments: args })
+    assert.equal(rejected.isError, true)
+  }
   assert.equal(requests.length, count)
   assert.ok(requests.every(item => item.auth === token))
 })

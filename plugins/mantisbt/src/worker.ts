@@ -77,8 +77,7 @@ async function workspaceSnapshot(orca: OrcaWorkerApi, row: Workspace) {
   const scope = JSON.stringify([project?.hostId || row.hostId || 'local', workspacePath(project?.path || row.path)])
   return { workspaceId: row.id, scope }
 }
-export type MantisClient = {
-  addIssueComment: ReturnType<typeof mantisClient>['addIssueComment']
+export type MantisClient = Pick<ReturnType<typeof mantisClient>, 'addIssueComment' | 'editIssueComment' | 'deleteIssueComment'> & {
   image(issueId: string, fileId: string): Promise<string>
   issuesPage: ReturnType<typeof mantisClient>['issuesPage']
   projects(cursor: null, query: string): Promise<Page<Project>>
@@ -340,12 +339,20 @@ export function createWorker(
         ? next({ ...event, env: { ...event.env, MANTISBT_ORCA_WORKSPACE_ID: event.workspaceId } })
         : next(event))
       return startBridge(async () => {
-        const mantis = await api()
+        const config = await saved()
+        if (!config) throw Error('Connect an API token first.')
+        const mantis = makeClient(config)
         return {
           ...mantis,
-          async addIssueComment(input) {
-            try { return await mantis.addIssueComment(input) }
-            finally { clearRequests() }
+          addIssueComment: input => mantis.addIssueComment(input).finally(clearRequests),
+          editIssueComment: input => mantis.editIssueComment(input).finally(clearRequests),
+          async deleteIssueComment(input) {
+            const current = await saved()
+            if (current?.url !== config.url || current.token !== config.token) {
+              throw Error('The MantisBT connection changed. Nothing was deleted.')
+            }
+            input.signal?.throwIfAborted()
+            return mantis.deleteIssueComment(input).finally(clearRequests)
           },
         }
       }, async caller => {

@@ -13,7 +13,7 @@ export type CustomField = {
 }
 export type Project = Ref & { subProjects?: Project[]; subprojects?: Project[]; custom_fields?: CustomField[] }
 export type Attachment = { id: ResourceId; filename: string; size?: number | string; content_type?: string; content?: string; created_at?: string; date_submitted?: string; reporter?: Person; user_id?: ResourceId }
-type Note = { id: ResourceId; text?: string; created_at?: string; attachments?: Attachment[]; reporter?: Person }
+type Note = { id: ResourceId; text?: string; created_at?: string; attachments?: Attachment[]; reporter?: Person; view_state?: Ref }
 export type Issue = {
   id: ResourceId; summary?: string; project: Ref; due_date?: string; handler?: Person; reporter?: Person
   status?: Status; priority?: Status; severity?: Status; resolution?: Status; reproducibility?: Status; view_state?: Status
@@ -73,7 +73,8 @@ const parseNote: Parse<Note> = value => {
   const note = record(value)
   const id = resourceId(note.id)
   if (id === undefined) return undefined
-  return { id, text: text(note.text), created_at: text(note.created_at), attachments: list(note.attachments, parseAttachment), reporter: parsePerson(note.reporter) }
+  return { id, text: text(note.text), created_at: text(note.created_at), attachments: list(note.attachments, parseAttachment),
+    reporter: parsePerson(note.reporter), view_state: parseRef(note.view_state) }
 }
 
 const parseIssue: Parse<Issue> = value => {

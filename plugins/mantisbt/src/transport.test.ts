@@ -71,3 +71,19 @@ test('a comment POST is sent once when its outcome is uncertain', async () => {
     assert.equal(attempts, 1)
   }
 })
+
+test('comment deletion stops on cancellation and does not retry on access denial or uncertain failure', async () => {
+  const target = { issueId: '42', noteId: '9' }
+  const requests: RequestInit[] = []
+  const api = client(saved, async (_url, request) => {
+    requests.push(request)
+    return new Response(null, { status: requests.length === 1 ? 403 : 502 })
+  })
+  await assert.rejects(api.deleteIssueComment({ ...target, signal: AbortSignal.abort() }), { name: 'AbortError' })
+  assert.equal(requests.length, 0)
+  await assert.rejects(api.deleteIssueComment(target), /access denied/)
+  assert.equal(requests.length, 1)
+  await assert.rejects(api.deleteIssueComment(target), /could not be confirmed/)
+  assert.equal(requests.length, 2)
+  assert.ok(requests.every(request => request.method === 'DELETE'))
+})

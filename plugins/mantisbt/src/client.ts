@@ -48,6 +48,12 @@ export function mantisClient(config: Connection, request: Fetch = fetch) {
       }
       return api.client(config, request).addIssueComment(id(issueId), text)
     },
+    editIssueComment(input: Parameters<ReturnType<typeof api.client>['editIssueComment']>[0]) {
+      return api.client(config, request).editIssueComment(input)
+    },
+    deleteIssueComment(input: Parameters<ReturnType<typeof api.client>['deleteIssueComment']>[0]) {
+      return api.client(config, request).deleteIssueComment(input)
+    },
     async image(issueId: string, fileId: string) {
       issueId = id(issueId)
       fileId = id(fileId)

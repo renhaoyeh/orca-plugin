@@ -123,9 +123,17 @@ worker. The worker passes only tool results back to the Agent.
   MantisBT applies the account's permissions and the server's default comment visibility.
   The tool reports whether the comment was posted or accepted for moderation. If the write
   times out, read the issue before trying again to avoid duplicate comments.
-  **Verification status:** The Windows development plugin lists the tool, and the MCP
-  integration test exercises comment posting against a local HTTP fixture. Posting to a
-  real MantisBT server and verifying that the comment appears on the issue are still pending.
+- `edit_issue_comment` replaces a comment with `text` when you explicitly ask for
+  the edit. Provide both `issue_id` and `note_id`. The tool preserves the comment's
+  visibility and returns both IDs with status `updated`.
+- `delete_issue_comment` requests permanent deletion of a comment. Provide both
+  `issue_id` and `note_id`. In a client that supports MCP confirmation forms,
+  review the comment excerpt and select the confirmation checkbox within 40 seconds.
+  MantisBT checks the comment again before deleting it. The tool returns both IDs
+  with status `deleted` on success or `deleted: false` if you decline or cancel the form.
+
+Use the comment's `id` from `get_issue` as `note_id`. The MCP integration test
+exercises posting, editing, and deleting comments against a local HTTP fixture.
 
 For a development folder, install the dependencies on the Orca host with Node.js
 22+ from the repository root:

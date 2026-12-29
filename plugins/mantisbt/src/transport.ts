@@ -4,6 +4,12 @@ import type { ResourceId } from './schema.ts'
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>
 type Query = Record<string, string | number | boolean | null | undefined>
+type Operation =
+  | { method: 'GET' }
+  | { method: 'POST'; body: { text: string }; uncertain: string }
+  | { method: 'PATCH'; body: { notes: [{ id: number; text: string; view_state: { id: 10 | 50 } }] }; etag: string | null; uncertain: string }
+  | { method: 'DELETE'; uncertain: string; signal?: AbortSignal }
+type CommentTarget = { issueId: string; noteId: string }
 export type Connection = { token: string; url: string }
 
 const mebibyte = 1024 * 1024
@@ -24,34 +30,41 @@ export function connection(input: unknown): Connection {
 export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch = fetch) {
   const config = connection(saved), base = config.url + '/api/rest'
   let bearer = false
-  const uncertainWrite = 'The comment may have been posted. Read the issue before trying again.'
-  async function request(resource: string, query: Query, body?: { text: string }) {
+  async function request(resource: string, query: Query, operation: Operation = { method: 'GET' }) {
     const url = new URL(base + resource)
     if (!resource.startsWith('/') || /[\\?#]/.test(resource) || url.origin !== new URL(base).origin || !url.pathname.startsWith(new URL(base).pathname + '/')) throw Error('Invalid MantisBT API path.')
     for (const [key, value] of Object.entries(query)) if (value !== null && value !== undefined) url.searchParams.set(key, String(value))
+    const { method } = operation
+    const body = 'body' in operation ? JSON.stringify(operation.body) : undefined
     async function send() {
+      const cancellation = operation.method === 'DELETE' ? operation.signal : undefined
+      cancellation?.throwIfAborted()
+      const deadline = AbortSignal.timeout(12000)
+      const signal = cancellation ? AbortSignal.any([cancellation, deadline]) : deadline
       const headers = { Accept: 'application/json', Authorization: bearer ? `Bearer ${config.token}` : config.token,
-        ...(body ? { 'Content-Type': 'application/json' } : {}) }
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(operation.method === 'PATCH' && operation.etag ? { 'If-Match': operation.etag } : {}) }
       try {
-        return await fetcher(url.href, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
-          redirect: 'manual', signal: AbortSignal.timeout(12000), headers })
+        return await fetcher(url.href, { method, body,
+          redirect: 'manual', signal, headers })
       } catch {
-        throw Error(body ? uncertainWrite : 'Could not reach the API. Check the server address, network and TLS certificate.')
+        throw Error('uncertain' in operation ? operation.uncertain : 'Could not reach the API. Check the server address, network and TLS certificate.')
       }
     }
     let response = await send()
-    if (!bearer && (response.status === 401 || (!body && response.status === 403))) {
+    if (!bearer && (response.status === 401 || (method === 'GET' && response.status === 403))) {
       await response.body?.cancel()
       bearer = true
       response = await send()
     }
     if (!response.ok) {
       await response.body?.cancel()
-      if (response.status === 404) throw Object.assign(Error('Issue or project not found.'), { status: 404 })
+      if (response.status === 404) throw Object.assign(Error(method === 'DELETE' ? 'Issue or comment not found.' : 'Issue or project not found.'), { status: 404 })
       if ([401, 403].includes(response.status)) throw Object.assign(Error('API token rejected or access denied. Check the token and account permissions.'), { unauthorized: true })
       if (response.status === 429) throw Error('API rate limit reached. Wait before refreshing.')
+      if (response.status === 412 && method === 'PATCH') throw Error('The issue changed while editing the comment. Read it before trying again.')
       if (response.status >= 300 && response.status < 400) throw Error('The API redirected the request. Enter the final server URL; tokens are never forwarded to redirects.')
-      if (body && response.status >= 500) throw Error(uncertainWrite)
+      if ('uncertain' in operation && response.status >= 500) throw Error(operation.uncertain)
       throw Error(`API request failed (${response.status}).`)
     }
     return response
@@ -63,7 +76,8 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
       return readJson(await request(resource, query), resource === '/projects' ? 32 : isIssueFile ? 12 : 4)
     },
     async addIssueComment(issueId: ResourceId, text: string): Promise<CommentResult> {
-      const response = await request(`/issues/${id(issueId)}/notes`, {}, { text })
+      const uncertain = 'The comment may have been posted. Read the issue before trying again.'
+      const response = await request(`/issues/${id(issueId)}/notes`, {}, { method: 'POST', body: { text }, uncertain })
       if (response.status === 201) {
         const body = await readJson(response, 4).catch(() => null)
         const noteId = record(body?.note).id
@@ -71,7 +85,36 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
       }
       await response.body?.cancel()
       if (response.status === 202) return { status: 'pending_moderation' }
-      throw Error(uncertainWrite)
+      throw Error(uncertain)
+    },
+    async editIssueComment({ issueId, noteId, text }: CommentTarget & { text: string }): Promise<{ status: 'updated' }> {
+      const resource = `/issues/${id(issueId)}`
+      const original = await request(resource, {})
+      const issue = parseIssues(await readJson(original, 4)).issues?.find(item => String(item.id) === issueId)
+      const note = issue?.notes?.find(item => String(item.id) === noteId)
+      if (!note) throw Error('Comment not found on this issue.')
+      if (note.text === text) return { status: 'updated' }
+
+      // Older MantisBT releases reset the note's visibility when view_state is omitted.
+      const visibility = Number(note.view_state?.id)
+      if (visibility !== 10 && visibility !== 50) throw Error('Could not determine the comment visibility safely.')
+      const uncertain = 'The comment update could not be confirmed. Read the issue before trying again.'
+      const response = await request(resource, {}, {
+        method: 'PATCH', etag: original.headers.get('etag'), uncertain,
+        body: { notes: [{ id: Number(noteId), text, view_state: { id: visibility } }] },
+      })
+      const updated = parseIssues(await readJson(response, 4).catch(() => null)).issues?.find(item => String(item.id) === issueId)
+      if (!updated?.notes?.some(item => String(item.id) === noteId && item.text === text)) throw Error(uncertain)
+      return { status: 'updated' }
+    },
+    async deleteIssueComment({ issueId, noteId, signal }: CommentTarget & { signal?: AbortSignal }): Promise<{ status: 'deleted' }> {
+      const uncertain = 'The comment deletion could not be confirmed. Read the issue before trying again.'
+      const response = await request(`/issues/${id(issueId)}/notes/${id(noteId)}`, {}, { method: 'DELETE', uncertain, signal })
+      if (response.status === 204) return { status: 'deleted' }
+      const body = await readJson(response, 4).catch(() => null)
+      const issue = parseIssues({ issues: [body?.issue] }).issues?.[0]
+      if (response.status !== 200 || String(issue?.id) !== issueId || issue?.notes?.some(item => String(item.id) === noteId)) throw Error(uncertain)
+      return { status: 'deleted' }
     },
   }
 }
