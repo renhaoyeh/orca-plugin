@@ -502,6 +502,9 @@ if (typeof window !== 'undefined') {
   const frame = window.orca
   if (app && frame) {
     const lifecycle = new AbortController()
+    const narrowTabs = window.matchMedia('(max-width: 280px)')
+    const updateTabOrientation = () => app.querySelector('.setup-tabs')?.setAttribute('aria-orientation', narrowTabs.matches ? 'vertical' : 'horizontal')
+    narrowTabs.addEventListener('change', updateTabOrientation, { signal: lifecycle.signal })
     document.documentElement.lang = frame.locale
     let previous = ''
     let pressed = false
@@ -528,6 +531,7 @@ if (typeof window !== 'undefined') {
       const focus = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset.action : undefined
       const checkboxId = document.activeElement instanceof HTMLInputElement ? document.activeElement.id : undefined
       app.innerHTML = html
+      updateTabOrientation()
       if (focus) Array.from(app.querySelectorAll('button')).find(button => button.dataset.action === focus)?.focus({ preventScroll: true })
       if (checkboxId) document.getElementById(checkboxId)?.focus({ preventScroll: true })
     }
@@ -539,9 +543,11 @@ if (typeof window !== 'undefined') {
       if (!(target instanceof HTMLButtonElement) || target.role !== 'tab') return
       const tabs = ['general', 'pstack', 'skills']
       const index = tabs.indexOf(target.id)
+      const previousKey = narrowTabs.matches ? 'ArrowUp' : 'ArrowLeft'
+      const nextKey = narrowTabs.matches ? 'ArrowDown' : 'ArrowRight'
       const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1]
-        : event.key === 'ArrowLeft' ? tabs[(index + tabs.length - 1) % tabs.length]
-        : event.key === 'ArrowRight' ? tabs[(index + 1) % tabs.length] : undefined
+        : event.key === previousKey ? tabs[(index + tabs.length - 1) % tabs.length]
+        : event.key === nextKey ? tabs[(index + 1) % tabs.length] : undefined
       if (!next) return
       event.preventDefault()
       void panel.act(next)

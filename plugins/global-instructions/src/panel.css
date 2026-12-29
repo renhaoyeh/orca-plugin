@@ -95,9 +95,12 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .danger { color: var(--ui-danger) }
 .success { color: var(--ui-success) }
 /* END SHARED UI */
+
 #setup-content { display: grid; gap: 12px; min-width: 0 }
 .setup-tabs { display: grid; grid-template-columns: 1fr 1.35fr 1fr; padding: 3px; background: var(--subtle); border-radius: 8px }
-.setup-tabs button { border: 0; background: transparent; color: var(--muted) }
+.setup-tabs button { min-width: 0; border: 0; background: transparent; color: var(--muted) }
+.setup-tabs[aria-orientation="vertical"] { grid-template-columns: minmax(0, 1fr); gap: 2px }
+.setup-tabs[aria-orientation="vertical"] button { justify-content: space-between; text-align: start }
 .setup-tabs button[aria-selected=true] { color: inherit; background: var(--surface); box-shadow: 0 1px 3px #0002; font-weight: 600 }
 .setup-tabs span { font-size: 11px; font-variant-numeric: tabular-nums }
 .skill-actions { position: sticky; top: 0; background: var(--ui-bg); padding-block: 4px; z-index: 1 }
