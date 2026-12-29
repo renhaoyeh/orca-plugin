@@ -34,10 +34,9 @@ export function createMcpServer(api, currentIssue) {
     }
   }
 
-  async function confirmChange(extra, message, title, fields = {}) {
+  async function requestForm(extra, message, properties) {
     const { signal } = extra
     signal.throwIfAborted()
-    const properties = { ...fields, confirm: { type: 'boolean', title, default: false } }
     let reply
     try {
       reply = await extra.sendRequest({
@@ -51,7 +50,12 @@ export function createMcpServer(api, currentIssue) {
       throw Error('MCP confirmation unavailable or expired. No changes were made.')
     }
     signal.throwIfAborted()
-    return reply.action === 'accept' && reply.content?.confirm === true ? reply.content : null
+    return reply.action === 'accept' ? reply.content : null
+  }
+
+  async function confirmChange(extra, message, title, fields = {}) {
+    const reply = await requestForm(extra, message, { ...fields, confirm: { type: 'boolean', title, default: false } })
+    return reply?.confirm === true ? reply : null
   }
 
   register('get_current_issue', 'Read the issue currently selected in the MantisBT sidebar for this Orca workspace. Call again after the selection changes.', {
@@ -95,13 +99,74 @@ export function createMcpServer(api, currentIssue) {
   register('list_issue_statuses', 'Read the current status and configured project statuses for an issue.', z.strictObject({
     issue_id: safeId,
   }), async ({ issue_id }) => (await api()).issueStatuses(String(issue_id)))
-  register('update_issue', 'Change only the status of an issue when the user explicitly asks. Omit status_id to let the user choose in the required confirmation form. Never retry automatically.', z.strictObject({
+  register('list_issue_assignees', 'Find project assignees by login or real name. Follow next_page for more results.', z.strictObject({
+    issue_id: safeId, query: z.string().trim().max(200).default(''), page,
+  }), async ({ issue_id, query, page }) => {
+    const issueId = String(issue_id)
+    const { current, users } = await (await api()).issueAssignees(issueId)
+    const matches = matchingUsers(users, query)
+    const offset = (page - 1) * 30
+    return { issue_id: issueId, current, assignees: matches.slice(offset, offset + 30),
+      next_page: matches.length > offset + 30 ? page + 1 : null }
+  })
+
+  async function assign(mantis, issueId, input, extra) {
+    const { current, users, title, projectId, me } = await mantis.issueAssignees(issueId)
+    const previousId = current?.id ?? null
+    const accountLabel = user => user.real_name && user.real_name !== user.name
+      ? formText(`${user.real_name} (${user.name})`) : formText(user.name)
+    let candidates = matchingUsers(users, input.query).filter(user => user.id !== previousId)
+    let offerUnassign = !!current && !input.query
+    if (input.assignee_id === undefined && candidates.length + Number(offerUnassign) > 64) {
+      const search = await requestForm(extra, `問題 #${issueId} 有 ${candidates.length} 位候選人，請先搜尋。`, {
+        query: { type: 'string', title: '帳號或姓名', minLength: 1, maxLength: 200 },
+      })
+      if (!search) return { issue_id: issueId, updated: false }
+      if (typeof search.query !== 'string' || !search.query.trim()) throw Error('Enter a login or name.')
+      candidates = matchingUsers(candidates, search.query.trim())
+      offerUnassign = false
+    }
+    const choices = candidates
+      .map(user => ({ const: user.id, title: accountLabel(user) }))
+    if (offerUnassign) choices.push({ const: 'unassigned', title: '取消指派' })
+    const message = `變更 MantisBT 問題 #${issueId}「${formText(title)}」的指派人員？\n目前指派：${current ? accountLabel(current) : '未指派'}`
+    let selected
+    if (input.assignee_id === undefined) {
+      if (!choices.length) throw Error('No matching assignees. Try a different query.')
+      if (choices.length > 64) throw Error('Too many assignees. Narrow the list with query or select an ID from list_issue_assignees.')
+      const reply = await confirmChange(extra, message, '確認變更指派', {
+        assignee: { type: 'string', title: '新指派人員', oneOf: choices },
+      })
+      if (!reply) return { issue_id: issueId, updated: false }
+      selected = choices.find(choice => choice.const === reply.assignee)
+      if (!selected) throw Error('Select an assignee offered in the confirmation form.')
+    } else {
+      const accountId = input.assignee_id === 'me' ? me.id : input.assignee_id
+      selected = choices.find(choice => choice.const === String(accountId ?? 'unassigned'))
+      if (!selected) throw Error('Choose a project assignee different from the current assignment.')
+      const reply = await confirmChange(extra, `${message}\n新指派：${selected.title}`, '確認變更指派')
+      if (!reply) return { issue_id: issueId, updated: false }
+    }
+    return mantis.updateAssignee({ issueId, projectId, previousId,
+      targetId: selected.const === 'unassigned' ? null : selected.const, signal: extra.signal })
+  }
+
+  register('update_issue', 'Change one field with confirmation. For assignment use assignee_id (project account ID, "me", or null to unassign), or field "assignee" with optional query to pick a person. Otherwise use status_id or omit it to choose a status. Never retry automatically.', z.strictObject({
     issue_id: safeId,
+    field: z.enum(['assignee', 'status']).optional(),
+    assignee_id: z.union([safeId, z.literal('me'), z.null()]).optional(),
+    query: z.string().trim().min(1).max(200).optional(),
     status_id: z.number().int().positive().optional(),
-  }), async ({ issue_id, status_id }, extra) => {
+  }), async (input, extra) => {
+    const { issue_id, status_id, field, assignee_id, query } = input
+    const assignment = field === 'assignee' || assignee_id !== undefined
+    if ((assignment && (status_id !== undefined || field === 'status')) || (query && (!assignment || assignee_id !== undefined))) {
+      throw Error('Specify one field. Use query only with the assignee picker.')
+    }
     requireForm(extra.signal)
     const issueId = String(issue_id)
     const mantis = await api()
+    if (assignment) return assign(mantis, issueId, input, extra)
     const preview = await mantis.issueStatuses(issueId)
     const choices = preview.statuses.filter(status => status.id !== preview.current.id)
     const target = choices.find(status => status.id === status_id)
@@ -174,6 +239,11 @@ export function createMcpServer(api, currentIssue) {
     return { ...target, ...result }
   }, destructiveWrite)
   return server
+}
+
+function matchingUsers(users, query = '') {
+  const term = query.toLowerCase()
+  return users.filter(user => user.name.toLowerCase().includes(term) || user.real_name.toLowerCase().includes(term))
 }
 
 function formText(value) {

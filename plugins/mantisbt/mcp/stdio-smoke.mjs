@@ -5,39 +5,102 @@ import { createServer } from 'node:http'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { text as readText } from 'node:stream/consumers'
 import test from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { mantisClient } from '../src/client.ts'
 import { startMcpBridge } from './bridge.mjs'
+import { projectUsersResponse } from './soap.ts'
 
-test('Orca launch command reads sidebar state and manages issue status and comments through the MCP bridge', { timeout: 15_000 }, async t => {
-  const token = 'local-fixture-token'
+function envelope(body) {
+  return `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+    xmlns:enc="http://schemas.xmlsoap.org/soap/encoding/" xmlns:m="http://futureware.biz/mantisconnect"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+    <s:Body>${body}</s:Body>
+  </s:Envelope>`
+}
+
+function projectUsersXml(result) {
+  return envelope(`<m:mc_project_get_usersResponse>${result}</m:mc_project_get_usersResponse>`)
+}
+
+test('SOAP project users preserve numeric logins, decode XML entities and omit email', () => {
+  const xml = projectUsersXml(`<return xsi:type="enc:Array" enc:arrayType="m:AccountData[1]">
+    <item xsi:type="m:AccountData">
+      <id>7</id><name>00042</name><real_name>A &amp; B &lt;QA&gt;</real_name>
+      <email>private@example.test</email>
+    </item>
+  </return>`)
+  assert.deepEqual(projectUsersResponse(xml), [{ id: '7', name: '00042', real_name: 'A & B <QA>' }])
+})
+
+const emptyUsers = projectUsersXml('<return xsi:type="enc:Array" enc:arrayType="m:AccountData[0]"/>')
+test('SOAP project users accept an empty self-closing array', () => {
+  assert.deepEqual(projectUsersResponse(emptyUsers), [])
+})
+
+for (const [reason, xml] of [
+  ['malformed XML', projectUsersXml('<return><item>private-detail</return>')],
+  ['malformed array length', projectUsersXml('<return enc:arrayType="m:AccountData[private-detail]"/>')],
+  ['mismatched array length', projectUsersXml(`<return enc:arrayType="m:AccountData[2]">
+    <item><id>7</id><name>private-detail</name></item>
+  </return>`)],
+  ['SOAP fault', envelope('<s:Fault><faultcode>s:Server</faultcode><faultstring>private-detail</faultstring></s:Fault>')],
+  ['DTD', '<!DOCTYPE s:Envelope [<!ENTITY detail "private-detail">]>' + emptyUsers],
+]) {
+  test(`SOAP project users reject ${reason} without exposing server text`, () => {
+    assert.throws(() => projectUsersResponse(xml), error => {
+      assert.doesNotMatch(String(error), /private-detail/)
+      return true
+    })
+  })
+}
+
+test('Orca launch command reads sidebar state and manages issue status, assignees and comments through the MCP bridge', { timeout: 15_000 }, async t => {
+  const token = 'local-fixture-token&<test'
   const issue = { id: 42, summary: 'Login redirect', project: { id: 12, name: 'Demo' },
     status: { id: 80, name: 'resolved' }, description: 'Redirect target is wrong.',
     notes: [{ id: 1, text: 'Updated', reporter: { name: 'Tester' } }] }
   const requests = []
   const comments = []
   const edits = []
+  const account = { id: 7, name: 'tester', real_name: 'Tester' }
+  const soapPath = '/api/soap/mantisconnect.php'
+  const soapBodies = []
+  const projectUsers = [account]
   const statuses = [{ id: 10, name: 'new', label: 'New' }, { id: 80, name: 'resolved', label: 'Resolved' }]
+  const settings = { status_enum_string: statuses, handle_bug_threshold: 40, bug_resolved_status_threshold: 80 }
   const issueEtag = '"issue-42"'
   const fixture = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost')
     requests.push({ method: request.method, path: url.pathname, query: url.searchParams, auth: request.headers.authorization })
+    if (request.method === 'POST' && url.pathname === soapPath) {
+      soapBodies.push(await readText(request))
+      const items = projectUsers.map(({ id, name, real_name }) =>
+        `<item><id>${id}</id><name>${name}</name><real_name>${real_name}</real_name></item>`).join('')
+      response.setHeader('content-type', 'text/xml; charset=utf-8')
+      response.end(`<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/">
+        <SOAP-ENV:Body><mc_project_get_usersResponse><return>${items}</return></mc_project_get_usersResponse></SOAP-ENV:Body>
+      </SOAP-ENV:Envelope>`)
+      return
+    }
     response.setHeader('content-type', 'application/json')
     const postingNote = request.method === 'POST' && /^\/api\/rest\/issues\/(42|43)\/notes$/.test(url.pathname)
     const editingIssue = request.method === 'PATCH' && url.pathname === '/api/rest/issues/42'
     if (postingNote || editingIssue) {
-      const chunks = []
-      for await (const chunk of request) chunks.push(chunk)
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      const body = JSON.parse(await readText(request))
       if (editingIssue) {
         edits.push({ body, ifMatch: request.headers['if-match'] })
         if (body.status) {
           const status = statuses.find(status => status.id === body.status.id)
           if (!status) return response.writeHead(400).end()
           issue.status = status
+        } else if (body.handler) {
+          if (body.handler.id === 0) delete issue.handler
+          else if (body.handler.id === account.id) issue.handler = account
+          else return response.writeHead(400).end()
         } else {
           const [edit] = body.notes
           const note = issue.notes.find(note => note.id === edit.id)
@@ -63,11 +126,11 @@ test('Orca launch command reads sidebar state and manages issue status and comme
       response.writeHead(200).end(JSON.stringify({ issue }))
       return
     }
+    const option = url.searchParams.get('option')
     const fixtures = {
+      '/api/rest/users/me': account,
       '/api/rest/projects': { projects: [{ id: 12, name: 'Demo', subprojects: [{ id: 13, name: 'Product' }] }] },
-      '/api/rest/config': { configs: [url.searchParams.get('option') === 'status_enum_string'
-        ? { option: 'status_enum_string', value: statuses }
-        : { option: 'bug_resolved_status_threshold', value: 80 }] },
+      '/api/rest/config': { configs: [{ option, value: settings[option] }] },
       '/api/rest/issues': { issues: Array.from({ length: 20 }, (_, i) => ({ ...issue, id: i + 40 })) },
       '/api/rest/issues/42': { issues: [issue] },
     }
@@ -111,8 +174,13 @@ test('Orca launch command reads sidebar state and manages issue status and comme
   let respond = () => ({ action: 'decline' })
   client.setRequestHandler(ElicitRequestSchema, ({ params }) => {
     assert.equal(params.mode, 'form')
-    assert.equal(params.requestedSchema.properties.confirm.default, false)
-    assert.deepEqual(params.requestedSchema.required, params.requestedSchema.properties.status ? ['status', 'confirm'] : ['confirm'])
+    if (params.requestedSchema.properties.query) {
+      assert.deepEqual(params.requestedSchema.required, ['query'])
+      assert.equal(params.requestedSchema.properties.query.type, 'string')
+    } else {
+      assert.equal(params.requestedSchema.properties.confirm.default, false)
+    }
+    assert.deepEqual(params.requestedSchema.required, Object.keys(params.requestedSchema.properties))
     prompts.push(params.message)
     return respond(params)
   })
@@ -120,11 +188,11 @@ test('Orca launch command reads sidebar state and manages issue status and comme
   await client.connect(makeTransport())
   const { tools } = await client.listTools()
   assert.deepEqual(tools.map(tool => tool.name), [
-    'get_current_issue', 'list_projects', 'list_issues', 'get_issue', 'list_issue_statuses',
+    'get_current_issue', 'list_projects', 'list_issues', 'get_issue', 'list_issue_statuses', 'list_issue_assignees',
     'update_issue', 'add_issue_comment', 'edit_issue_comment', 'delete_issue_comment',
   ])
-  assert.ok(tools.slice(0, 5).every(tool => tool.annotations.readOnlyHint))
-  for (const tool of tools.slice(5)) {
+  assert.ok(tools.slice(0, 6).every(tool => tool.annotations.readOnlyHint))
+  for (const tool of tools.slice(6)) {
     assert.equal(tool.annotations.readOnlyHint, false)
     assert.equal(tool.annotations.destructiveHint, tool.name !== 'add_issue_comment')
     assert.equal(tool.annotations.idempotentHint, false)
@@ -257,6 +325,73 @@ test('Orca launch command reads sidebar state and manages issue status and comme
   assert.deepEqual(await callTool('update_issue', { issue_id: 42 }), { issue_id: '42', updated: false })
   assert.deepEqual(edits, [10, 80].map(id => ({ body: { status: { id } }, ifMatch: issueEtag })))
 
+  edits.length = 0
+  const tester = { id: '7', name: 'tester', real_name: 'Tester' }
+  const assignees = { issue_id: '42', current: null, assignees: [tester], next_page: null }
+  assert.deepEqual(await callTool('list_issue_assignees', { issue_id: 42, query: 'test', page: 1 }), assignees)
+  assert.ok(requests.some(({ query }) => query.get('option') === 'handle_bug_threshold' && query.get('project_id') === '12'))
+  assert.ok(soapBodies.length > 0)
+  for (const xml of soapBodies) {
+    assert.match(xml, /<(?:\w+:)?mc_project_get_users\b/)
+    assert.match(xml, /<username\b[^>]*>tester<\/username>/)
+    assert.match(xml, /<password\b[^>]*>local-fixture-token&amp;&lt;test<\/password>/)
+    assert.match(xml, /<project_id\b[^>]*>12<\/project_id>/)
+    assert.match(xml, /<access\b[^>]*>40<\/access>/)
+  }
+  assert.deepEqual(await callTool('list_issue_assignees', { issue_id: 42, query: 'missing' }), { ...assignees, assignees: [] })
+  const pickAssignee = { issue_id: 42, field: 'assignee' }
+  const assignTester = { issue_id: 42, assignee_id: 7 }
+  const clearAssignee = { issue_id: 42, assignee_id: null }
+  const assigned = { issue_id: '42', assignee_id: '7', status: 'updated' }
+  const cleared = { issue_id: '42', assignee_id: null, status: 'updated' }
+  respond = () => ({ action: 'cancel' })
+  assert.deepEqual(await callTool('update_issue', pickAssignee), { issue_id: '42', updated: false })
+  respond = () => ({ action: 'accept', content: { confirm: false } })
+  assert.deepEqual(await callTool('update_issue', assignTester), { issue_id: '42', updated: false })
+  assert.deepEqual(edits, [])
+  projectUsers.push(...Array.from({ length: 64 }, (_, i) => ({ id: 100 + i, name: `user${i}`, real_name: `User ${i}` })))
+  respond = ({ requestedSchema }) => {
+    assert.deepEqual(requestedSchema.required, ['query'])
+    return { action: 'cancel' }
+  }
+  assert.deepEqual(await callTool('update_issue', pickAssignee), { issue_id: '42', updated: false })
+  respond = ({ requestedSchema }) => {
+    assert.deepEqual(requestedSchema.properties.assignee.oneOf, [{ const: '7', title: 'Tester (tester)' }])
+    return { action: 'cancel' }
+  }
+  assert.deepEqual(await callTool('update_issue', { ...pickAssignee, query: 'tester' }), { issue_id: '42', updated: false })
+  assert.deepEqual(edits, [])
+  const forms = []
+  respond = ({ requestedSchema }) => {
+    forms.push(requestedSchema.required)
+    if (requestedSchema.properties.query) return { action: 'accept', content: { query: 'tester' } }
+    assert.deepEqual(requestedSchema.required, ['assignee', 'confirm'])
+    const { assignee } = requestedSchema.properties
+    assert.equal(assignee.type, 'string')
+    assert.equal(assignee.default, undefined)
+    assert.deepEqual(assignee.oneOf, [{ const: '7', title: 'Tester (tester)' }])
+    assert.equal(requestedSchema.properties.confirm.title, '確認變更指派')
+    return { action: 'accept', content: { confirm: true, assignee: '7' } }
+  }
+  assert.deepEqual(await callTool('update_issue', pickAssignee), assigned)
+  assert.deepEqual(forms, [['query'], ['assignee', 'confirm']])
+  assert.deepEqual((await callTool('list_issue_assignees', { issue_id: 42 })).current, tester)
+  respond = ({ message, requestedSchema }) => {
+    assert.match(message, /#42.*Login redirect/)
+    assert.ok(message.endsWith(issue.handler
+      ? '目前指派：Tester (tester)\n新指派：取消指派'
+      : '目前指派：未指派\n新指派：Tester (tester)'))
+    assert.deepEqual(requestedSchema.required, ['confirm'])
+    return { action: 'accept', content: { confirm: true } }
+  }
+  assert.deepEqual(await callTool('update_issue', clearAssignee), cleared)
+  assert.deepEqual(await callTool('update_issue', assignTester), assigned)
+  assert.deepEqual(await callTool('update_issue', clearAssignee), cleared)
+  assert.deepEqual(await callTool('update_issue', { issue_id: 42, assignee_id: 'me' }), assigned)
+  assert.ok(requests.some(request => request.method === 'GET' && request.path === '/api/rest/users/me'))
+  assert.deepEqual(edits, [7, 0, 7, 0, 7].map(id => ({ body: { handler: { id } }, ifMatch: issueEtag })))
+  assert.equal(issue.status.id, 80)
+
   selected = { ...detail, url: 'https://another-mantis.example/view.php?id=42' }
   const wrongServer = await client.callTool({ name: 'add_issue_comment', arguments: { text: 'Wrong server' } })
   assert.equal(wrongServer.isError, true)
@@ -283,6 +418,12 @@ test('Orca launch command reads sidebar state and manages issue status and comme
   assert.equal(invalid.isError, true)
   for (const [name, args] of [
     ['list_issue_statuses', {}],
+    ['list_issue_assignees', {}],
+    ['list_issue_assignees', { issue_id: 42, page: 0 }],
+    ['update_issue', { issue_id: 42, status_id: 10, assignee_id: 7 }],
+    ['update_issue', { issue_id: 42, status_id: 10, assignee_id: null }],
+    ['update_issue', { issue_id: 42, field: 'assignee', status_id: 10 }],
+    ['update_issue', { issue_id: 42, field: 'status', assignee_id: 7 }],
     ['list_issue_statuses', { issue_id: 42, status_id: 10 }],
     ['update_issue', { status_id: 10 }],
     ['update_issue', { issue_id: 42, confirm: true }],
@@ -299,5 +440,5 @@ test('Orca launch command reads sidebar state and manages issue status and comme
     assert.equal(rejected.isError, true)
   }
   assert.equal(requests.length, count)
-  assert.ok(requests.every(item => item.auth === token))
+  assert.ok(requests.every(item => item.auth === (item.path === soapPath ? undefined : token)))
 })

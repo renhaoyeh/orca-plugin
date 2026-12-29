@@ -93,7 +93,7 @@ ${skillLine(settings)}
 
 ### Orca
 
-- The Orca MantisBT plugin supports MantisBT 2.18.0 for browsing issues, managing comments and updating status. On 2.18.0, the project user list endpoints required by the plugin's assignee tools are unavailable.
+- The Orca MantisBT plugin supports MantisBT 2.18.0 for browsing issues, managing comments, updating status and assigning issues. Assignment requires MantisConnect SOAP (mc_project_get_users) to list candidates and REST to update the issue.
 - For browser tasks in Orca, use Orca's built-in Browser first for local and external pages. Load the \`orca-cli\` skill and use the session's \`ORCA_CLI_COMMAND\` when set (otherwise follow the skill's CLI resolution). Use \`orca tab list\` or \`orca tab create\` to get a page, then \`orca snapshot\` to inspect it. Use another browser only if explicitly requested or if Orca Browser cannot complete the task. State the blocker before falling back.
 - Use Orca's orchestration guide (\`orca skills get orchestration\`) in place of Cursor and Claude Code adapters. Orca instructions override pstack tool, model, permission and publishing defaults. Respect the user's model, effort and delegation preferences.
 - Use Orca workers for delegated work. Create reviews, rechecks and other supporting work as child Tasks with \`--run <run_id> --parent <task_id>\`. Keep worker reports concise.

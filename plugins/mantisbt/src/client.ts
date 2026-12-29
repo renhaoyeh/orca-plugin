@@ -43,6 +43,8 @@ export function mantisClient(config: Connection, request: Fetch = fetch) {
     return item
   }
   return {
+    issueAssignees: (issueId: string) => transport.issueAssignees(id(issueId)),
+    updateAssignee: transport.updateAssignee,
     issueStatuses: (issueId: string) => transport.issueStatuses(id(issueId)),
     updateIssueStatus: transport.updateIssueStatus,
     async addIssueComment({ issueId, text, expectedIssueUrl }: { issueId: string; text: string; expectedIssueUrl?: string }) {

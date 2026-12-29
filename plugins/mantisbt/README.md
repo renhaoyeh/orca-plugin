@@ -4,12 +4,11 @@ Read-only MantisBT browser in Orca's right sidebar and editor area. Its light pa
 widget headers, issue table, and activities use herdr-zed's MantisBT styling
 adapted for the sidebar width. Requires Orca 1.4.276+.
 
-The plugin supports **MantisBT 2.18.0** for browsing issues, managing comments
-and updating issue status. Keep these workflows compatible with 2.18.0.
-
-MantisBT 2.18.0 lacks the project user list endpoints that the plugin uses
-for assignment. On this version, `list_issue_assignees` and assignee changes
-through `update_issue` are unavailable.
+The plugin supports **MantisBT 2.18.0** for browsing issues, managing comments,
+and changing issue status and assignment. Assignee lookup requires access to
+MantisConnect at `/api/soap/mantisconnect.php`. The plugin reads the project's
+`handle_bug_threshold` over REST and passes it to the SOAP method
+`mc_project_get_users` to find eligible users. Assignment changes use REST.
 
 Click **MantisBT** in the status bar to open the issue list in the editor. Selecting
 an issue opens Orca's right sidebar with its fields and activity. If the sidebar
@@ -102,11 +101,15 @@ The trusted Node worker requires:
   click, launch a new Agent in the revalidated current workspace.
 
 Node fetch runs outside host capability enforcement, with the user's machine access.
-It sends a token only to the explicitly configured Mantis server, tries raw then Bearer
-auth on 401/403 for reads and on 401 for comment posts, refuses redirects and escaped API paths,
+It sends the token only to the configured Mantis server. REST requests use the
+Authorization header. The plugin retries with Bearer authentication on 401/403
+for reads and on 401 for comment posts. SOAP requests send the account login
+and API token in the XML body as the username and password. Use HTTPS to
+protect these credentials. The worker refuses redirects and escaped API paths,
 has a 12-second per-request timeout, and does not echo response bodies or tokens in errors. The project list returns all
-accessible projects with metadata in one response and has a 32 MiB limit. Other API responses
-have a 4 MiB limit. HTTP is permitted for legacy servers but visibly warns that tokens are
+accessible projects with metadata in one response and has a 32 MiB limit. The SOAP
+user list has a 12 MiB limit. Other API responses have a 4 MiB limit.
+HTTP is permitted for legacy servers but visibly warns that tokens are
 unencrypted.
 Review these grants before approval.
 
@@ -128,14 +131,23 @@ worker. The worker passes only tool results back to the Agent.
 - `list_issue_statuses` takes `issue_id` and returns the current status and the
   project's configured statuses. Each status includes its ID, name, and display
   label. MantisBT determines which changes your account can make.
-- `update_issue` changes only the status of the issue you specify with `issue_id`.
-  Omit `status_id` to choose a new status by its display label in the MCP form.
-  The form lists only the project's other statuses and has no default selection.
-  If you supply a numeric `status_id`, the form shows the current and proposed
-  status labels for review.
-  Select **確認更新狀態** and submit within 40 seconds to confirm. The tool requires
-  a client that supports MCP forms. It returns `updated: false` if you decline or
-  cancel, or the issue ID and status ID with `status: "updated"` on success.
+- `list_issue_assignees` takes `issue_id` and returns the current assignee and a
+  page of project users. Each user has an `id`, `name`, and `real_name`. An
+  unassigned issue has `current: null`. Use `query` to filter by login or real name. Pass
+  `next_page` as `page` until `next_page` is `null`.
+- `update_issue` changes one field per call. Always provide `issue_id`.
+  - For status, supply a numeric `status_id` or provide only `issue_id` to choose
+    a new status by label. The form excludes the current status and has no default.
+  - For assignee, set `field: "assignee"` to choose a project user in the form.
+    Add `query` to narrow the list. If more than 64 options remain, enter a
+    login or real name in the search form before choosing a user.
+    To propose a user directly, pass their ID as `assignee_id`. Use
+    `assignee_id: "me"` for the connected account or `assignee_id: null` to
+    clear the assignment.
+  - Review the change in a client that supports MCP forms. Select the confirmation
+    checkbox and submit within 40 seconds. The tool returns `updated: false` if
+    you decline or cancel. On success, it returns `status: "updated"`, `issue_id`,
+    and the new `status_id` or `assignee_id`.
 - `add_issue_comment` posts `text` as the connected MantisBT account. Omit `issue_id` to
   use the selected issue in the Agent's workspace, or provide it to target a specific issue.
   MantisBT applies the account's permissions and the server's default comment visibility.
@@ -151,7 +163,7 @@ worker. The worker passes only tool results back to the Agent.
   with status `deleted` on success or `deleted: false` if you decline or cancel the form.
 
 Use the comment's `id` from `get_issue` as `note_id`. The MCP integration test
-exercises status changes and comment operations against a local HTTP fixture.
+exercises status changes, assignments, and comment operations against a local HTTP fixture.
 
 For a development folder, install the dependencies on the Orca host with Node.js
 22+ from the repository root:

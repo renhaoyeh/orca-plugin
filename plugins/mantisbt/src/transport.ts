@@ -13,6 +13,14 @@ type CommentTarget = { issueId: string; noteId: string }
 type PatchBody =
   | { notes: [{ id: number; text: string; view_state: { id: 10 | 50 } }] }
   | { status: { id: number } }
+  | { handler: { id: number } }
+type AssigneeChange = {
+  issueId: string
+  projectId: string
+  previousId: string | null
+  targetId: string | null
+  signal: AbortSignal
+}
 type StatusChange = {
   issueId: string
   projectId: string
@@ -23,6 +31,14 @@ type StatusChange = {
 export type Connection = { token: string; url: string }
 
 const mebibyte = 1024 * 1024
+function account(value: unknown) {
+  const { id, name, real_name } = record(value)
+  if (!/^[1-9]\d*$/.test(String(id)) || !Number.isSafeInteger(Number(id)) || typeof name !== 'string' || !name.trim()) {
+    throw Error('Invalid MantisBT account.')
+  }
+  return { id: String(id), name, real_name: typeof real_name === 'string' ? real_name : '' }
+}
+
 function parseStatuses(value: unknown) {
   const entries: unknown[] = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value : []
   if (!entries.length) throw Error('MantisBT did not provide the project status list.')
@@ -95,10 +111,15 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
     }
     return response
   }
-  async function statusSnapshot(issueId: string) {
+  async function issueSnapshot(issueId: string) {
     const response = await request(`/issues/${id(issueId)}`, {})
     const issue = parseIssues(await readJson(response, 4)).issues?.find(item => String(item.id) === issueId)
-    if (!issue?.status?.id) throw Error('Could not read the current MantisBT status.')
+    if (!issue) throw Error('Could not read the MantisBT issue.')
+    return { issue, etag: response.headers.get('etag') }
+  }
+  async function statusSnapshot(issueId: string) {
+    const { issue, etag } = await issueSnapshot(issueId)
+    if (!issue.status?.id) throw Error('Could not read the current MantisBT status.')
     const projectId = String(issue.project.id)
     const option = 'status_enum_string'
     const settings = await request('/config', { option, project_id: projectId })
@@ -108,9 +129,54 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
     const current = statuses.find(status => status.id === statusId)
     if (!current || new Set(statuses.map(status => status.id)).size !== statuses.length) throw Error('Inconsistent MantisBT status list.')
     const preview = { issue_id: issueId, project_id: projectId, title: issue.summary ?? '', current, statuses }
-    return { preview, etag: response.headers.get('etag') }
+    return { preview, etag }
+  }
+  async function currentAccount() {
+    return account(await readJson(await request('/users/me', {}), 4))
+  }
+  async function assigneeSnapshot(issueId: string) {
+    const { projectUsersRequest, projectUsersResponse } = await import('../mcp/soap.ts')
+    const { issue, etag } = await issueSnapshot(issueId)
+    const projectId = String(issue.project.id)
+    const option = 'handle_bug_threshold'
+    const settings = await request('/config', { option, project_id: projectId })
+    const value = parseConfig(await readJson(settings, 4)).configs?.find(item => item.option === option)?.value
+    const access = Number(value)
+    if (!Number.isSafeInteger(access) || access < 1) throw Error('MantisBT did not provide a valid assignment threshold.')
+    const me = await currentAccount()
+    const endpoint = config.url + '/api/soap/mantisconnect.php'
+    const response = await fetcher(endpoint, {
+      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(12000),
+      headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: `"${endpoint}/mc_project_get_users"` },
+      body: projectUsersRequest({ username: me.name, token: config.token, projectId, access }),
+    }).catch(() => { throw Error('Could not reach the MantisBT SOAP API.') })
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw Error(`MantisBT SOAP project user lookup failed (${response.status}).`)
+    }
+    const users = projectUsersResponse(await readText(response, 12))
+    const current = issue.handler?.id ? account(issue.handler) : null
+    return { projectId, title: issue.summary ?? '', current, users, etag, me }
   }
   return {
+    issueAssignees: assigneeSnapshot,
+    async updateAssignee({ issueId, projectId, previousId, targetId, signal }: AssigneeChange) {
+      signal.throwIfAborted()
+      const snapshot = await assigneeSnapshot(issueId)
+      if (snapshot.projectId !== projectId || (snapshot.current?.id ?? null) !== previousId ||
+          (targetId !== null && !snapshot.users.some(user => user.id === targetId))) {
+        throw Error('The project or assignee changed. Review the issue again.')
+      }
+      if (targetId === previousId) throw Error('The issue already has this assignment.')
+      const uncertain = 'Could not verify the assignment. Read the issue before trying again.'
+      const response = await request(`/issues/${id(issueId)}`, {}, {
+        method: 'PATCH', body: { handler: { id: targetId === null ? 0 : Number(targetId) } },
+        etag: snapshot.etag, signal, uncertain,
+      })
+      const updated = parseIssues(await readJson(response, 4).catch(() => null)).issues?.find(item => String(item.id) === issueId)
+      if (!updated || (updated.handler?.id ? String(updated.handler.id) : null) !== targetId) throw Error(uncertain)
+      return { issue_id: issueId, assignee_id: targetId, status: 'updated' }
+    },
     async issueStatuses(issueId: string) {
       return (await statusSnapshot(issueId)).preview
     },
@@ -181,7 +247,7 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
 
 type CommentResult = { status: 'posted'; note_id: string | null } | { status: 'pending_moderation' }
 
-async function readJson(response: Response, limitMiB: number) {
+async function readText(response: Response, limitMiB: number) {
   const reader = response.body?.getReader()
   if (!reader) throw Error('The MantisBT API returned an empty response.')
   const decoder = new TextDecoder()
@@ -200,6 +266,11 @@ async function readJson(response: Response, limitMiB: number) {
   }
   raw += decoder.decode()
   if (!raw.trim()) throw Error('The MantisBT API returned an empty response.')
+  return raw
+}
+
+async function readJson(response: Response, limitMiB: number) {
+  const raw = await readText(response, limitMiB)
   let body: unknown
   try { body = JSON.parse(raw) }
   catch {
