@@ -85,9 +85,9 @@ const messages: Record<string, [string, string]> = {
   'Idle': ['閒置', '空闲'],
   'Testing…': ['測試中…', '测试中…'],
   'Other MCP servers': ['其他 MCP 伺服器', '其他 MCP 服务器'],
-  'MantisBT 2.18.0 supports issue browsing, comments, status changes and assignment. Search, saved filters, counts and assignee lookup require MantisConnect SOAP.': [
-    '支援 MantisBT 2.18.0 的問題瀏覽、留言管理、狀態更新及人員指派。搜尋、已儲存的篩選器、統計和指派人員查詢需要 MantisConnect SOAP。',
-    '支持 MantisBT 2.18.0 的问题浏览、评论管理、状态更新及人员指派。搜索、已保存的筛选器、统计和指派人员查询需要 MantisConnect SOAP。',
+  'Browse and update issues in MantisBT 2.18.0.': [
+    '支援 MantisBT 2.18.0，可查詢及更新工單。',
+    '支持 MantisBT 2.18.0，可查询和更新工单。',
   ],
   'Could not read instructions.': ['無法讀取指令。', '无法读取指令。'],
   'Could not save instructions.': ['無法儲存指令。', '无法保存指令。'],

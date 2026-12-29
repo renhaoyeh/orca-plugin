@@ -240,7 +240,7 @@ export function createInstructionsPanel({
             <div class="item-text">
               <span class="item-title">${escapeHtml(server.plugin ?? server.name)}</span>
               <span class="item-desc"><code>${escapeHtml(server.name)}</code>${offNote(server)}</span>
-              ${server.name === 'mantisbt' ? `<span class="item-desc">${t('MantisBT 2.18.0 supports issue browsing, comments, status changes and assignment. Search, saved filters, counts and assignee lookup require MantisConnect SOAP.')}</span>` : ''}
+              ${server.name === 'mantisbt' ? `<span class="item-desc">${t('Browse and update issues in MantisBT 2.18.0.')}</span>` : ''}
             </div>
             ${serverBadge(server)}
           </div>`).join('')}</div>` : ''}

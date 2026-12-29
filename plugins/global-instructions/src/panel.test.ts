@@ -196,7 +196,8 @@ test('shows how Orca offers each server and tests the connection on demand', asy
     },
   }, async (panel, html) => {
     assert.match(html(), /Other MCP servers/)
-    assert.match(html(), /MantisBT 2\.18\.0 supports issue browsing/)
+    assert.match(html(), /Browse and update issues in MantisBT 2\.18\.0\./)
+    assert.doesNotMatch(html(), /MantisConnect SOAP/)
     assert.match(html(), /item-title">Asana</)
     assert.match(html(), /<code>asana<\/code>/)
     assert.match(html(), /badge ">Idle</)
