@@ -19,6 +19,7 @@ const icons = {
   clearFilters: 'M2 4h16l-7 8v4l-3 1v-5L2 4Zm12 9 4 4m0-4-4 4',
   columns: 'M3 4h14v12H3zM8 4v12m4-12v12',
   restore: 'M3 4v5h5M3 9a7 7 0 1 1 2 6',
+  comment: 'M3 3h14v11H9l-5 4v-4H3zM7 8.5h6M10 5.5v6',
   refresh: 'M16 7a6 6 0 1 0 .5 5M16 3v4h-4',
   editor: 'M3 4h14v12H3zM3 7h14M7 7v9',
   settings: 'M3 5h14M3 10h14M3 15h14M7 3v4m6 1v4m-5 1v4',
@@ -1310,7 +1311,7 @@ function details(entry: IssueDetail, loadingRelationships: boolean, actions: Iss
     const children = state.children.length ? list : loadingRelationships ? skeleton('tasks', 2) : element('p', 'muted', state.problem ? '' : t('No open subtasks.'))
     related.append(children)
   }
-  const comments = element('section', 'widget comments', element('h2', 'widget-title', t('Activities'), actions.control(entry, 'comment', t('Add comment'))))
+  const comments = element('section', 'widget comments', element('h2', 'widget-title', t('Activities'), actions.control(entry, 'comment', icon('comment'), t('Add comment'))))
   if (entry.commentsError) comments.append(element('p', 'muted', t(entry.commentsError)))
   const uploads = new Map<string, { id: string; author: string; at?: string | null; text: string; attachments: NonNullable<IssueDetail['attachments']>; kind: 'upload' }>()
   for (const file of entry.attachments || []) {
