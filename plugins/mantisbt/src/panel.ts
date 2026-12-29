@@ -420,6 +420,27 @@ function issueFilters() {
   const options = element('div', 'filter-values')
   options.setAttribute('role', 'group')
   const search = searchField(t('Find an option'), renderOptions)
+  function navigateOptions(event: KeyboardEvent) {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const current = event.target
+    if (!(current instanceof HTMLInputElement)) return
+    if (event.key === 'Enter' && current.type === 'checkbox') {
+      event.preventDefault()
+      if (!event.repeat) current.click()
+      return
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    const choices = Array.from(options.querySelectorAll('input'))
+    if (!choices.length) return
+    event.preventDefault()
+    const index = choices.indexOf(current)
+    const target = event.key === 'ArrowDown' ? choices[index + 1]
+      : index === -1 ? choices.at(-1) : index === 0 ? search.input : choices[index - 1]
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'nearest' })
+  }
+  search.input.addEventListener('keydown', navigateOptions)
+  options.addEventListener('keydown', navigateOptions)
   const value = element('input', 'filter-select')
   value.placeholder = t('Custom field value')
   value.setAttribute('aria-label', value.placeholder)
@@ -505,11 +526,16 @@ function issueFilters() {
   popup.id = 'field-options'
   const body = element('div', 'filter-controls', message, retry, pickers, basic, customGroup, noMatches, popup)
   body.id = 'mantis-filter-panel'
-  function selectedNames(entry: typeof fields[number]) {
-    return entry.selected.map(id => entry.options.find(option => option.id === id)?.name ?? id).join(', ')
+  function optionName(entry: typeof fields[number], id: string) {
+    return entry.options.find(option => option.id === id)?.name ?? id
   }
-  function filterCell(key: string, label: string, selected: string, fallback = t('Any')) {
+  function filterCell(key: string, label: string, selected: string, clear: Action, fallback = t('Any')) {
     const caption = element('div', 'filter-caption', label)
+    if (selected) {
+      const remove = iconButton('close', t('Remove filter') + ' · ' + label, clear)
+      remove.dataset.focus = 'clear-' + key
+      caption.append(remove)
+    }
     const choice = button('filter-choice', () => {
       activeKey = key
       popupTitle.textContent = label
@@ -532,11 +558,19 @@ function issueFilters() {
     choice.setAttribute('aria-controls', popup.id)
     return element('div', 'filter-cell', caption, choice)
   }
+  function focusActiveField() {
+    body.querySelector<HTMLElement>(`[data-focus="grid-${CSS.escape(activeKey)}"]`)?.focus({ preventScroll: true })
+  }
+  popup.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.isComposing) return
+    event.preventDefault()
+    event.stopPropagation()
+    popup.hidePopover()
+    focusActiveField()
+  })
   popup.addEventListener('toggle', () => {
     if (popup.matches(':popover-open')) return
-    if (document.activeElement === document.body) {
-      body.querySelector<HTMLElement>(`[data-focus="grid-${CSS.escape(activeKey)}"]`)?.focus({ preventScroll: true })
-    }
+    if (document.activeElement === document.body) focusActiveField()
     activeKey = ''
   })
   function renderGrid() {
@@ -550,11 +584,16 @@ function issueFilters() {
       if (!matches(entry.label)) continue
       const bucket = !entry.key.startsWith('custom:') ? standard : displayed.has(entry.key) ? listed : others
       const fallback = entry.key === 'statusIds' ? t(scopes[state.filters.scope ?? 'all']) : t('Any')
-      bucket.push(filterCell(entry.key, entry.label, selectedNames(entry), fallback))
+      const names = entry.selected.map(id => optionName(entry, id)).join(', ')
+      bucket.push(filterCell(entry.key, entry.label, names, () => model.applyFilters(entry.change([])), fallback))
     }
     if (fields.length && matches(t('Date range'))) {
       const range = [...dateInputs.values()].map(input => input.value).filter(Boolean).join(' · ')
-      standard.push(filterCell('dates', t('Date range'), range))
+      standard.push(filterCell('dates', t('Date range'), range, () => {
+        const next = { ...state.filters }
+        for (const key of dateInputs.keys()) delete next[key]
+        return model.applyFilters(next)
+      }))
     }
     basic.replaceChildren(...standard)
     custom.replaceChildren(...listed, ...others)
@@ -611,8 +650,11 @@ function issueFilters() {
       chips.replaceChildren()
       if (filters.savedFilterId) chip('saved', t('Saved filter'), catalog?.filters.find(entry => entry.id === filters.savedFilterId)?.name ?? filters.savedFilterId, model.clearFilters)
       for (const entry of fields) {
-        if (!entry.selected.length || (entry.key === 'handlerIds' && mine)) continue
-        chip(entry.key, entry.label, selectedNames(entry), () => model.applyFilters(entry.change([])))
+        if (entry.key === 'handlerIds' && mine && state.tab === 'mine') continue
+        for (const id of entry.selected) {
+          chip(entry.key + '-' + id, entry.label, optionName(entry, id), () =>
+            model.applyFilters(entry.change(entry.selected.filter(value => value !== id))))
+        }
       }
       for (const [key, input] of dateInputs) {
         const value = filters[key]
@@ -1569,7 +1611,9 @@ function render() {
     const target = focusPane.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focus)}"]`)
     const filterToggle = focus.startsWith('remove-filter-') || focus === 'reset-filters'
       ? main.querySelector<HTMLElement>('[data-focus="filter-toggle"]') : null
-    const focusTarget = target?.closest('[hidden]') ? filterToggle : target ?? filterToggle
+    const gridButton = focus.startsWith('clear-')
+      ? main.querySelector<HTMLElement>(`[data-focus="grid-${CSS.escape(focus.slice(6))}"]`) : null
+    const focusTarget = target?.closest('[hidden]') ? filterToggle : target ?? gridButton ?? filterToggle
     focusTarget?.focus({ preventScroll: true })
   }
   const detailPane = showInspector ? inspector : next === 'detail' ? main : undefined

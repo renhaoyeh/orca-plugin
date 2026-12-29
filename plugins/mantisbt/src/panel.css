@@ -199,7 +199,9 @@ svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColo
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.filter-caption { background: var(--category); font-weight: 600; color: #364d59; }
+.filter-caption { justify-content: space-between; gap: 4px; background: var(--category); font-weight: 600; color: #364d59; }
+.filter-caption .icon-button { width: 24px; height: 24px; flex: none; margin: -3px -5px -3px 0; color: var(--accent); }
+.filter-caption .icon-button:hover { color: var(--danger); background: white; }
 .filter-choice { justify-content: space-between; gap: 5px; color: #23699f; min-height: 27px; }
 .filter-choice span { min-width: 0; }
 .filter-choice svg { width: 13px; height: 13px; color: #587d97; }

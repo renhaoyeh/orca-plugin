@@ -44,6 +44,10 @@ opens connection settings on first use.
   statuses count as resolved. Choose a scope or select specific statuses.
 - The filter grid opens above the issue list. Click the value below a field name
   to choose its options. Long labels and selections wrap within their column.
+  In the option search box, press Down or Up to focus the first or last match.
+  Use the arrow keys to move, Enter to toggle a value, and Escape to close.
+  Click a filter chip to remove one value or the × beside a field name to
+  clear that field without changing the other filters.
   Search by field name or collapse the custom fields section to make room for issues.
   Custom fields selected for display in the list appear first. Field display and
   issue details also have a field search. The details search includes values.

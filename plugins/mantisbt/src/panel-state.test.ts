@@ -1,6 +1,6 @@
 import { assert, test, type MockRequests } from 'orca/testing'
 import type { PluginBridgeApi } from 'orca/host'
-import { createPanelState } from './panel-state'
+import { createPanelState, type Filters } from './panel-state'
 import { catalog, connected, requests, projects, detail } from './fixtures'
 import { localeOf, translateError } from './i18n'
 import { fieldOptions } from './fields'
@@ -658,6 +658,45 @@ test('a same-project workspace switch keeps an issue that is loading', async () 
   assert.equal(model.recorded.filter(({ name }) => name === 'issues.detail').length, 1)
   model.dispose()
 })
+
+const otherField = { id: '6', values: ['Release'] }
+for (const { key, selected, initial, remaining, cleared } of [
+  {
+    key: 'custom:5', selected: ['Yes', 'No'],
+    initial: { customFields: [otherField, { id: '5', values: ['Yes', 'No'] }] },
+    remaining: { customFields: [otherField, { id: '5', values: ['No'] }] },
+    cleared: { customFields: [otherField] },
+  },
+  {
+    key: 'handlerIds', selected: ['7', '-2'],
+    initial: { handlerIds: [7, -2] }, remaining: { handlerIds: [-2] }, cleared: {},
+  },
+  {
+    key: 'statusIds', selected: ['50', '80'],
+    initial: { statusIds: [50, 80] }, remaining: { statusIds: [80] }, cleared: { scope: 'all' },
+  },
+] satisfies { key: string; selected: string[]; initial: Filters; remaining: Filters; cleared: Filters }[]) {
+  test(`removing one or all ${key} values preserves other filters and returns to page one`, async () => {
+    const model = createModel({ 'connection.read': () => bound }, { editor: true, pageSize: 1 })
+    await model.reload()
+    const unrelated = { categories: ['Login'] }
+    for (const { values, expected } of [
+      { values: selected.slice(1), expected: remaining },
+      { values: [], expected: cleared },
+    ]) {
+      await model.applyFilters({ ...unrelated, ...initial })
+      await model.goToPage(2)
+      assert.equal(model.state.page, 2)
+      const field = searchFields(catalog, model.state.filters, label => label).find(field => field.key === key)
+      assert.ok(field)
+      assert.deepEqual(field.selected, selected)
+      await model.applyFilters(field.change(values))
+      assert.equal(model.state.page, 1)
+      assert.deepEqual(model.state.filters, { ...unrelated, ...expected })
+    }
+    model.dispose()
+  })
+}
 
 test('catalog options combine explicit statuses, people, versions and custom fields without a conflicting scope', () => {
   const fields = searchFields(catalog, { scope: 'open' }, key => key)
