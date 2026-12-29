@@ -350,7 +350,8 @@ select option:disabled { display: none; }
 .widget-title, .handoff-header h2 { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 8px; background: var(--widget); color: #fff; font-size: 14px; font-weight: 700; }
 .widget-title > h1 { min-width: 0; overflow-wrap: anywhere; }
 .widget-title > :is(h1, h2) { font-weight: inherit; }
-.task-section + .task-section { border-top: 1px solid var(--table-rule); }
+.issue-widget:has(.task-section) { border: 0; }
+.task-section { margin-top: 12px; border: 1px solid var(--table-rule); }
 .section-toggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; padding: 3px 10px; background: var(--category); color: var(--text); overflow-wrap: anywhere; }
 button.section-toggle:hover { background: var(--breadcrumb); }
 .section-count, .muted, .row-meta { color: var(--muted); }
