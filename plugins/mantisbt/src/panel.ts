@@ -5,9 +5,12 @@ import { fieldOptions, isPmPriority, pmPriorityOptions, priorityColor, priorityK
 import { localeOf, translate, translateError } from './i18n'
 import { statusColor, issueNumber, priorityTone, fieldTone, dueTone, dateLabel } from './presentation'
 import { createPanelState, needsFullList } from './panel-state'
+import { monthDays, shiftDays, shiftMonths, today } from './calendar'
 import { dates, searchFields, sorts } from './search-panel'
 
 const icons = {
+  yearBack: 'm10 5-5 5 5 5m5-10-5 5 5 5',
+  yearForward: 'm5 5 5 5-5 5m5-10 5 5-5 5',
   refresh: 'M16 7a6 6 0 1 0 .5 5M16 3v4h-4',
   editor: 'M3 4h14v12H3zM3 7h14M7 7v9',
   settings: 'M3 5h14M3 10h14M3 15h14M7 3v4m6 1v4m-5 1v4',
@@ -373,6 +376,105 @@ function dropdown(label: string) {
   return select
 }
 
+const dateKeys = ['createdFrom', 'createdTo', 'updatedFrom', 'updatedTo'] as const
+type DateKey = typeof dateKeys[number]
+type DateValues = Partial<Record<DateKey, string>>
+
+function datePicker(values: DateValues, range: boolean, apply: (result: DateValues) => void) {
+  const now = today()
+  const draft = { ...values }
+  let key: DateKey = dateKeys.find(id => draft[id]) ?? 'createdFrom'
+  let cursor = draft[key] ?? now
+  const heading = element('strong')
+  heading.setAttribute('aria-live', 'polite')
+  const month = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const weekday = new Intl.DateTimeFormat(locale, { weekday: locale === 'en' ? 'short' : 'narrow', timeZone: 'UTC' })
+  const slots = element('div', 'calendar-slots')
+  slots.hidden = !range
+  const grid = element('div', 'calendar-days')
+  const week = element('div', 'calendar-week')
+  for (let i = 0; i < 7; i++) {
+    week.append(element('span', '', weekday.format(Date.UTC(2024, 0, 7 + i))))
+  }
+  const changeMonth = (offset: number) => move(shiftMonths(cursor, offset))
+  const header = element('div', 'calendar-header',
+    iconButton('yearBack', t('Previous year'), () => changeMonth(-12)),
+    iconButton('left', t('Previous month'), () => changeMonth(-1)), heading,
+    iconButton('right', t('Next month'), () => changeMonth(1)),
+    iconButton('yearForward', t('Next year'), () => changeMonth(12)))
+  const clear = button('calendar-action', () => {
+    delete draft[key]
+    render()
+    focusDay()
+  }, t('Clear'))
+  const todayButton = button('calendar-action', () => select(now), t('Today'))
+  const submit = button('calendar-apply', () => apply(draft), t('Apply'))
+  const root = element('div', 'calendar', slots, header, week, grid,
+    element('div', 'calendar-footer', todayButton, clear, submit))
+
+  function bounds() {
+    return key.startsWith('created') ? [draft.createdFrom, draft.createdTo] : [draft.updatedFrom, draft.updatedTo]
+  }
+  function allowed(day: string) {
+    const [start, end] = bounds()
+    return key.endsWith('From') ? !end || day <= end : !start || day >= start
+  }
+  function focusDay() {
+    grid.querySelector<HTMLButtonElement>('button[tabindex="0"]')?.focus()
+  }
+  function move(day: string) {
+    const [start, end] = bounds()
+    cursor = allowed(day) ? day : (key.endsWith('From') ? end : start) ?? day
+    render()
+    focusDay()
+  }
+  function select(day: string) {
+    draft[key] = day
+    if (range && key.endsWith('From')) key = key === 'createdFrom' ? 'createdTo' : 'updatedTo'
+    move(draft[key] ?? day)
+  }
+  function render() {
+    const [start, end] = bounds()
+    if (range) slots.replaceChildren(...dateKeys.map(id => {
+      const slot = button('calendar-slot', () => {
+        key = id
+        const [from, to] = bounds()
+        move(draft[id] ?? from ?? to ?? now)
+      }, element('span', '', t(dates[id])), element('strong', '', draft[id] ?? t('Any')))
+      slot.dataset.dateKey = id
+      slot.setAttribute('aria-pressed', String(id === key))
+      return slot
+    }))
+    heading.textContent = month.format(new Date(cursor + 'T00:00:00Z'))
+    clear.disabled = !draft[key]
+    todayButton.disabled = !allowed(now)
+    grid.replaceChildren(...monthDays(cursor).map(day => {
+      const cell = button('calendar-day', () => select(day), String(Number(day.slice(-2))))
+      cell.dataset.day = day
+      cell.tabIndex = day === cursor ? 0 : -1
+      cell.disabled = !allowed(day)
+      cell.setAttribute('aria-label', day)
+      cell.setAttribute('aria-pressed', String(day === draft[key]))
+      if (day === now) cell.setAttribute('aria-current', 'date')
+      cell.classList.toggle('outside', day.slice(0, 7) !== cursor.slice(0, 7))
+      cell.classList.toggle('endpoint', day === start || day === end)
+      cell.classList.toggle('between', !!start && !!end && day > start && day < end)
+      return cell
+    }))
+  }
+  grid.onkeydown = event => {
+    const steps = new Map([['ArrowLeft', -1], ['ArrowRight', 1], ['ArrowUp', -7], ['ArrowDown', 7]])
+    const delta = steps.get(event.key)
+    if (delta) move(shiftDays(cursor, delta))
+    else if (event.key === 'PageUp' || event.key === 'PageDown') {
+      changeMonth((event.key === 'PageUp' ? -1 : 1) * (event.shiftKey ? 12 : 1))
+    } else return
+    event.preventDefault()
+  }
+  render()
+  return root
+}
+
 function issueFilters() {
   const scope = dropdown('Status scope')
   const scopes = { open: 'Open', all: 'All statuses', resolved: 'Resolved and closed' }
@@ -457,14 +559,34 @@ function issueFilters() {
   let fields: ReturnType<typeof searchFields> = []
   function renderOptions() {
     const active = fields.find(entry => entry.key === activeKey)
-    const textField = active?.key.startsWith('custom:') && !active.options.length
+    const customDate = active && 'type' in active && active.type === 'date'
+    const range = activeKey === 'dates'
+    const textField = active?.key.startsWith('custom:') && !active.options.length && !customDate
     valueForm.hidden = !textField
-    if (textField && active) {
-      value.type = 'type' in active && active.type === 'date' ? 'date' : 'text'
-      value.value = active.selected[0] ?? ''
+    if (textField && active) value.value = active.selected[0] ?? ''
+    search.form.hidden = options.hidden = !active || !!textField || !!customDate
+    dateGrid.hidden = !range && !customDate
+    if (!dateGrid.hidden) {
+      const values: DateValues = {}
+      if (range) {
+        for (const key of dateKeys) values[key] = state.filters[key]
+      } else values.createdFrom = active?.selected[0]
+      dateGrid.replaceChildren(datePicker(values, range, result => {
+        if (range) {
+          const next = { ...state.filters }
+          for (const key of dateKeys) {
+            if (result[key]) next[key] = result[key]
+            else delete next[key]
+          }
+          void model.applyFilters(next)
+        } else if (active) {
+          void model.applyFilters(active.change(result.createdFrom ? [result.createdFrom] : []))
+        }
+        popup.hidePopover()
+        focusActiveField()
+      }))
+      return
     }
-    search.form.hidden = options.hidden = !active || !!textField
-    dateGrid.hidden = !fields.length || activeKey !== 'dates'
     if (!active) return
     options.setAttribute('aria-label', active.label)
     const query = search.input.value.trim().toLocaleLowerCase(locale)
@@ -483,25 +605,6 @@ function issueFilters() {
     if (!matches.length) options.append(element('p', 'muted', t(query ? 'No matching filter options.' : 'No values')))
   }
   const dateGrid = element('div', 'filter-dates')
-  const dateInputs = new Map<keyof typeof dates, HTMLInputElement>()
-  for (const key of Object.keys(dates)) {
-    if (!isDateKey(key)) continue
-    const input = element('input', 'filter-select')
-    input.type = 'date'
-    input.onchange = () => {
-      if (!input.reportValidity()) return
-      const next = { ...state.filters }
-      if (input.value) next[key] = input.value
-      else delete next[key]
-      void model.applyFilters(next)
-    }
-    dateInputs.set(key, input)
-    dateGrid.append(element('label', '', t(dates[key]), input))
-  }
-  function isDateKey(key: string): key is keyof typeof dates {
-    return Object.hasOwn(dates, key)
-  }
-
   const reset = button('view-button', model.clearFilters, t('Reset filters'))
   reset.dataset.focus = 'reset-filters'
   const chips = element('div', 'filter-chips')
@@ -548,7 +651,7 @@ function issueFilters() {
       const top = box.bottom + 4 + popup.offsetHeight <= innerHeight ? box.bottom + 4 : box.top - popup.offsetHeight - 4
       popup.style.left = Math.max(6, Math.min(box.left, innerWidth - popup.offsetWidth - 6)) + 'px'
       popup.style.top = Math.max(6, top) + 'px'
-      const target = !dateGrid.hidden ? dateInputs.get('createdFrom') : valueForm.hidden ? search.input : value
+      const target = !dateGrid.hidden ? dateGrid.querySelector<HTMLButtonElement>('button[tabindex="0"]') : valueForm.hidden ? search.input : value
       target?.focus({ preventScroll: true })
     }, element('span', '', selected || fallback), icon('down'))
     choice.classList.toggle('chosen', !!selected)
@@ -588,10 +691,10 @@ function issueFilters() {
       bucket.push(filterCell(entry.key, entry.label, names, () => model.applyFilters(entry.change([])), fallback))
     }
     if (fields.length && matches(t('Date range'))) {
-      const range = [...dateInputs.values()].map(input => input.value).filter(Boolean).join(' · ')
+      const range = dateKeys.map(key => state.filters[key]).filter(Boolean).join(' · ')
       standard.push(filterCell('dates', t('Date range'), range, () => {
         const next = { ...state.filters }
-        for (const key of dateInputs.keys()) delete next[key]
+        for (const key of dateKeys) delete next[key]
         return model.applyFilters(next)
       }))
     }
@@ -656,12 +759,8 @@ function issueFilters() {
             model.applyFilters(entry.change(entry.selected.filter(value => value !== id))))
         }
       }
-      for (const [key, input] of dateInputs) {
+      for (const key of dateKeys) {
         const value = filters[key]
-        input.value = value ?? ''
-        const created = key.startsWith('created')
-        input.min = key.endsWith('To') ? (created ? filters.createdFrom : filters.updatedFrom) ?? '' : ''
-        input.max = key.endsWith('From') ? (created ? filters.createdTo : filters.updatedTo) ?? '' : ''
         if (value) chip(key, t(dates[key]), value, () => {
           const next = { ...filters }
           delete next[key]

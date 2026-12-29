@@ -1,4 +1,10 @@
 const messages = new Map([
+  ['Today', { 'zh-TW': '今天', 'zh-CN': '今天' }],
+  ['Clear', { 'zh-TW': '清除', 'zh-CN': '清除' }],
+  ['Previous month', { 'zh-TW': '上個月', 'zh-CN': '上个月' }],
+  ['Next month', { 'zh-TW': '下個月', 'zh-CN': '下个月' }],
+  ['Previous year', { 'zh-TW': '上一年', 'zh-CN': '上一年' }],
+  ['Next year', { 'zh-TW': '下一年', 'zh-CN': '下一年' }],
   ['Issue pages', { 'zh-TW': '問題分頁', 'zh-CN': '问题分页' }],
   ['Per page', { 'zh-TW': '每頁', 'zh-CN': '每页' }],
   ['Go to page', { 'zh-TW': '跳至頁碼', 'zh-CN': '跳至页码' }],

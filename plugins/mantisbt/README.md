@@ -56,6 +56,9 @@ opens connection settings on first use.
   fields such as assignee, reporter, category, severity, priority, resolution,
   versions, and custom fields with choices, text, or a date. You can also set creation and update
   dates, choose a sort order, or run a saved MantisBT filter on its own.
+  In the calendar, choose a date or a range and click **Apply**. Use arrow
+  keys to move by day or week, Page Up or Page Down to change months, and
+  Escape to discard changes. **Clear** removes the active date.
 - The bottom bar shows the visible range and counts matches in the background.
   Choose 25, 50 (default), or 100 issues per page. The editor remembers the size.
   Use the page buttons, or enter a page number and press Enter for lists over
