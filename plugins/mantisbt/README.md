@@ -108,11 +108,12 @@ opens connection settings on first use.
   detail/list context. Reopening the sidebar restores the issue that was open for
   that workspace, server and project. Returning to the list clears that selection.
   From issue details, the issue number and Open original open the original issue in the browser.
-- **Start work** below the issue title opens a dialog with the Agents available for the
-  focused workspace. Choose which issue details to include and add your own instructions.
-  The **Agent prompt preview** updates live and shows the exact text sent by **Start session**.
-  Title, link, description and Activities are selected by default. Activities adds
-  the text of issue notes and can be unchecked before launch.
+- **Start work** opens the instructions box while Orca looks up Agents for the
+  focused workspace. Retry a failed lookup without losing your instructions.
+  The title and link, description, reproduction steps and activities are checked
+  when available. Uncheck any you want to omit. Expand **Agent prompt preview**
+  to review the exact text. Choose **Start session** or press Ctrl+Enter
+  (Cmd+Enter on macOS) in the instructions box.
   The handoff uses the selected issue content, targets the workspace ID revalidated
   at launch, and opens a new Agent using the user's Chat/CLI preference.
   It requires the `agent:launch` grant;

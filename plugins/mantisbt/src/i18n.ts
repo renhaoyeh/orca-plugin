@@ -156,6 +156,8 @@ const messages = new Map([
   ['Agent prompt preview', { 'zh-TW': 'Agent 提示內容預覽', 'zh-CN': 'Agent 提示内容预览' }],
   ['Title and link', { 'zh-TW': '標題與連結', 'zh-CN': '标题与链接' }],
   ['Fields', { 'zh-TW': '欄位資料', 'zh-CN': '字段数据' }],
+  ['What should the Agent do?', { 'zh-TW': '想請 Agent 做什麼？', 'zh-CN': '想让 Agent 做什么？' }],
+  ['Steps to reproduce', { 'zh-TW': '重現步驟', 'zh-CN': '复现步骤' }],
   ['Your instructions', { 'zh-TW': '你的指引', 'zh-CN': '你的指引' }],
   ['Images', { 'zh-TW': '圖片', 'zh-CN': '图片' }],
   ['Close image', { 'zh-TW': '關閉圖片', 'zh-CN': '关闭图片' }],
