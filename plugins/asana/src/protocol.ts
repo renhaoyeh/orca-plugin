@@ -27,6 +27,7 @@ declare module 'orca' {
     'sidebar.changed': { workspaceId: string }
   }
   interface PluginRequests {
+    'paths.open': { input: { path: string }; output: { opened: true } }
     'sidebar.watchEditor': { input: { workspaceId: string; project: string | null }; output: null }
     'sidebar.read': { input: { workspaceId: string }; output: EditorSidebar | null }
     'sidebar.select': { input: EditorTask & { workspaceId: string }; output: { opened: boolean } }

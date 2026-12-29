@@ -40,6 +40,7 @@ declare module 'orca' {
     'sidebar.issueSelected': SidebarIssue
   }
   interface PluginRequests {
+    'paths.open': { input: { path: string }; output: { opened: true } }
     'view.openSidebar': { input: SidebarIssue; output: { opened: boolean } }
     'view.openEditor': { input: (IssueSelection & { id: string; workspaceId: string }) | undefined; output: { opened: true } }
     'connection.read': { output: ConnectionState }

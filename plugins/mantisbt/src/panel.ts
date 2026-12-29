@@ -10,6 +10,7 @@ import { createPanelState, groupValue, type GroupKey } from './panel-state'
 import { handoffContent, handoffPrompt } from './handoff'
 import { monthDays, shiftDays, shiftMonths, today } from './calendar'
 import { cycleSort, dates, searchFields, displayChoices, groupFields, withoutSort } from './search-panel'
+import { linkPaths } from './path-links'
 
 const icons = {
   ascending: 'M10 17V3m-6 6 6-6 6 6',
@@ -107,6 +108,14 @@ function openOriginal(url: string) {
   openError.hidden = true
   void frame.host.call('shell.openExternal', { url }).catch(() => {
     openError.textContent = t('Could not open the original issue.')
+    openError.hidden = false
+  })
+}
+
+function openLocalPath(path: string) {
+  openError.hidden = true
+  void frame.plugin.request('paths.open', { path }).catch(() => {
+    openError.textContent = t('Could not open the path.')
     openError.hidden = false
   })
 }
@@ -1311,7 +1320,8 @@ function details(entry: IssueDetail, loadingRelationships: boolean, actions: Iss
     meta.append(element('div', divider ? 'detail-section-divider' : 'detail-field', label, cell))
   }
   content.append(meta, element('section', 'description', element('h2', '', t('Description')),
-    element('p', entry.description ? 'body-copy' : 'muted', entry.description || t('No description.'))))
+    entry.description ? element('p', 'body-copy', ...linkPaths(entry.description, openLocalPath))
+      : element('p', 'muted', t('No description.'))))
   const related = element('section', 'widget related', element('h2', 'widget-title', t('Relationships')))
   if (entry.parent) {
     const { id, title } = entry.parent
@@ -1349,7 +1359,7 @@ function details(entry: IssueDetail, loadingRelationships: boolean, actions: Iss
     if (comment.at) author.append(element('time', 'muted', formatDate(comment.at)))
     const activity = element('div', 'comment', author)
     const body = element('div', 'activity-body')
-    if (comment.text) body.append(element('p', 'body-copy', comment.text))
+    if (comment.text) body.append(element('p', 'body-copy', ...linkPaths(comment.text, openLocalPath)))
     const images = comment.attachments.filter(file => file.image)
     const otherFiles = comment.attachments.filter(file => !file.image)
     if (images.length) body.append(issueImages(entry.id, images, true))

@@ -317,6 +317,7 @@ button.section-toggle:is(:hover, :focus-visible) > svg { background: var(--quiet
 .gif-preview-controls > span { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .detail-subtasks .task-list { border-block-end: 1px solid var(--line); }
 .body-copy { white-space: pre-wrap; overflow-wrap: anywhere; }
+.local-path-link { display: inline; max-inline-size: 100%; font: inherit; color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }
 .muted { color: var(--muted); }
 .activity-timeline { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .activity-item { display: grid; grid-template-columns: 23px minmax(0, 1fr); align-items: start; column-gap: 8px; min-width: 0; padding: 7px 0; }

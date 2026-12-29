@@ -481,6 +481,7 @@ main[data-screen="tasks"] > * { flex: none; }
 .tone-accent { color: var(--accent); }
 .parent-task { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px; }
 .body-copy { white-space: pre-wrap; overflow-wrap: anywhere; }
+.local-path-link { display: inline; max-inline-size: 100%; font: inherit; color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }
 .comments .comment { margin: 8px; padding: 8px; border: 1px solid var(--table-rule); border-radius: var(--control-radius); background: var(--row); }
 .handoff-trigger { justify-self: start; white-space: nowrap; }
 .handoff-dialog {

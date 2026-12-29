@@ -8,6 +8,7 @@ import { renderPreview, type Libraries } from './preview'
 import { readFileChunks } from './file-transfer'
 import { createGifPreview } from './gif-preview'
 import { taskRowsWithSubtasks, type TaskRowNode } from './task-list'
+import { linkPaths, localPathTarget, pathLink } from './path-links'
 
 const icons = {
   refresh: 'M16 7a6 6 0 1 0 .5 5M16 3v4h-4',
@@ -771,39 +772,53 @@ function attachmentCards(files: AttachmentLink[]) {
 }
 
 const descriptionTags = new Set(['div', 'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'code', 'pre', 'ul', 'ol', 'li', 'blockquote', 'h1', 'h2', 'h3', 'hr'])
+function openLocalPath(path: string) {
+  openError.hidden = true
+  void frame.plugin.request('paths.open', { path }).catch(() => {
+    openError.textContent = t('Could not open the path.')
+    openError.hidden = false
+  })
+}
+
 function taskDescription(entry: IssueDetail) {
   const inlineIds = new Set<string>()
-  const fallback = element('p', entry.description ? 'body-copy' : 'muted', entry.description || t('No description.'))
+  const fallback = entry.description ? element('p', 'body-copy', ...linkPaths(entry.description, openLocalPath))
+    : element('p', 'muted', t('No description.'))
   if (!entry.descriptionHtml) return { body: fallback, inlineIds }
   const images = new Map((entry.images ?? []).map(image => [image.id, image]))
   const template = element('template')
   template.innerHTML = entry.descriptionHtml
   const body = element('div', 'rich-description')
-  function appendChildren(source: ParentNode, target: HTMLElement) {
+  function appendChildren(source: ParentNode, target: HTMLElement, allowLinks = true) {
     for (const child of source.childNodes) {
       if (child.nodeType === Node.TEXT_NODE) {
-        target.append(child.textContent ?? '')
+        const text = child.textContent ?? ''
+        if (allowLinks) target.append(...linkPaths(text, openLocalPath))
+        else target.append(text)
       } else if (child instanceof Element) {
         const tag = child.localName
+        const href = tag === 'a' && allowLinks ? child.getAttribute('href') ?? '' : ''
+        const path = /^(?:[a-z]:[\\/]|\\\\|(?:file|smb):\/\/)/i.test(href) ? localPathTarget(href) : undefined
         if (tag === 'img') {
           const image = images.get(child.getAttribute('data-asana-gid') ?? '')
           if (image && child.getAttribute('data-asana-deleted') !== 'true') {
             inlineIds.add(image.id)
             target.append(imageAttachments([image], true))
           }
-        } else if (tag === 'a' && /^https:\/\//i.test(child.getAttribute('href') ?? '')) {
-          const href = child.getAttribute('href') ?? ''
+        } else if (/^https:\/\//i.test(href)) {
           const link = element('a')
           link.href = href
           link.addEventListener('click', event => {
             event.preventDefault()
             void frame.host.call('shell.openExternal', { url: href }).catch(console.warn)
           })
-          appendChildren(child, link)
+          appendChildren(child, link, false)
           target.append(link)
+        } else if (path) {
+          target.append(pathLink(path, child.textContent || path, openLocalPath))
         } else if (tag !== 'script' && tag !== 'style') {
           const container = descriptionTags.has(tag) ? document.createElement(tag) : target
-          appendChildren(child, container)
+          appendChildren(child, container, allowLinks)
           if (container !== target) target.append(container)
         }
       }
@@ -872,7 +887,7 @@ function details(entry: IssueDetail) {
       const author = element('div', 'comment-author', element('strong', '', item.author))
       if (timestamp) author.append(timestamp)
       const commentAvatarName = item.authorNamed === false ? '' : item.author
-      timelineList.append(element('li', 'activity-item activity-item--comment', avatar(commentAvatarName, item.authorId || item.author, item.authorPhoto), element('div', 'comment-body', author, ...(item.text ? [element('p', 'body-copy', item.text)] : []), ...(item.attachments?.length ? [attachmentCards(item.attachments)] : []))))
+      timelineList.append(element('li', 'activity-item activity-item--comment', avatar(commentAvatarName, item.authorId || item.author, item.authorPhoto), element('div', 'comment-body', author, ...(item.text ? [element('p', 'body-copy', ...linkPaths(item.text, openLocalPath))] : []), ...(item.attachments?.length ? [attachmentCards(item.attachments)] : []))))
     } else {
       const presentation = activityRowPresentation(item)
       const action = item.text ? presentation.text : activityLabel(item.subtype, presentation.text, t)

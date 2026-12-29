@@ -8,6 +8,7 @@ import { issueUrl } from './source.ts'
 import { readView } from './view-preferences.ts'
 import { storageKey } from './storage-key.ts'
 import { record } from './json.ts'
+import { openLocalPath } from './open-local-path.ts'
 import { parseBindings } from './schema.ts'
 import { normalizeLayout } from './fields'
 import { installedAgents, launchAgent, runOrcaCli } from './agent-launch.ts'
@@ -249,6 +250,19 @@ export function createWorker(
       signal?.throwIfAborted()
       return orca.host.call('editor.open', { workspaceId: workspace.id, path: file })
     }
+    orca.panels.handle('paths.open', (input, { signal }) => openLocalPath({
+      input,
+      signal,
+      async workspacePath() {
+        const id = (await orca.host.call('workspace.readContext', {}))?.workspaceId
+        if (!id) return
+        const { workspaces, truncated } = await orca.host.call('workspace.list', {})
+        if (truncated) return
+        const workspace = resolveWorkspace(workspaces, id)
+        if (workspace && (!workspace.hostId || workspace.hostId === 'local') &&
+          !/^[\\/]{2}wsl(?:\.localhost|\$)[\\/]/i.test(workspace.path)) return workspace.path
+      },
+    }))
     orca.panels.handle('view.openEditor', async (input, { signal }) => {
       if (input == null) return openEditor({ signal })
       const { id, project, scope, workspaceId } = record(input)

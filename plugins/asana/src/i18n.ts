@@ -1,4 +1,5 @@
 const messages = new Map([
+  ['Could not open the path.', { 'zh-TW': '無法開啟這個路徑。', 'zh-CN': '无法打开这个路径。' }],
   ['Open Asana in editor', { 'zh-TW': '在中間開啟 Asana', 'zh-CN': '在中间打开 Asana' }],
   ['Additional details', { 'zh-TW': '其他欄位', 'zh-CN': '其他字段' }],
   ['Completed', { 'zh-TW': '已完成', 'zh-CN': '已完成' }],
