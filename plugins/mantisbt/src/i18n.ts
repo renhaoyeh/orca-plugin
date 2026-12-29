@@ -165,7 +165,6 @@ const messages = new Map([
   ['No matching projects.', { 'zh-TW': '沒有符合的專案。', 'zh-CN': '没有匹配的项目。' }],
   ['Back', { 'zh-TW': '返回', 'zh-CN': '返回' }],
   ['Open original', { 'zh-TW': '開啟原始內容', 'zh-CN': '打开原始内容' }],
-  ['Open original issue {id}', { 'zh-TW': '開啟原始問題 {id}', 'zh-CN': '打开原始问题 {id}' }],
   ['No section', { 'zh-TW': '未分組', 'zh-CN': '未分组' }],
   ['Assignee', { 'zh-TW': '負責人', 'zh-CN': '负责人' }],
   ['Unassigned', { 'zh-TW': '未指派', 'zh-CN': '未分配' }],

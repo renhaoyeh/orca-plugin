@@ -3,6 +3,15 @@ import { statusTone, priorityTone, dueTone } from './presentation'
 import type { Issue } from './protocol'
 import { fieldOptions, normalizeLayout, resetFieldTab } from './fields'
 
+test('issue ID leads new and existing detail layouts until explicitly moved or hidden', () => {
+  const status = { id: 'status', visible: true }
+  const id = { id: 'id', name: 'ID', visible: true }
+  assert.deepEqual(fieldOptions('detail', [])[0], id)
+  assert.deepEqual(fieldOptions('detail', [], [status])[0], id)
+  assert.deepEqual(fieldOptions('detail', [], [status, id])[1], id)
+  assert.equal(fieldOptions('detail', [], [{ ...id, visible: false }])[0].visible, false)
+})
+
 test('list and detail resets restore only their own built-in fields', () => {
   const custom = [{ id: 'custom:5', visible: true }, { id: 'custom:2', visible: false }]
   const list = [{ id: 'due', visible: false }, ...custom]

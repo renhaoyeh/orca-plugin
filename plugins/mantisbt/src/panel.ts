@@ -111,20 +111,6 @@ function openOriginal(url: string) {
   })
 }
 
-function issueId(issue: Issue) {
-  const number = issueNumber(issue.id)
-  if (!issue.url) return element('span', 'issue-id', number)
-  const link = element('a', 'issue-id issue-link', number)
-  link.href = issue.url
-  link.title = t('Open original issue {id}', { id: number })
-  link.setAttribute('aria-label', link.title)
-  link.addEventListener('click', event => {
-    event.preventDefault()
-    openOriginal(issue.url)
-  })
-  return link
-}
-
 function displayFields(issue: Issue, surface: FieldSurface) {
   const layout = state.fieldLayout[surface]
   const custom = new Map((issue.customFields ?? []).map(({ id, name }) => [id, { id, name }]))
@@ -139,7 +125,7 @@ function displayFields(issue: Issue, surface: FieldSurface) {
 
 function fieldContent(issue: Issue, id: string, surface: FieldSurface): (Node | string)[] {
   switch (id) {
-    case 'id': return [element('span', 'issue-id', issueNumber(issue.id))]
+    case 'id': return surface === 'detail' ? [issueNumber(issue.id)] : [element('span', 'issue-id', issueNumber(issue.id))]
     case 'status': return [statusSwatch(issue), issue.section || issue.status || '—']
     case 'projectName': return [issue.projectName || state.project?.name || '—']
     case 'assignee': return [issue.assignee || t('Unassigned')]
@@ -1538,14 +1524,8 @@ function agentHandoff() {
 function taskDetail(pane = main) {
   const inInspector = pane === inspector
   const back = button('detail-back', () => linkedIssue?.id === state.detailId ? openInEditor(back) : model.back(), icon('back'))
-  const toolbarHeading = element('div', 'detail-toolbar-heading')
-  const toolbarIssueId = element('span', 'detail-toolbar-issue-id')
-  const toolbarSeparator = element('span', 'detail-toolbar-separator', '·')
-  toolbarSeparator.setAttribute('aria-hidden', 'true')
-  toolbarSeparator.style.visibility = 'hidden'
   const toolbarTitle = element('h1', 'detail-toolbar-title task-title')
   toolbarTitle.tabIndex = -1
-  toolbarHeading.append(toolbarIssueId, toolbarSeparator, toolbarTitle)
   const listLabel = t(editorDocument ? 'Issue list' : 'Close issue details')
   const list = button('detail-list', () => model.back(true), icon('list'), element('span', 'detail-list-label', listLabel))
   list.title = listLabel
@@ -1561,9 +1541,8 @@ function taskDetail(pane = main) {
   const handoff = agentHandoff()
   const actions = issueActions(model, locale)
   const body = element('div', 'detail-body')
-  pane.append(element('div', 'detail-toolbar', back, toolbarHeading,
+  pane.append(element('div', 'detail-toolbar', back, toolbarTitle,
     element('div', 'actions', handoff.open, list, fields, external)), actions.notice, body, handoff.dialog, actions.dialog)
-  let renderedIssueKey = ''
   let renderedContent: {
     detail: typeof state.detail
     children: typeof state.children
@@ -1575,12 +1554,6 @@ function taskDetail(pane = main) {
     back.setAttribute('aria-label', currentBackLabel)
     back.title = currentBackLabel
     back.disabled = list.disabled = inInspector && state.busy
-    const issueKey = state.detail ? `${state.detail.id}\u0000${state.detail.url ?? ''}` : ''
-    if (issueKey !== renderedIssueKey) {
-      toolbarIssueId.replaceChildren(...(state.detail ? [issueId(state.detail)] : []))
-      toolbarSeparator.style.visibility = state.detail ? 'visible' : 'hidden'
-      renderedIssueKey = issueKey
-    }
     toolbarTitle.textContent = state.detail?.title ?? ''
     toolbarTitle.title = state.detail?.title ?? ''
     list.hidden = !state.history.length

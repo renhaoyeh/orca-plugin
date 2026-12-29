@@ -3,6 +3,7 @@ import type { FieldLayout, FieldOption, FieldPreference, FieldSurface, PriorityC
 
 const fieldSurfaces = ['list', 'detail'] as const
 const standardFields: FieldOption[] = [
+  { id: 'id', name: 'ID' },
   { id: 'status', name: 'Status' }, { id: 'projectName', name: 'Project' },
   { id: 'assignee', name: 'Assignee' }, { id: 'due', name: 'Due date' },
   { id: 'priority', name: 'Priority' }, { id: 'severity', name: 'Severity' },
@@ -74,15 +75,17 @@ export function priorityColor(value: string, overrides: readonly PriorityColor[]
 }
 
 export function fieldOptions(surface: FieldSurface, custom: FieldOption[], saved: FieldPreference[] = []) {
-  const standard = surface === 'list' ? [{ id: 'id', name: 'ID' }, ...standardFields] : standardFields
   const customFields = custom.map(field => ({ ...field, id: `custom:${field.id}` }))
   const priority = customFields.filter(isPmPriority).map(field => field.id)
   const defaults = surface === 'list'
     ? ['id', ...priority, 'status', 'due', 'assignee']
-    : [...standard.map(field => field.id).filter(id => id !== 'subtasks' && id !== 'noteCount'), ...priority]
-  const fields = new Map([...standard, ...customFields].map(field => [field.id, field]))
+    : [...standardFields.map(field => field.id).filter(id => id !== 'subtasks' && id !== 'noteCount'), ...priority]
+  const fields = new Map([...standardFields, ...customFields].map(field => [field.id, field]))
   const preferences = new Map(saved.map(field => [field.id, field.visible]))
-  const order = new Set([...preferences.keys(), ...defaults, ...fields.keys()])
+  const order = new Set([
+    ...(surface === 'detail' && !preferences.has('id') ? ['id'] : []),
+    ...preferences.keys(), ...defaults, ...fields.keys(),
+  ])
   return Array.from(order).flatMap(id => {
     const field = fields.get(id)
     return field ? [{ ...field, visible: preferences.get(id) ?? defaults.includes(id) }] : []

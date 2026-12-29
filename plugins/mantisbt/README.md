@@ -110,7 +110,7 @@ opens connection settings on first use.
   inside the plugin; child reads exclude resolved/deleted issues. Back restores prior
   detail/list context. Reopening the sidebar restores the issue that was open for
   that workspace, server and project. Returning to the list clears that selection.
-  From issue details, the issue number and Open original open the original issue in the browser.
+  Issue details show the ID as a read-only field. Use **Open original** to open the issue in the browser.
 - In issue details, click the status or assignee to see the current value and
   choose a replacement. Review the change before confirming. **Assign to me**
   appears when your account can take the issue. Choose **Unassigned** to clear
