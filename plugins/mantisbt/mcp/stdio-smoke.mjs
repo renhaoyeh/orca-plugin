@@ -60,9 +60,14 @@ for (const [reason, xml] of [
 
 test('Orca launch command reads sidebar state and manages issue status, assignees and comments through the MCP bridge', { timeout: 15_000 }, async t => {
   const token = 'local-fixture-token&<test'
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+  const screenshot = { id: 71, filename: 'QA.png', content_type: 'image/png', size: Buffer.from(png, 'base64').length }
+  const log = { id: 72, filename: 'error.log', content_type: 'text/plain' }
+  const logText = 'a'.repeat(15999) + '📝錯誤'
   const issue = { id: 42, summary: 'Login redirect', project: { id: 12, name: 'Demo' },
     status: { id: 80, name: 'resolved' }, description: 'Redirect target is wrong.',
-    notes: [{ id: 1, text: 'Updated', reporter: { name: 'Tester' } }] }
+    attachments: [screenshot, { ...log, id: 73, size: 9000000 }, { ...log, id: 74 }, { ...log, id: 75 }],
+    notes: [{ id: 1, text: 'Updated', reporter: { name: 'Tester' }, attachments: [log] }] }
   const requests = []
   const comments = []
   const edits = []
@@ -157,6 +162,10 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
         custom_fields: [{ field: { id: 3, name: 'Release' },
           possible_values: Array.from({ length: 31 }, (_, i) => 'R' + i).join('|') }] }] },
       '/api/rest/issues/42': { issues: [issue] },
+      '/api/rest/issues/42/files/71': { files: [{ ...screenshot, content: png }] },
+      '/api/rest/issues/42/files/72': { files: [{ ...log, content: Buffer.from(logText).toString('base64') }] },
+      '/api/rest/issues/42/files/74': { files: [{ ...log, content: 'YQ==' }] },
+      '/api/rest/issues/42/files/75': { files: [{ ...log, id: 75, content: 'AA==' }] },
     }
     if (!fixtures[url.pathname]) response.statusCode = 404
     if (request.method === 'GET' && url.pathname === '/api/rest/issues/42') response.setHeader('etag', issueEtag)
@@ -213,11 +222,11 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   const { tools } = await client.listTools()
   assert.deepEqual(tools.map(tool => tool.name), [
     'get_current_issue', 'list_projects', 'list_issues', 'count_issues', 'list_filters', 'list_project_fields',
-    'get_issue', 'list_issue_statuses', 'list_issue_assignees',
+    'get_issue', 'list_issue_attachments', 'read_issue_attachment', 'list_issue_statuses', 'list_issue_assignees',
     'update_issue', 'add_issue_comment', 'edit_issue_comment', 'delete_issue_comment',
   ])
-  assert.ok(tools.slice(0, 9).every(tool => tool.annotations.readOnlyHint))
-  for (const tool of tools.slice(9)) {
+  assert.ok(tools.slice(0, 11).every(tool => tool.annotations.readOnlyHint))
+  for (const tool of tools.slice(11)) {
     assert.equal(tool.annotations.readOnlyHint, false)
     assert.equal(tool.annotations.destructiveHint, tool.name !== 'add_issue_comment')
     assert.equal(tool.annotations.idempotentHint, false)
@@ -279,6 +288,18 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   const detail = await callTool('get_issue', { issue_id: 42 })
   assert.equal(detail.description, issue.description)
   assert.equal(detail.comments[0].text, 'Updated')
+  assert.equal(detail.comments[0].attachments[0].name, log.filename)
+  const files = await callTool('list_issue_attachments', { issue_id: 42 })
+  assert.equal(files.items.find(file => file.id === '72').note_id, '1')
+  assert.equal(files.next_page, null)
+  const read = attachment_id => client.callTool({ name: 'read_issue_attachment', arguments: { issue_id: 42, attachment_id } })
+  assert.deepEqual((await read(71)).content, [{ type: 'image', mimeType: 'image/png', data: png }])
+  const firstChunk = await callTool('read_issue_attachment', { issue_id: 42, attachment_id: 72 })
+  const lastChunk = await callTool('read_issue_attachment', { issue_id: 42, attachment_id: 72, offset: firstChunk.next_offset })
+  assert.equal(firstChunk.text + lastChunk.text, logText)
+  assert.equal(lastChunk.next_offset, null)
+  for (const invalid of [73, 74, 75, 999, '../71']) assert.equal((await read(invalid)).isError, true)
+  assert.ok(!requests.some(({ path }) => /files\/(73|999)$/.test(path)))
   assert.deepEqual((await callTool('get_issue', { issue_id: 42, comment_limit: 0 })).comments, [])
   assert.deepEqual(await callTool('get_current_issue', {}), { issue: null })
   selected = detail

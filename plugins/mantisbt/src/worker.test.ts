@@ -16,6 +16,7 @@ const fake = { addIssueComment: unexpectedComment, editIssueComment: unexpectedC
   issueAssignees: async () => { throw Error('Unexpected assignee lookup') },
   updateAssignee: async () => { throw Error('Unexpected assignment') },
   updateIssueStatus: async () => { throw Error('Unexpected status update') },
+  listAttachments: async () => [], readAttachment: async () => { throw Error('Unexpected attachment request') },
   image: async () => { throw Error('Unexpected image request') }, subtasks: async () => [], projects: async () => ({ items: [], next: null }),
   searchIssues: async () => ({ items: [], next: null }), searchCatalog: async () => catalog,
   countIssues: async () => 0, savedFilters: async () => catalog.filters,

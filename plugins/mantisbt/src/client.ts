@@ -8,17 +8,17 @@ import * as source from './source.ts'
 import * as api from './transport.ts'
 const id = (value: ResourceId) => { if (!/^\d+$/.test(String(value))) throw Error('Invalid MantisBT ID.'); return String(value) }
 const project = (item: { gid: string; name: string; workspace?: string }) => ({ id: String(item.gid), name: item.name, workspaceId: String(item.gid), workspaceName: item.workspace || '' })
-const maxImageBytes = 8 * 1024 * 1024
+const maxAttachmentBytes = 8 * 1024 * 1024
 const imageType = /^image\/(png|jpeg|gif|webp|avif|bmp)$/
-const imageMime = (file: Attachment) => String(file.content_type ?? '').split(';')[0].trim().toLowerCase()
+const attachmentMime = (file: Attachment) => String(file.content_type ?? '').split(';')[0].trim().toLowerCase()
 const validFiles = (attachments: Attachment[] = []) => attachments.filter(file => /^\d+$/.test(String(file.id)))
 function imageFiles(attachments?: Attachment[]) {
-  return validFiles(attachments).filter(file => imageType.test(imageMime(file)) &&
-    Number(file.size) > 0 && Number(file.size) <= maxImageBytes)
+  return validFiles(attachments).filter(file => imageType.test(attachmentMime(file)) &&
+    Number(file.size) > 0 && Number(file.size) <= maxAttachmentBytes)
 }
 const imageList = (attachments?: Attachment[]) => imageFiles(attachments).map(file => ({ id: String(file.id), name: file.filename }))
 const attachmentList = (attachments?: Attachment[]) => validFiles(attachments).map(file => ({ id: String(file.id), name: file.filename,
-  image: imageType.test(imageMime(file)) && Number(file.size) > 0 && Number(file.size) <= maxImageBytes,
+  image: imageType.test(attachmentMime(file)) && Number(file.size) > 0 && Number(file.size) <= maxAttachmentBytes,
   at: file.created_at || file.date_submitted || null, authorId: String(file.reporter?.id ?? file.user_id ?? ''),
   author: file.reporter?.real_name || file.reporter?.name || (file.user_id ? `User ${file.user_id}` : '') }))
 function issue(item: IssueRow) {
@@ -29,6 +29,27 @@ function issue(item: IssueRow) {
 }
 export function mantisClient(config: Connection, request: Fetch = fetch) {
   const transport = api.client(config, request)
+  async function issueAttachments(issueId: string) {
+    const issue = (await api.getIssue(config, id(issueId), request)).issues?.find(item => String(item.id) === issueId)
+    if (!issue) throw Error('MantisBT issue not found.')
+    const files = new Map<string, { file: Attachment; noteId?: string }>()
+    for (const file of validFiles(issue.attachments)) files.set(String(file.id), { file })
+    for (const note of issue.notes ?? []) {
+      for (const file of validFiles(note.attachments)) files.set(String(file.id), { file, noteId: String(note.id) })
+    }
+    return files
+  }
+  async function readAttachment(issueId: string, fileId: string, onlyImage = false) {
+    const visible = (await issueAttachments(issueId)).get(id(fileId))?.file
+    if (!visible || (onlyImage && !imageFiles([visible]).length)) throw Error('Attachment unavailable.')
+    if (Number(visible.size) > maxAttachmentBytes) throw Error('Attachment exceeds 8 MiB.')
+    const body = await api.getIssueFile(config, issueId, fileId, request)
+    const file = body.files?.find(item => String(item.id) === fileId)
+    if (!file?.content || file.filename !== visible.filename || (onlyImage && !imageFiles([file]).length) ||
+        file.content.length > Math.ceil(maxAttachmentBytes / 3) * 4 ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(file.content)) throw Error('Attachment unavailable.')
+    return { name: file.filename, mimeType: attachmentMime(file) || attachmentMime(visible), data: file.content }
+  }
   async function projectRecord(gid: string) {
     const body = await api.getProject(config, gid, request)
     const item = body.projects?.find(item => String(item.id) === gid) || body.project
@@ -49,17 +70,15 @@ export function mantisClient(config: Connection, request: Fetch = fetch) {
     },
     editIssueComment: transport.editIssueComment,
     deleteIssueComment: transport.deleteIssueComment,
+    async listAttachments(issueId: string) {
+      return Array.from((await issueAttachments(issueId)).values(), ({ file, noteId }) => ({
+        id: String(file.id), name: file.filename, size: file.size, content_type: attachmentMime(file), note_id: noteId,
+      }))
+    },
+    readAttachment,
     async image(issueId: string, fileId: string) {
-      issueId = id(issueId)
-      fileId = id(fileId)
-      const issue = (await api.getIssue(config, issueId, request)).issues?.find(item => String(item.id) === issueId)
-      const visibleFiles = [...imageFiles(issue?.attachments), ...(issue?.notes || []).flatMap(note => imageFiles(note.attachments))]
-      if (!visibleFiles.some(file => String(file.id) === fileId)) throw Error('Image unavailable.')
-      const body = await api.getIssueFile(config, issueId, fileId, request)
-      const file = imageFiles(body.files).find(file => String(file.id) === fileId)
-      if (!file?.content || file.content.length > Math.ceil(maxImageBytes / 3) * 4 ||
-          !/^[A-Za-z0-9+/]+={0,2}$/.test(file.content)) throw Error('Image unavailable.')
-      return `data:${imageMime(file)};base64,${file.content}`
+      const file = await readAttachment(issueId, fileId, true)
+      return `data:${file.mimeType};base64,${file.data}`
     },
     async projectFields(gid: string) {
       const item = await projectRecord(id(gid))

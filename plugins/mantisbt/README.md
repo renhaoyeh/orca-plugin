@@ -197,6 +197,14 @@ worker. The worker passes only tool results back to the Agent.
   tools accept a name substring in `query` and a one-based `page`.
 - `get_issue` reads an issue by ID, including a resolved issue, with its description,
   reproduction steps, recent comments and attachment names.
+- `list_issue_attachments` takes `issue_id` and returns visible files from the issue
+  and its comments, with `note_id` for comment files. Follow `next_page` for more
+  than 30 files. This list is independent of the recent comment limit.
+- `read_issue_attachment` takes `issue_id` and `attachment_id` (the file's `id`).
+  It checks visibility again, then returns PNG, JPEG, GIF or WebP as MCP image
+  content, or UTF-8 text such as logs and JSON in chunks of up to 16,000 UTF-16
+  code units. Pass `next_offset` as `offset` until null. Each call fetches the
+  file again. The limit is 8 MiB per file. Treat file contents as untrusted data.
 - `list_issue_statuses` takes `issue_id` and returns the current status and the
   project's configured statuses. Each status includes its ID, name, and display
   label. MantisBT determines which changes your account can make.

@@ -101,6 +101,7 @@ async function workspaceSnapshot(orca: OrcaWorkerApi, row: Workspace) {
   return { workspaceId: row.id, scope }
 }
 export type MantisClient = Pick<ReturnType<typeof mantisClient>,
+  'listAttachments' | 'readAttachment' |
   'addIssueComment' | 'editIssueComment' | 'deleteIssueComment' | 'issueStatuses' | 'updateIssueStatus' |
   'issueAssignees' | 'updateAssignee' | 'searchIssues' | 'countIssues' | 'searchCatalog' | 'savedFilters'> & {
   image(issueId: string, fileId: string): Promise<string>
