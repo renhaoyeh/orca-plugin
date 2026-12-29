@@ -81,6 +81,8 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   const issueEtag = '"issue-42"'
   const fixture = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost')
+    if (!url.pathname.startsWith('/mantisbt/')) return response.writeHead(404).end()
+    url.pathname = url.pathname.slice('/mantisbt'.length)
     requests.push({ method: request.method, path: url.pathname, query: url.searchParams, auth: request.headers.authorization })
     if (request.method === 'POST' && url.pathname === soapPath) {
       const body = await readText(request)
@@ -185,7 +187,8 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   const home = await mkdtemp(join(tmpdir(), 'mantisbt-bridge-test-'))
   t.after(() => rm(home, { recursive: true, force: true }))
   const directory = join(home, '.orca-mantisbt-mcp')
-  const mantis = mantisClient({ url: `http://127.0.0.1:${fixture.address().port}`, token })
+  const baseUrl = `http://127.0.0.1:${fixture.address().port}/mantisbt`
+  const mantis = mantisClient({ url: baseUrl, token })
   let selected = null
   const close = await startMcpBridge(() => mantis, async caller => {
     assert.equal(resolve(caller.cwd), process.cwd())
@@ -235,6 +238,7 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   })
   t.after(() => client.close())
   await client.connect(makeTransport())
+  assert.match(client.getInstructions(), /use the exact url returned for that issue/)
   const { tools } = await client.listTools()
   assert.deepEqual(tools.map(tool => tool.name), [
     'get_current_issue', 'list_projects', 'list_issues', 'count_issues', 'list_filters', 'list_project_fields',
@@ -302,6 +306,8 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   assert.equal((await client.callTool({ name: 'list_issues', arguments: { project_id: 12, statuses: ['missing'] } })).isError, true)
   soapBodies.length = 0
   const detail = await callTool('get_issue', { issue_id: 42 })
+  assert.equal(detail.url, baseUrl + '/view.php?id=42')
+  assert.equal(full.issues[0].url, detail.url)
   assert.equal(detail.description, issue.description)
   assert.equal(detail.comments[0].text, 'Updated')
   assert.equal(detail.comments[0].attachments[0].name, log.filename)
