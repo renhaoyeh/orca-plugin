@@ -16,6 +16,8 @@ const icons = {
   descending: 'M10 3v14m-6-6 6 6 6-6',
   yearBack: 'm10 5-5 5 5 5m5-10-5 5 5 5',
   yearForward: 'm5 5 5 5-5 5m5-10 5 5-5 5',
+  clearFilters: 'M2 4h16l-7 8v4l-3 1v-5L2 4Zm12 9 4 4m0-4-4 4',
+  columns: 'M3 4h14v12H3zM8 4v12m4-12v12',
   refresh: 'M16 7a6 6 0 1 0 .5 5M16 3v4h-4',
   editor: 'M3 4h14v12H3zM3 7h14M7 7v9',
   settings: 'M3 5h14M3 10h14M3 15h14M7 3v4m6 1v4m-5 1v4',
@@ -56,6 +58,13 @@ const formatDate = (date: string) => dateLabel(date, locale)
 
 function iconButton(name: keyof typeof icons, label: string, action: Action) {
   const node = button('icon-button', action, icon(name))
+  node.title = label
+  node.setAttribute('aria-label', label)
+  return node
+}
+
+function filterAction(name: keyof typeof icons, label: string, action: Action) {
+  const node = button('view-button filter-action', action, icon(name), element('span', '', label))
   node.title = label
   node.setAttribute('aria-label', label)
   return node
@@ -752,7 +761,7 @@ function issueFilters() {
     if (!matches.length) options.append(element('p', 'muted', t(query ? 'No matching filter options.' : 'No values')))
   }
   const dateGrid = element('div', 'filter-dates')
-  const reset = button('view-button', model.clearFilters, t('Reset filters'))
+  const reset = filterAction('clearFilters', t('Reset filters'), model.clearFilters)
   reset.dataset.focus = 'reset-filters'
   const chips = element('div', 'filter-chips')
   const message = element('p', 'muted')
@@ -1015,10 +1024,10 @@ function taskTable() {
   const toggleFilters = button('view-button', model.toggleFilters)
   toggleFilters.dataset.focus = 'filter-toggle'
   toggleFilters.setAttribute('aria-controls', filters.body.id)
-  const fields = button('view-button', () => {
+  const fields = filterAction('columns', t('Field display'), () => {
     fieldSurface = 'list'
     return model.openFields()
-  }, t('Field display'))
+  })
   fields.dataset.focus = 'open-fields'
   const projectLabel = element('span', 'project-name')
   const chooser = iconButton('down', t('Choose MantisBT project'), () => state.picker ? model.closeProjectPicker() : model.chooseProject())
@@ -1530,7 +1539,7 @@ function taskDetail(pane = main) {
   const external = iconButton('external', t('Open original'), () => {
     if (state.detail?.url) openOriginal(state.detail.url)
   })
-  const fields = iconButton('settings', t('Field display'), () => {
+  const fields = iconButton('columns', t('Field display'), () => {
     fieldSurface = 'detail'
     return model.openFields()
   })
