@@ -1,5 +1,22 @@
 const messages: Record<string, [string, string]> = {
   'General': ['一般', '常规'],
+  'Skills': ['技能', '技能'],
+  'Saving will uninstall this skill from both agents.': ['儲存後將從 Codex 與 Claude Code 解除安裝此技能。', '保存后将从 Codex 和 Claude Code 卸载此技能。'],
+  'Codex and Claude Code': ['Codex 與 Claude Code', 'Codex 和 Claude Code'],
+  'Agent Skills': ['Agent 技能', 'Agent 技能'],
+  'Modified locally': ['已在本機修改', '已在本地修改'],
+  'Unavailable': ['無法使用', '不可用'],
+  'Fills in the MantisBT Resolve form from your fix and test results for you to review.': [
+    '根據修正內容與測試結果填寫 MantisBT Resolve 表單，供你核對。',
+    '根据修复内容和测试结果填写 MantisBT Resolve 表单，供你核对。',
+  ],
+  'Agent Setup automatically updates installed skills unless you edit them locally.': [
+    'Agent Setup 會自動更新已安裝的技能，並保留你在本機修改過的版本。',
+    'Agent Setup 会自动更新已安装的技能，并保留你在本地修改过的版本。',
+  ],
+  'Skill installed for Codex and Claude Code. Start a new session to use it.': ['已安裝至 Codex 與 Claude Code。請開啟新對話來使用此技能。', '已安装到 Codex 和 Claude Code。请开启新对话来使用此技能。'],
+  'Skill removed from Codex and Claude Code. The change takes effect in new sessions.': ['已從 Codex 與 Claude Code 移除技能。變更會在新對話中生效。', '已从 Codex 和 Claude Code 移除技能。更改将在新对话中生效。'],
+  'Could not change the skill. Refresh and try again.': ['無法變更技能。請重新整理後再試。', '无法更改技能。请刷新后重试。'],
   'Cancel': ['取消', '取消'],
   'Save': ['儲存', '保存'],
   'Principles': ['工程原則', '工程原则'],

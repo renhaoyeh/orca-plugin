@@ -1,6 +1,6 @@
 import type { OrcaFrameApi } from 'orca/frame'
 import type { Disposable, PluginEvents } from 'orca/host'
-import type { InstructionPreview, InstructionsView, McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest, McpToolVersion, PluginUpdate } from './protocol'
+import type { AgentSkillStatus, InstructionPreview, InstructionsView, McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest, McpToolVersion, PluginUpdate } from './protocol'
 import { translate } from './i18n'
 import { skillGroups, skills, defaultSkills, updateWorkflowPreset, updateWorkflowSkills, workflowSkills, workflowUpdateDiff, type SkillId, type SkillChoices } from './instructions-preset'
 
@@ -26,6 +26,12 @@ const mcpTools: readonly { id: McpToolId; server: string; name: string; repo: st
 const toolStateLabels = {
   installed: 'Installed', partial: 'Needs attention', missing: 'Not installed', unsupported: 'Not supported',
 }
+const skillControls = {
+  missing: { label: 'Not installed', action: 'install' },
+  installed: { label: 'Installed', action: 'uninstall' },
+  modified: { label: 'Modified locally', action: null },
+  unavailable: { label: 'Unavailable', action: null },
+} satisfies Record<AgentSkillStatus['state'], { label: string; action: 'install' | 'uninstall' | null }>
 const macKeysRelease = 'https://github.com/renhaoyeh/mac-keys/releases/latest'
 const pluginRepo = 'https://github.com/renhaoyeh/orca-plugin'
 const skillSource = 'https://github.com/cursor/plugins/blob/ab87fbc2134ca71833bfb23e44ac4cb398960053/harness/pstack/claude-code/skills'
@@ -53,12 +59,14 @@ export function createInstructionsPanel({
   let current: InstructionsView | undefined
   let preview: InstructionPreview | undefined
   let toolStatuses: McpToolStatus[] = []
+  let agentSkills: AgentSkillStatus[] = []
   let showWindowsTools = false
   let versions: McpToolVersion[] = []
   let pluginUpdate: PluginUpdate = { kind: 'current', installed: undefined }
   let mcpServers: McpServerView[] = []
   const toolTests: Partial<Record<McpToolId, McpToolTest>> = {}
-  let tab: 'general' | 'pstack' = 'general'
+  let tab: 'general' | 'pstack' | 'skills' = 'general'
+  let pendingSkill: 'install' | 'uninstall' | undefined
   let othersOpen = true
   const expandedSkills = new Set<string>(['Core workflow', 'Use when relevant', 'Advanced skills'])
   let testing: McpToolId | undefined
@@ -147,16 +155,38 @@ export function createInstructionsPanel({
         ${pluginUpdate.kind === 'newer' ? `<button class="primary update-plugin" type="button" data-action="upgrade-plugin" title="${t('A newer version of Agent Setup is available.')} ${escapeHtml(pluginUpdate.installed)} → ${escapeHtml(pluginUpdate.latest)}" ${busy ? 'disabled' : ''}>${t('Update plugins')}</button>` : ''}
       </header>
       <div class="setup-tabs" role="tablist" aria-label="${t('Agent Setup')}">
-        <button role="tab" id="general" data-action="general" aria-controls="setup-content" aria-selected="${!onSkills}" tabindex="${onSkills ? -1 : 0}">${t('General')}</button>
+        <button role="tab" id="general" data-action="general" aria-controls="setup-content" aria-selected="${tab === 'general'}" tabindex="${tab === 'general' ? 0 : -1}">${t('General')}</button>
         <button role="tab" id="pstack" data-action="pstack" aria-controls="setup-content" aria-selected="${onSkills}" tabindex="${onSkills ? 0 : -1}">pstack
           ${hasSettings ? `<span>${skills.filter(skill => selected[skill.id]).length}/${skills.length}</span>` : ''}
         </button>
+        <button role="tab" id="skills" data-action="skills" aria-controls="setup-content" aria-selected="${tab === 'skills'}" tabindex="${tab === 'skills' ? 0 : -1}">${t('Skills')}</button>
       </div>
       <div role="tabpanel" id="setup-content" aria-labelledby="${tab}">
       ${error ? `<p class="callout danger" role="alert">${t(error)}</p>` : ''}
       ${notice ? `<p class="status-toast" role="status" data-tone="success" data-transient>${t(notice)}</p>` : ''}
 
-      <section>
+      ${tab === 'skills' ? `<section>
+        <header class="row"><h2>${t('Agent Skills')}</h2></header>
+        <div class="row actions skill-actions">
+          ${button('cancel-skills', 'Cancel', '', busy || !pendingSkill)}
+          ${button('save-skills', 'Save', 'primary', busy || !pendingSkill)}
+        </div>
+        <fieldset class="card preferences" ${busy ? 'disabled' : ''}>
+          <legend>${t('Codex and Claude Code')}</legend>
+          ${agentSkills.map(({ id, state }) => {
+            const { label, action } = skillControls[state]
+            const checked = pendingSkill ? pendingSkill === 'install' : state === 'installed'
+            return `<div class="row">
+              <label class="item-main"><input type="checkbox" id="agent-${escapeHtml(id)}" ${checked ? 'checked' : ''} ${action ? '' : 'disabled'}>
+                <span>${escapeHtml(id)}</span>
+              </label>
+              ${badge(state === 'modified' ? 'partial' : state, label)}
+            </div>
+            <span class="item-desc">${t('Fills in the MantisBT Resolve form from your fix and test results for you to review.')}</span>`
+          }).join('')}
+          <p class="muted">${t(pendingSkill === 'uninstall' ? 'Saving will uninstall this skill from both agents.' : 'Agent Setup automatically updates installed skills unless you edit them locally.')}</p>
+        </fieldset>
+      </section>` : `<section>
         <header class="row"><h2>${t(onSkills ? 'pstack skills' : 'Shared instructions')}</h2>
           ${refresh ? button('refresh', 'Refresh instructions') : ''}
         </header>
@@ -251,6 +281,7 @@ export function createInstructionsPanel({
           <span class="item-title">MacKeys<button type="button" class="link" data-action="github-mac-keys" aria-label="MacKeys GitHub" title="GitHub">${githubMark}</button></span>
         </div></div>
       </div></section>` : ''}
+      `}
       </div>`)
   }
 
@@ -300,11 +331,12 @@ export function createInstructionsPanel({
     const background = !!current && !needsRefresh()
     async function read() {
       const id = ++refreshId
-      const [instructions, windows, tools, servers] = await Promise.all([
+      const [instructions, windows, tools, servers, statuses] = await Promise.all([
         plugin.request('instructions.read', undefined, { signal }),
         plugin.request('windows-tools.available', undefined, { signal }),
         plugin.request('tools.status', undefined, { signal }),
         plugin.request('mcp.servers', undefined, { signal }),
+        plugin.request('skills.status', undefined, { signal }).catch((): AgentSkillStatus[] => [{ id: 'mantis-update-defect', state: 'unavailable' }]),
       ])
       if (signal.aborted || id !== refreshId) return
       if (!background || (!draftState && !preview)) current = instructions
@@ -313,6 +345,8 @@ export function createInstructionsPanel({
       showWindowsTools = windows
       toolStatuses = tools
       mcpServers = servers
+      agentSkills = statuses
+      if (!statuses.some(skill => skillControls[skill.state].action === pendingSkill)) pendingSkill = undefined
       return id
     }
     if (background) {
@@ -343,7 +377,7 @@ export function createInstructionsPanel({
     },
     act(action: string) {
       if (busy || signal.aborted) return
-      if (action === 'general' || action === 'pstack') {
+      if (action === 'general' || action === 'pstack' || action === 'skills') {
         tab = action
         return render()
       }
@@ -366,6 +400,28 @@ export function createInstructionsPanel({
         return chooseOptions(defaultSkills)
       }
       if (action === 'refresh') return refresh()
+      if (tab === 'skills' && action === 'cancel-skills') {
+        pendingSkill = undefined
+        return render()
+      }
+      for (const { id, state } of agentSkills) {
+        const change = skillControls[state].action
+        if (!change || tab !== 'skills') continue
+        if (action === 'toggle-' + id) {
+          pendingSkill = pendingSkill ? undefined : change
+          notice = ''
+          return render()
+        }
+        if (pendingSkill === change && action === 'save-skills') {
+          return run(async () => {
+            agentSkills = await plugin.request('skills.manage', { id, action: change }, { signal })
+            pendingSkill = undefined
+            const expected = change === 'install' ? 'installed' : 'missing'
+            if (!agentSkills.some(skill => skill.id === id && skill.state === expected)) return
+            notice = change === 'install' ? 'Skill installed for Codex and Claude Code. Start a new session to use it.' : 'Skill removed from Codex and Claude Code. The change takes effect in new sessions.'
+          }, 'Could not change the skill. Refresh and try again.')
+        }
+      }
       if (action === 'upgrade-plugin') {
         return run(async () => {
           const { tabId } = await plugin.request('plugin.upgrade', undefined, { signal })
@@ -481,9 +537,11 @@ if (typeof window !== 'undefined') {
     app.addEventListener('keydown', event => {
       const target = event.target
       if (!(target instanceof HTMLButtonElement) || target.role !== 'tab') return
-      const next = event.key === 'Home' ? 'general' : event.key === 'End' ? 'pstack'
-        : event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? (target.id === 'general' ? 'pstack' : 'general')
-        : undefined
+      const tabs = ['general', 'pstack', 'skills']
+      const index = tabs.indexOf(target.id)
+      const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1]
+        : event.key === 'ArrowLeft' ? tabs[(index + tabs.length - 1) % tabs.length]
+        : event.key === 'ArrowRight' ? tabs[(index + 1) % tabs.length] : undefined
       if (!next) return
       event.preventDefault()
       void panel.act(next)
@@ -496,6 +554,7 @@ if (typeof window !== 'undefined') {
     app.addEventListener('change', event => {
       const input = event.target
       if (!(input instanceof HTMLInputElement)) return
+      if (input.id.startsWith('agent-')) void panel.act('toggle-' + input.id.slice(6))
       const skill = skills.find(item => input.id === 'skill-' + item.id)
       if (skill) panel.chooseSkill(skill.id, input.checked)
     })

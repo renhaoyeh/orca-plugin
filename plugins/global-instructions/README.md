@@ -14,6 +14,22 @@ and writes the shared Markdown file and provider instruction entries.
 If you previously used the Global instructions tab in Agent Usage, open this
 panel to pick up the same shared file and existing connections.
 
+## Agent Skills
+
+Open **Agent Setup → Skills**, check `mantis-update-defect` and click
+**Save** to install the skill for both Codex and Claude Code. In a new
+session with the MantisBT MCP server enabled, invoke `$mantis-update-defect`
+in Codex or `/mantis-update-defect` in Claude Code. Review the proposed
+update in Chinese before confirming submission.
+
+On startup and panel refresh, Agent Setup checks the copies under
+`~/.agents/skills/mantis-update-defect` and `~/.claude/skills/mantis-update-defect`.
+A managed installation on one side enables both, including upgrades from
+the previous Codex-only version. Local edits or personal copies on either
+side pause changes to both. With neither installed, setup stays manual.
+Uncheck the skill and save to uninstall it and stop updates. Do this before
+removing Agent Setup if you also want to remove the skill.
+
 ## Windows tools
 
 On Windows x64, **Agent Setup** shows a **Windows tools** section with a link

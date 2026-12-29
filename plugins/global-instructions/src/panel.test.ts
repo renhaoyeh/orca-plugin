@@ -19,7 +19,7 @@ async function preview(requests: MockRequests, exercise: (view: ReturnType<typeo
   let rendered = ''
   const opened: string[] = []
   const lifecycle = new AbortController()
-  const mounted = await mount(() => null, { host: mockHost({ requests: { 'tools.status': [], 'windows-tools.available': false, 'mcp.servers': [], 'tools.versions': [], 'plugin.version': { kind: 'current', installed: undefined }, ...requests } }) })
+  const mounted = await mount(() => null, { host: mockHost({ requests: { 'skills.status': [], 'tools.status': [], 'windows-tools.available': false, 'mcp.servers': [], 'tools.versions': [], 'plugin.version': { kind: 'current', installed: undefined }, ...requests } }) })
   const panel = createInstructionsPanel({ frame: { locale: 'en-US', plugin, on, shell: { openExternal: async url => { opened.push(url); return { opened: true } } } }, signal: lifecycle.signal, draw: html => { rendered = html } })
   try {
     await panel.refresh()
@@ -75,6 +75,80 @@ test('reviews the read-only template before saving and connects only the selecte
     assert.match(html(), /Connected/)
     assert.equal((html().match(/>Connect<\/button>/g) ?? []).length, 1)
   })
+})
+
+test('installs and uninstalls the Mantis skill only after saving the Skills tab', async () => {
+  const calls: unknown[] = []
+  await preview({
+    'instructions.read': view(),
+    'skills.status': [{ id: 'mantis-update-defect', state: 'missing' }],
+    'skills.manage': input => {
+      calls.push(input)
+      return [{ id: input.id, state: input.action === 'install' ? 'installed' : 'missing' }]
+    },
+  }, async (panel, html) => {
+    assert.doesNotMatch(html(), /mantis-update-defect/)
+    await panel.act('skills')
+    assert.match(html(), /Agent Skills/)
+    assert.match(html(), /<legend>Codex and Claude Code<\/legend>/)
+    assert.match(html(), /automatically updates installed skills/)
+    assert.match(html(), /id="agent-mantis-update-defect"/)
+    await panel.act('toggle-mantis-update-defect')
+    await panel.act('cancel-skills')
+    await panel.act('save-skills')
+    assert.deepEqual(calls, [])
+    await panel.act('toggle-mantis-update-defect')
+    await panel.act('pstack')
+    assert.doesNotMatch(html(), /mantis-update-defect/)
+    await panel.act('skills')
+    assert.match(html(), /id="agent-mantis-update-defect" checked/)
+    assert.deepEqual(calls, [])
+    await panel.act('save-skills')
+    assert.match(html(), /Skill installed for Codex and Claude Code\. Start a new session/)
+    assert.match(html(), /id="agent-mantis-update-defect" checked/)
+    await panel.act('toggle-mantis-update-defect')
+    assert.match(html(), /Saving will uninstall/)
+    assert.equal(calls.length, 1)
+    await panel.act('save-skills')
+    assert.match(html(), /Skill removed from Codex and Claude Code\. The change takes effect in new sessions/)
+    assert.doesNotMatch(html(), /id="agent-mantis-update-defect" checked/)
+    assert.deepEqual(calls, [
+      { id: 'mantis-update-defect', action: 'install' },
+      { id: 'mantis-update-defect', action: 'uninstall' },
+    ])
+  })
+})
+
+test('shows local edits detected during uninstall without claiming success', async () => {
+  await preview({
+    'instructions.read': view(),
+    'skills.status': [{ id: 'mantis-update-defect', state: 'installed' }],
+    'skills.manage': [{ id: 'mantis-update-defect', state: 'modified' }],
+  }, async (panel, html) => {
+    await panel.act('skills')
+    await panel.act('toggle-mantis-update-defect')
+    await panel.act('save-skills')
+    assert.match(html(), /Modified locally/)
+    assert.doesNotMatch(html(), /Skill removed from Codex and Claude Code/)
+  })
+})
+
+test('modified and unavailable skills reject even stale install and uninstall clicks', async () => {
+  for (const state of ['modified', 'unavailable'] as const) {
+    let changes = 0
+    await preview({
+      'instructions.read': view(),
+      'skills.status': [{ id: 'mantis-update-defect', state }],
+      'skills.manage': () => { changes++; return [] },
+    }, async (panel, html) => {
+      await panel.act('skills')
+      assert.match(html(), state === 'modified' ? /Modified locally/ : /Unavailable/)
+      assert.match(html(), /id="agent-mantis-update-defect"[^>]*disabled/)
+      await panel.act('toggle-mantis-update-defect')
+      await panel.act('save-skills')
+      assert.equal(changes, 0)
+    })
+  }
 })
 
 test('shows installed tools and starts the install agent for the chosen one', async () => {
