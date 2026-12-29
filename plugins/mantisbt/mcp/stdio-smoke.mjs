@@ -293,6 +293,7 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
     } else {
       assert.equal(params.requestedSchema.properties.confirm.default, false)
     }
+    assert.ok(!Object.hasOwn(params.requestedSchema.properties, 'nav'))
     if (!params.message.includes('2/3 ·')) {
       assert.deepEqual(params.requestedSchema.required, Object.keys(params.requestedSchema.properties))
     }
@@ -469,99 +470,112 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
     respond = () => ({ action: 'accept', content: { confirm: true, ...choice } })
     assert.equal((await client.callTool({ name: 'update_issue', arguments: { issue_id: 42 } })).isError, true)
   }
-  for (const cf_128 of [undefined, 'Unknown']) {
-    respond = ({ requestedSchema }) => ({ action: 'accept', content: requestedSchema.properties.person ? { person: '7' } : { cf_128 } })
-    assert.equal((await client.callTool({ name: 'update_issue', arguments: update })).isError, true)
+  async function runTransition(args, replies, expectedStatus) {
+    const pages = []
+    respond = ({ message, requestedSchema: { properties } }) => {
+      const content = replies[pages.length]
+      pages.push({ message, ...properties })
+      return content ? { action: 'accept', content } : { action: 'cancel' }
+    }
+    const result = await callTool('update_issue', args)
+    assert.deepEqual(result, expectedStatus
+      ? { issue_id: '42', status_id: expectedStatus, status: 'updated' }
+      : { issue_id: '42', updated: false })
+    assert.equal(pages.length, replies.length, pages.map(p => p.message).join('\n'))
+    for (const [i, page] of pages.entries()) {
+      for (const key of Object.keys(replies[i] ?? {})) assert.ok(page[key], page.message)
+      if (page.status) continue
+      assert.match(page.message, /[123]\/3 · /)
+      if (page.finish) {
+        assert.match(page.message, /3\/3 · 核對變更/)
+        assert.equal(page.finish.default, undefined)
+        assert.deepEqual(page.finish.oneOf.map(o => o.const), ['cancel', 'back', 'edit', 'update'])
+      }
+      if (page.field) {
+        assert.match(page.message, /2\/3 · 修改欄位/)
+        assert.ok(page.field.oneOf.some(o => o.const === replies[i].field))
+      }
+    }
+    return pages
   }
-  respond = ({ requestedSchema }) => requestedSchema.properties.status
-    ? { action: 'accept', content: { status: '10' } } : { action: 'cancel' }
-  assert.deepEqual(await callTool('update_issue', { issue_id: 42 }), { issue_id: '42', updated: false })
+
+  for (const reply of [{ finish: 'cancel' }, { finish: 'other' }, { finish: true }, {}]) {
+    const [review] = await runTransition(update, [reply])
+    assert.ok(review.finish)
+  }
+  await runTransition({ issue_id: 42 }, [{ status: '10' }, null])
+  const edit = { finish: 'edit' }
+  for (const answer of [{}, { cf_128: 'Unknown' }]) {
+    const pages = await runTransition(update, [edit, { field: 'cf_128' }, answer, null])
+    assert.ok(pages.at(-1).cf_128)
+    assert.match(pages.at(-1).message, /請填寫有效的「驗證結果」/)
+  }
   assert.deepEqual(edits, [])
-  respond = ({ message, requestedSchema }) => {
-    const { person, finish } = requestedSchema.properties
-    if (person) return { action: 'accept', content: { person: '7' } }
-    if (finish) return { action: 'accept', content: { finish: 'cancel' } }
-    return { action: 'accept', content: { cf_128: 'Pass' } }
-  }
-  assert.deepEqual(await callTool('update_issue', update), { issue_id: '42', updated: false })
-  assert.match(prompts.at(-1), /3\/3 · 核對變更/)
-  assert.deepEqual(edits, [])
-  const accept = content => ({ action: 'accept', content })
-  respond = ({ message, requestedSchema }) => {
-    const { status, person, cf_128, note, finish } = requestedSchema.properties
-    if (status) {
-      assert.match(message, /#42.*Login redirect.*\n目前狀態：Resolved$/)
-      assert.equal(status.default, undefined)
-      assert.deepEqual(status.oneOf, [{ const: '10', title: 'New' }])
-      return accept({ status: '10' })
-    }
-    assert.match(message, /新狀態：New\n/)
-    if (person) {
-      assert.deepEqual(person.oneOf, [{ const: '0', title: '未指派' }, { const: '7', title: 'Tester (tester)' }])
-      return accept({ person: '7' })
-    }
-    if (finish) {
-      assert.equal(finish.default, undefined)
-      assert.match(message, /指派人員：Tester \(tester\)\n驗證結果：Fail\n新增註記：Reopened/)
-      return accept({ finish: 'update' })
-    }
-    assert.deepEqual(requestedSchema.required, ['cf_128'])
-    assert.equal(cf_128.title, '驗證結果')
-    assert.equal(cf_128.default, 'Pass')
-    assert.deepEqual(cf_128.oneOf, [{ const: 'Pass', title: 'Pass' }, { const: 'Fail', title: 'Fail' }])
-    assert.equal(note.title, '新增註記')
-    return accept({ cf_128: 'Fail', note: 'Reopened' })
-  }
-  assert.deepEqual(await callTool('update_issue', { issue_id: 42 }), { issue_id: '42', status_id: 10, status: 'updated' })
+
+  const [picker, initial, , verification, changed, , notePage, reopened] = await runTransition({ issue_id: 42 }, [
+    { status: '10' },
+    edit, { field: 'cf_128' }, { cf_128: 'Fail' },
+    edit, { field: 'note' }, { note: 'Reopened' },
+    { finish: 'update' },
+  ], 10)
+  assert.match(picker.message, /#42.*Login redirect.*\n目前狀態：Resolved$/)
+  assert.equal(picker.status.default, undefined)
+  assert.deepEqual(picker.status.oneOf, [{ const: '10', title: 'New' }])
+  assert.match(initial.message, /新狀態：New\n3\/3 · 核對變更\n指派人員：Tester \(tester\)\n驗證結果：Pass/)
+  assert.equal(verification.cf_128.title, '驗證結果')
+  assert.equal(verification.cf_128.default, 'Pass')
+  assert.deepEqual(verification.cf_128.oneOf, [{ const: 'Pass', title: 'Pass' }, { const: 'Fail', title: 'Fail' }])
+  assert.match(changed.message, /驗證結果：Fail/)
+  assert.equal(notePage.note.title, '新增註記')
+  assert.match(reopened.message, /指派人員：Tester \(tester\)\n驗證結果：Fail\n新增註記：Reopened/)
+
   const resolveIssue = { issue_id: 42, status_id: 80 }
-  for (const resolution of [undefined, '999']) {
-    respond = ({ requestedSchema: { properties } }) => {
-      if (properties.person) return accept({ person: '7' })
-      if (properties.query) return accept({ query: 'Member 61' })
-      return accept({ resolution, cf_318: 'Checked', cf_165: 'Member 61' })
-    }
-    assert.equal((await client.callTool({ name: 'update_issue', arguments: resolveIssue })).isError, true)
+  const searchMember = { query: 'Member 61' }
+  const checked = { cf_318: 'Checked', cf_165: 'Member 61' }
+  await runTransition(resolveIssue, [null])
+  await runTransition(resolveIssue, [searchMember, null])
+  for (const answer of [{}, { resolution: '999' }]) {
+    const pages = await runTransition(resolveIssue, [
+      searchMember, checked, edit, { field: 'resolution' }, answer, null,
+    ])
+    assert.ok(pages.at(-1).resolution)
+    assert.match(pages.at(-1).message, /請填寫有效的「處理結果」/)
   }
-  respond = ({ requestedSchema }) => {
-    if (requestedSchema.properties.person) return accept({ person: '7' })
-    if (requestedSchema.properties.query) return accept({ query: 'Member 61' })
-    if (requestedSchema.properties.note) return { action: 'cancel' }
-    return accept({ resolution: '20', cf_318: 'Fixed', cf_165: 'Member 61' })
-  }
-  assert.deepEqual(await callTool('update_issue', resolveIssue), { issue_id: '42', updated: false })
   assert.equal(edits.length, 1)
-  respond = ({ message, requestedSchema }) => {
-    assert.match(message, /\n目前狀態：New\n新狀態：Resolved\n/)
-    if (requestedSchema.properties.person) return accept({ person: '0' })
-    if (requestedSchema.properties.query) {
-      assert.match(message, /2\/3 · 搜尋「Fixed by Member」/)
-      return accept({ query: 'Member 61' })
-    }
-    if (requestedSchema.properties.finish) {
-      assert.match(message, /指派人員：未指派/)
-      assert.match(message, /處理結果：Unable to reproduce/)
-      assert.doesNotMatch(message, /not_reproducible|處理結果：40/)
-      assert.match(message, /Reason：Checked/)
-      assert.match(message, /修正版本：2.1/)
-      return accept({ finish: 'update' })
-    }
-    if (requestedSchema.properties.note) {
-      assert.equal(requestedSchema.properties.fixed_version.title, '修正版本')
-      return accept({ fixed_version: '2.1', note: '' })
-    }
-    assert.deepEqual(requestedSchema.required, ['resolution', 'cf_318', 'cf_165'])
-    assert.deepEqual(requestedSchema.properties.cf_165.oneOf, [{ const: 'Member 61', title: 'Member 61' }])
-    const { resolution } = requestedSchema.properties
-    assert.equal(resolution.title, '處理結果')
-    assert.equal(resolution.default, '20')
-    assert.deepEqual(resolution.oneOf[2], { const: '40', title: 'Unable to reproduce' })
-    assert.equal(requestedSchema.properties.cf_128, undefined)
-    assert.equal(requestedSchema.properties.cf_129.format, 'date')
-    assert.equal(requestedSchema.properties.cf_129.default, '2026-12-29')
-    return accept({ resolution: '40', cf_318: 'Checked', cf_165: 'Member 61' })
-  }
-  assert.deepEqual(await callTool('update_issue', { issue_id: 42, status_id: 80 }),
-    { issue_id: '42', status_id: 80, status: 'updated' })
+
+  const resolvePages = await runTransition(resolveIssue, [
+    searchMember, { ...checked, cf_318: 'Initial reason' },
+    { finish: 'back' }, checked,
+    edit, { field: 'handler' }, { handler: '0' },
+    edit, { field: 'resolution' }, { resolution: '40' },
+    edit, { field: 'fixed_version' }, { fixed_version: '2.1' },
+    { finish: 'update' },
+  ], 80)
+  const [search, required, review, restored, revised] = resolvePages
+  assert.match(search.message, /\n目前狀態：New\n新狀態：Resolved\n2\/3 · 搜尋「Fixed by Member」/)
+  assert.equal(search.query.type, 'string')
+  assert.deepEqual(Object.keys(required).sort(), ['cf_165', 'cf_318', 'message'])
+  assert.deepEqual(required.cf_165.oneOf, [{ const: 'Member 61', title: 'Member 61' }])
+  assert.match(review.message, /處理結果：Fixed/)
+  assert.match(review.message, /Reason：Initial reason/)
+  assert.doesNotMatch(review.message, /驗證日期|修正版本|新增註記/)
+  assert.equal(restored.cf_318.default, 'Initial reason')
+  assert.equal(restored.cf_165.default, 'Member 61')
+  assert.deepEqual(restored.cf_165.oneOf, required.cf_165.oneOf)
+  assert.match(revised.message, /Reason：Checked/)
+  const { handler } = resolvePages.find(page => page.handler)
+  assert.deepEqual(handler.oneOf, [{ const: '0', title: '未指派' }, { const: '7', title: 'Tester (tester)' }])
+  const { resolution } = resolvePages.find(page => page.resolution)
+  assert.equal(resolution.title, '處理結果')
+  assert.equal(resolution.default, '20')
+  assert.deepEqual(resolution.oneOf[2], { const: '40', title: 'Unable to reproduce' })
+  assert.equal(resolvePages.find(page => page.fixed_version).fixed_version.title, '修正版本')
+  const resolved = resolvePages.at(-1)
+  assert.match(resolved.message, /指派人員：未指派/)
+  assert.match(resolved.message, /處理結果：Unable to reproduce/)
+  assert.doesNotMatch(resolved.message, /not_reproducible|處理結果：40/)
+  assert.match(resolved.message, /Reason：Checked/)
+  assert.match(resolved.message, /修正版本：2\.1/)
   statuses[0].label = '新建'
   respond = ({ requestedSchema }) => {
     assert.deepEqual(requestedSchema.properties.status.oneOf, [{ const: '10', title: '新建' }])

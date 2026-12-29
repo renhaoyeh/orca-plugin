@@ -234,9 +234,13 @@ worker. The worker passes only tool results back to the Agent.
     To propose a user directly, pass their ID as `assignee_id`. Use
     `assignee_id: "me"` for the connected account or `assignee_id: null` to
     clear the assignment.
-  - In a client that supports MCP forms, choose the assignee, fill in the status
-    fields in groups of up to four, then review the labels and explicitly confirm
-    the update. Each step allows five minutes. The initial status picker and the
+  - MCP status forms carry forward the suggested assignee and valid required
+    defaults. They ask for up to four missing values per page. A template of
+    empty section headings still needs text. Optional fields stay unchanged
+    unless you edit them. Orca handles navigation within a page. From review,
+    return to the last page, edit any field, search again, add a note,
+    cancel, or confirm the update. Only explicit confirmation sends the change.
+    Each step allows five minutes. The initial status picker and the
     standalone assignment checkbox allow 40 seconds. The client may time out sooner.
     The tool returns `updated: false` if
     you decline or cancel. On success, it returns `status: "updated"`, `issue_id`,

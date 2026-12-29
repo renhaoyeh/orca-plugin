@@ -185,66 +185,128 @@ export function createMcpServer(api, currentIssue) {
     return reply?.confirm === true ? reply : null
   }
 
-  async function statusQuestions(extra, message, fields) {
-    const handler = fields.find(f => f.key === 'handler')
-    const others = fields.filter(f => f.key !== 'handler')
-    const ask = (title, properties, required = Object.keys(properties)) =>
+  async function statusQuestions(extra, message, fields, values, canPickStatus) {
+    const ask = (title, properties, required) =>
       requestForm(extra, message + '\n' + title, properties, required, 300_000)
-    async function search(step, title, choices, keep = []) {
+    const choice = (title, entries) => ({
+      type: 'string', title, oneOf: entries.map(([value, label]) => ({ const: value, title: label })),
+    })
+    const props = Object.fromEntries(fields.map(field => [field.key, transitionProperty(field)]))
+    const missing = []
+    for (const f of fields) {
+      if (values[f.key] !== undefined) continue
+      if (!f.required && f.key !== 'handler') continue
+      if (validAnswer(f, props[f.key], f.value)) values[f.key] = f.value
+      else missing.push(f)
+    }
+    const results = new Map()
+
+    async function search(field) {
+      const prop = props[field.key]
       let prompt = '請輸入部分名稱或帳號'
+      const pinned = prop.oneOf.filter(o => o.const === values[field.key] ||
+        o.const === (field.key === 'handler' ? '0' : ''))
+      if (pinned.length) prompt += '，留空可選目前值或不變更'
       while (true) {
-        const term = await ask(step + '/3 · 搜尋「' + title + '」', { query: { type: 'string', title: prompt, minLength: 1 } })
-        if (!term) return null
-        const query = term.query
-        if (typeof query !== 'string' || !query.trim()) return null
-        const matches = choices.filter(p => p.title.toLowerCase().includes(query.trim().toLowerCase()))
-        if (matches.length && matches.length + keep.length <= 64) return matches
+        const reply = await ask('2/3 · 搜尋「' + prop.title + '」', {
+          query: { type: 'string', title: prompt },
+        }, pinned.length ? [] : ['query'])
+        if (!reply) return false
+        const query = typeof reply.query === 'string' ? reply.query.trim().toLowerCase() : ''
+        const matches = query ? prop.oneOf.filter(o => o.title.toLowerCase().includes(query)) : []
+        const options = [...new Set([...pinned, ...matches])]
+        if (options.length && options.length <= 64 && (!query || matches.length)) {
+          results.set(field.key, options)
+          return true
+        }
         prompt = matches.length ? '結果太多，請輸入更完整的名稱' : '找不到符合項目，請換個關鍵字'
       }
     }
 
-    const people = transitionProperty(handler).oneOf
-    let options = people.filter(p => p.const === '0' || p.const === handler.value)
-    if (people.length > options.length) options.push({ const: 'search', title: '搜尋其他人員' })
-    const pick = oneOf => ask('1/3 · 選擇負責人', { person: { type: 'string', title: '指派人員', oneOf } })
-    let first = await pick(options)
-    if (first?.person === 'search' && options.some(p => p.const === 'search')) {
-      options = await search(1, '負責人', people)
-      if (!options) return null
-      first = await pick(options)
-    }
-    const person = options.find(p => p.const === first?.person && p.const !== 'search')
-    if (!person) return null
-    const values = { handler: person.const }
-    const summary = ['指派人員：' + person.title]
-    for (let i = 0; i < others.length; i += 4) {
-      const batch = others.slice(i, i + 4)
-      const props = Object.fromEntries(batch.map(f => [f.key, transitionProperty(f)]))
-      for (const prop of Object.values(props)) {
-        if (!(prop.oneOf?.length > 64)) continue
-        const keep = prop.oneOf.filter(o => o.const === '' || o.const === prop.default)
-        const matches = await search(2, prop.title, prop.oneOf, keep)
-        if (!matches) return null
-        prop.oneOf = [...new Set([...keep, ...matches])]
-      }
-      const answers = await ask('2/3 · ' + Object.values(props).map(p => p.title).join('、'), props, batch.filter(f => f.required).map(f => f.key))
-      if (!answers) return null
+    async function fill(batch) {
+      const properties = {}
       for (const f of batch) {
+        const prop = { ...props[f.key] }
+        if (prop.oneOf?.length > 64) {
+          if (!results.has(f.key) && !await search(f)) return false
+          prop.oneOf = results.get(f.key)
+        }
+        if (values[f.key] !== undefined) prop.default = values[f.key]
+        else if (!f.required || prop.oneOf) delete prop.default
+        properties[f.key] = prop
+      }
+      const required = batch.filter(f => f.required || f.key === 'handler').map(f => f.key)
+      const title = '2/3 · ' + batch.map(f => props[f.key].title).join('、')
+      let error = ''
+      while (true) {
+        const reply = await ask(title + error, properties, required)
+        if (!reply) return false
+        error = ''
+        for (const f of batch) {
+          const value = reply[f.key]
+          if (!f.required && f.key !== 'handler' && (value === undefined || value === '')) {
+            delete values[f.key]
+            delete properties[f.key].default
+          } else if (validAnswer(f, properties[f.key], value)) {
+            values[f.key] = value
+            properties[f.key].default = value
+          } else {
+            error += '\n請填寫有效的「' + properties[f.key].title + '」。'
+          }
+        }
+        if (!error) return true
+      }
+    }
+
+    async function chooseField() {
+      let start = 0
+      while (true) {
+        const entries = fields.slice(start, start + 60).map(f => [f.key, props[f.key].title])
+        if (start) entries.push(['prev', '上一頁'])
+        if (start + 60 < fields.length) entries.push(['next', '下一頁'])
+        entries.push(['back', '返回核對'], ['cancel', '取消'])
+        const reply = await ask('2/3 · 修改欄位', { field: choice('選擇要修改的欄位', entries) })
+        if (!entries.some(([key]) => key === reply?.field)) return 'cancel'
+        if (reply.field === 'next') start += 60
+        else if (reply.field === 'prev') start -= 60
+        else return reply.field
+      }
+    }
+
+    // Orca provides its own navigation within each group of up to four questions.
+    let lastBatch
+    for (let i = 0; i < missing.length; i += 4) {
+      lastBatch = missing.slice(i, i + 4)
+      if (!await fill(lastBatch)) return null
+    }
+    while (true) {
+      const summary = []
+      for (const f of fields) {
         const prop = props[f.key]
-        const value = answers[f.key]
-        if (value === undefined && !f.required) continue
-        if (typeof value !== 'string' || (f.required && !value.trim())) throw Error('請填寫「' + prop.title + '」。')
-        if (!value.trim()) continue
-        const label = prop.oneOf ? prop.oneOf.find(o => o.const === value)?.title : formText(value)
-        if (!label) throw Error('請選擇有效的「' + prop.title + '」。')
-        values[f.key] = value
+        const value = values[f.key]
+        if (value === undefined) continue
+        const label = prop.oneOf ? prop.oneOf.find(o => o.const === value).title : formText(value)
         summary.push(prop.title + '：' + label)
       }
+      const final = await ask('3/3 · 核對變更\n' + summary.join('\n'), {
+        finish: choice('確認後才會寫入 MantisBT', [
+          ['cancel', '取消'], ['back', '返回上一步'], ['edit', '修改欄位或新增註記'], ['update', '確認更新'],
+        ]),
+      })
+      if (final?.finish === 'update') return values
+      if (final?.finish === 'back' && lastBatch) {
+        if (!await fill(lastBatch)) return null
+        continue
+      }
+      if (final?.finish === 'back' && canPickStatus) return 'status'
+      if (final?.finish !== 'edit' && final?.finish !== 'back') return null
+      const key = await chooseField()
+      if (key === 'cancel') return null
+      if (key === 'back') continue
+      results.delete(key)
+      lastBatch = [fields.find(f => f.key === key)]
+      if (!await fill(lastBatch)) return null
     }
-    const final = await ask('3/3 · 核對變更\n' + summary.join('\n'), {
-      finish: { type: 'string', title: '確認更新狀態？', oneOf: [{ const: 'cancel', title: '取消' }, { const: 'update', title: '確認更新' }] },
-    })
-    return final?.finish === 'update' ? values : null
   }
 
   register('get_current_issue', 'Read the issue currently selected in the MantisBT sidebar for this Orca workspace. Call again after the selection changes.', {
@@ -404,27 +466,33 @@ export function createMcpServer(api, currentIssue) {
     const label = status => formText(status.label)
     const message = `更新 MantisBT 問題 #${issueId}「${formText(preview.title)}」的狀態？\n目前狀態：${label(preview.current)}`
     const cancelled = { issue_id: issueId, updated: false }
-    let target = status_id?.toString()
-    if (target === undefined) {
-      const pick = await requestForm(extra, message, {
-        status: {
-          type: 'string', title: '新狀態',
-          oneOf: choices.map(status => ({ const: String(status.id), title: label(status) })),
-        },
-      })
-      if (!pick) return cancelled
-      target = pick.status
+    const drafts = new Map()
+    while (true) {
+      let target = status_id?.toString()
+      if (target === undefined) {
+        const pick = await requestForm(extra, message, {
+          status: {
+            type: 'string', title: '新狀態',
+            oneOf: choices.map(status => ({ const: String(status.id), title: label(status) })),
+          },
+        })
+        if (!pick) return cancelled
+        target = pick.status
+      }
+      const selected = choices.find(status => String(status.id) === target)
+      if (!selected) throw Error('Choose a configured status different from the current status.')
+      const change = {
+        issueId, projectId: preview.project_id, previousStatusId: preview.current.id,
+        statusId: selected.id,
+      }
+      const { revision, fields } = await mantis.transitionForm(change)
+      // The revision includes the target status, issue snapshot and project choices.
+      if (!drafts.has(revision)) drafts.set(revision, {})
+      const values = await statusQuestions(extra, `${message}\n新狀態：${label(selected)}`, fields, drafts.get(revision), status_id === undefined)
+      if (values === 'status') continue
+      if (!values) return cancelled
+      return mantis.updateIssueStatus({ ...change, transition: { revision, values }, signal: extra.signal })
     }
-    const selected = choices.find(status => String(status.id) === target)
-    if (!selected) throw Error('Choose a configured status different from the current status.')
-    const change = {
-      issueId, projectId: preview.project_id, previousStatusId: preview.current.id,
-      statusId: selected.id,
-    }
-    const { revision, fields } = await mantis.transitionForm(change)
-    const values = await statusQuestions(extra, `${message}\n新狀態：${label(selected)}`, fields)
-    if (!values) return cancelled
-    return mantis.updateIssueStatus({ ...change, transition: { revision, values }, signal: extra.signal })
   }, destructiveWrite)
   register('add_issue_comment', 'Post a comment when the user asks to do so. Omit issue_id to use the current issue in this Orca workspace. Supply issue_id to target a specific issue.', {
     issue_id: id.optional(),
@@ -479,6 +547,15 @@ export function createMcpServer(api, currentIssue) {
 function matchingUsers(users, query = '') {
   const term = query.toLowerCase()
   return users.filter(user => user.name.toLowerCase().includes(term) || user.real_name.toLowerCase().includes(term))
+}
+
+function validAnswer(field, prop, value) {
+  if (typeof value !== 'string' || !value.trim() || value.length > (field.maxLength ?? 16000)) return false
+  if (prop.oneOf) return prop.oneOf.some(option => option.const === value)
+  if (field.kind === 'date') return z.iso.date().safeParse(value).success
+  if (field.kind === 'number') return /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(value.trim())
+  // A template made entirely of section headings still needs a response.
+  return !/^(?:\s*\[[^\]\n]+\]\s*){2,}$/.test(value)
 }
 
 const transitionTitles = { handler: '指派人員', resolution: '處理結果', fixed_version: '修正版本', note: '新增註記' }

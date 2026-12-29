@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test stdio-smoke.mjs search-soap-smoke.mjs"
+    "test": "node --test stdio-smoke.mjs search-soap-smoke.mjs status-form-smoke.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
