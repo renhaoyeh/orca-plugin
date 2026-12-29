@@ -1005,6 +1005,19 @@ function issuePager() {
   return { bar, update }
 }
 
+function groupColor(issue: Issue, key: GroupKey) {
+  if (key === 'status') return statusColor(issue)
+  if (key === 'priority') {
+    const tone = priorityTone(issue.priorityId)
+    return tone === 'neutral' ? undefined : `var(--${tone})`
+  }
+  if (!key.startsWith('custom:')) return
+  const field = issue.customFields?.find(item => item.id === key.slice(7))
+  if (field && isPmPriority(field) && field.displayValue.trim()) {
+    return priorityColor(field.displayValue, state.fieldLayout.priorityColors)
+  }
+}
+
 function taskTable() {
   const rows = element('div', 'task-groups')
   const filter = searchField(t('Search issues'), value => model.setQuery(value, true), model.setQuery)
@@ -1102,6 +1115,8 @@ function taskTable() {
         const toggle = button('section-toggle', () => model.toggleSection(id), icon(expanded ? 'down' : 'right'),
           ...(key === 'status' ? [statusSwatch(issues[0])] : []), element('span', '', label),
           element('span', 'section-count', String(state.groupCounts.get(section) ?? issues.length)))
+        const color = section && groupColor(issues[0], key)
+        if (color) toggle.style.setProperty('--group-color', color)
         toggle.dataset.focus = 'section-' + id
         toggle.setAttribute('aria-expanded', String(expanded))
         const list = element('ul', 'task-list', ...(expanded ? issues.map(issue => element('li', '', taskRow(issue, true))) : []))
