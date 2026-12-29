@@ -209,6 +209,7 @@ svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColo
 .filter-choice:hover, .filter-choice:focus-visible { background: #daedfc; color: #124c7a; }
 .filter-choice:hover span, .filter-choice:focus-visible span { text-decoration: underline; text-underline-offset: 2px; }
 .filter-custom .filter-grid { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+.filter-grid:has(> .filter-cell:only-child) { max-width: min(100%, 210px); }
 .filter-custom summary { cursor: pointer; color: var(--accent); width: fit-content; font-weight: 600; padding: 1px 0 4px; }
 .filter-popup {
   width: min(316px, calc(100vw - 12px)); max-height: calc(100vh - 12px); overflow: auto;
