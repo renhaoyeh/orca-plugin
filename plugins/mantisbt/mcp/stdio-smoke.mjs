@@ -307,10 +307,10 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   assert.deepEqual(tools.map(tool => tool.name), [
     'get_current_issue', 'list_projects', 'list_issues', 'count_issues', 'list_filters', 'list_project_fields',
     'get_issue', 'list_issue_attachments', 'read_issue_attachment', 'list_issue_statuses', 'list_issue_assignees',
-    'update_issue', 'add_issue_comment', 'edit_issue_comment', 'delete_issue_comment',
+    'get_issue_transition', 'update_issue', 'add_issue_comment', 'edit_issue_comment', 'delete_issue_comment',
   ])
-  assert.ok(tools.slice(0, 11).every(tool => tool.annotations.readOnlyHint))
-  for (const tool of tools.slice(11)) {
+  assert.ok(tools.slice(0, 12).every(tool => tool.annotations.readOnlyHint))
+  for (const tool of tools.slice(12)) {
     assert.equal(tool.annotations.readOnlyHint, false)
     assert.equal(tool.annotations.destructiveHint, tool.name !== 'add_issue_comment')
     assert.equal(tool.annotations.idempotentHint, false)
@@ -532,6 +532,65 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   const resolveIssue = { issue_id: 42, status_id: 80 }
   const searchMember = { query: 'Member 61' }
   const checked = { cf_318: 'Checked', cf_165: 'Member 61' }
+  const promptCount = prompts.length
+  const { revision, fields } = await callTool('get_issue_transition', resolveIssue)
+  assert.ok(typeof revision === 'string' && revision.length > 0)
+  const member = fields.find(f => f.key === 'cf_165')
+  assert.equal(member.label, 'Fixed by Member')
+  assert.equal(member.kind, 'select')
+  assert.equal(member.required, true)
+  assert.equal(member.value, '')
+  assert.equal(member.choices.length, 30)
+  assert.equal(member.next_page, 2)
+  const memberField = { ...resolveIssue, field_key: 'cf_165' }
+  const secondMembers = await callTool('get_issue_transition', { ...memberField, page: member.next_page })
+  assert.equal(secondMembers.revision, revision)
+  assert.equal(secondMembers.fields.length, 1)
+  assert.equal(secondMembers.fields[0].choices.length, 30)
+  assert.equal(secondMembers.fields[0].choices[0].value, 'Member 30')
+  assert.equal(secondMembers.fields[0].next_page, 3)
+  const found = await callTool('get_issue_transition', { ...memberField, ...searchMember })
+  assert.equal(found.revision, revision)
+  assert.deepEqual(found.fields.map(f => f.key), ['cf_165'])
+  assert.deepEqual(found.fields[0].choices, [{ value: 'Member 61', label: 'Member 61' }])
+  assert.equal(found.fields[0].next_page, null)
+
+  const prefill = { revision, values: checked }
+  const proposed = { ...resolveIssue, prefill }
+  for (const args of [
+    { issue_id: 42, prefill },
+    { issue_id: 42, assignee_id: 7, prefill },
+    { ...resolveIssue, prefill: { revision, values: { unknown: 'Checked' } } },
+    { ...resolveIssue, prefill: { revision, values: { cf_318: 123 } } },
+    { ...resolveIssue, prefill: { revision, values: { cf_165: 'member 61' } } },
+    { ...resolveIssue, prefill: { revision, values: { resolution: 'Fixed' } } },
+  ]) {
+    assert.equal((await client.callTool({ name: 'update_issue', arguments: args })).isError, true)
+  }
+  const originalSummary = issue.summary
+  issue.summary = 'Changed since the transition was read'
+  assert.equal((await client.callTool({ name: 'update_issue', arguments: proposed })).isError, true)
+  issue.summary = originalSummary
+  assert.equal(prompts.length, promptCount)
+
+  const [direct] = await runTransition(proposed, [{ finish: 'cancel' }])
+  assert.match(direct.message, /Reason：Checked（Agent 代填）/)
+  assert.match(direct.message, /Fixed by Member：Member 61（Agent 代填）/)
+  const [missingReason, completed] = await runTransition({
+    ...resolveIssue, prefill: { revision, values: { cf_165: 'Member 61' } },
+  }, [{ cf_318: 'Manual reason' }, { finish: 'cancel' }])
+  assert.deepEqual(Object.keys(missingReason).sort(), ['cf_318', 'message'])
+  assert.match(completed.message, /Reason：Manual reason/)
+  assert.match(completed.message, /Fixed by Member：Member 61（Agent 代填）/)
+  const [, , reason, corrected] = await runTransition(proposed, [
+    edit, { field: 'cf_318' }, { cf_318: 'Corrected' }, { finish: 'cancel' },
+  ])
+  assert.equal(reason.cf_318.default, 'Checked')
+  assert.match(corrected.message, /Reason：Corrected/)
+  assert.doesNotMatch(corrected.message, /Reason：Corrected.*Agent/)
+  assert.match(corrected.message, /Fixed by Member：Member 61（Agent 代填）/)
+  assert.equal(edits.length, 1)
+
   await runTransition(resolveIssue, [null])
   await runTransition(resolveIssue, [searchMember, null])
   for (const answer of [{}, { resolution: '999' }]) {
@@ -543,15 +602,10 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   }
   assert.equal(edits.length, 1)
 
-  const resolvePages = await runTransition(resolveIssue, [
+  const [search, required, review, restored, revised] = await runTransition(resolveIssue, [
     searchMember, { ...checked, cf_318: 'Initial reason' },
-    { finish: 'back' }, checked,
-    edit, { field: 'handler' }, { handler: '0' },
-    edit, { field: 'resolution' }, { resolution: '40' },
-    edit, { field: 'fixed_version' }, { fixed_version: '2.1' },
-    { finish: 'update' },
-  ], 80)
-  const [search, required, review, restored, revised] = resolvePages
+    { finish: 'back' }, checked, { finish: 'cancel' },
+  ])
   assert.match(search.message, /\n目前狀態：New\n新狀態：Resolved\n2\/3 · 搜尋「Fixed by Member」/)
   assert.equal(search.query.type, 'string')
   assert.deepEqual(Object.keys(required).sort(), ['cf_165', 'cf_318', 'message'])
@@ -563,6 +617,12 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   assert.equal(restored.cf_165.default, 'Member 61')
   assert.deepEqual(restored.cf_165.oneOf, required.cf_165.oneOf)
   assert.match(revised.message, /Reason：Checked/)
+  const resolvePages = await runTransition(proposed, [
+    edit, { field: 'handler' }, { handler: '0' },
+    edit, { field: 'resolution' }, { resolution: '40' },
+    edit, { field: 'fixed_version' }, { fixed_version: '2.1' },
+    { finish: 'update' },
+  ], 80)
   const { handler } = resolvePages.find(page => page.handler)
   assert.deepEqual(handler.oneOf, [{ const: '0', title: '未指派' }, { const: '7', title: 'Tester (tester)' }])
   const { resolution } = resolvePages.find(page => page.resolution)
