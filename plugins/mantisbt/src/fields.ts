@@ -6,6 +6,8 @@ const standardFields: FieldOption[] = [
   { id: 'assignee', name: 'Assignee' }, { id: 'due', name: 'Due date' },
   { id: 'priority', name: 'Priority' }, { id: 'severity', name: 'Severity' },
   { id: 'category', name: 'Category' }, { id: 'resolution', name: 'Resolution' },
+  { id: 'version', name: 'Version' }, { id: 'targetVersion', name: 'Target version' },
+  { id: 'fixedVersion', name: 'Fixed in version' },
   { id: 'reproducibility', name: 'Reproducibility' }, { id: 'reporter', name: 'Reporter' },
   { id: 'viewStatus', name: 'Visibility' }, { id: 'createdAt', name: 'Created' },
   { id: 'updatedAt', name: 'Updated' }, { id: 'noteCount', name: 'Notes' },
@@ -51,11 +53,11 @@ export function priorityColor(value: string, overrides: readonly PriorityColor[]
 }
 
 export function fieldOptions(surface: FieldSurface, custom: FieldOption[], saved: FieldPreference[] = []) {
-  const standard = surface === 'list' ? [{ id: 'id', name: 'ID' }, ...standardFields] : standardFields.filter(field => field.id !== 'subtasks' && field.id !== 'noteCount')
+  const standard = surface === 'list' ? [{ id: 'id', name: 'ID' }, ...standardFields] : standardFields
   const customFields = custom.map(field => ({ ...field, id: `custom:${field.id}` }))
   const defaults = surface === 'list'
     ? ['id', ...customFields.filter(isPmPriority).map(field => field.id), 'status', 'due', 'assignee']
-    : [...standard, ...customFields].map(field => field.id)
+    : [...standard, ...customFields].map(field => field.id).filter(id => id !== 'subtasks' && id !== 'noteCount')
   const fields = new Map([...standard, ...customFields].map(field => [field.id, field]))
   const preferences = new Map(saved.map(field => [field.id, field.visible]))
   const order = new Set([...preferences.keys(), ...defaults, ...fields.keys()])

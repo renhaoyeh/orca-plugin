@@ -1,6 +1,14 @@
 import { assert, test } from 'orca/testing'
 import { statusTone, priorityTone, dueTone } from './presentation'
 import type { Issue } from './protocol'
+import { fieldOptions } from './fields'
+test('version fields follow list and detail visibility defaults and saved preferences', () => {
+  for (const [id, name] of Object.entries({ version: 'Version', targetVersion: 'Target version', fixedVersion: 'Fixed in version' })) {
+    assert.deepEqual(fieldOptions('list', []).find(field => field.id === id), { id, name, visible: false })
+    assert.deepEqual(fieldOptions('detail', []).find(field => field.id === id), { id, name, visible: true })
+    assert.deepEqual(fieldOptions('list', [], [{ id, visible: true }])[0], { id, name, visible: true })
+  }
+})
 test('Mantis status tones follow its own status names and priorities, not Asana project Sections', () => {
   const item = { id: '42', title: 'Issue', status: 'Assigned', assignee: '', url: '' } as Issue
   assert.equal(statusTone({ ...item, statusName: 'new' }), 'danger')

@@ -104,6 +104,7 @@ const normalize = (issue: Issue, connection: Connection, threshold: number) => {
     statusName: issue.status?.name || '', statusId: issue.status?.id || 0, statusColor: issue.status?.color || '',
     category: issue.category?.name || '', priority: issue.priority?.label || issue.priority?.name || '', priorityId: issue.priority?.id || 0,
     severity: issue.severity?.label || issue.severity?.name || '', resolution: issue.resolution?.label || issue.resolution?.name || '',
+    version: issue.version || '', targetVersion: issue.target_version || '', fixedVersion: issue.fixed_in_version || '',
     reproducibility: issue.reproducibility?.label || issue.reproducibility?.name || '',
     reporter: issue.reporter?.name || '', viewStatus: issue.view_state?.label || issue.view_state?.name || '',
     projectName: issue.project?.name || '', createdAt: issue.created_at || '', updatedAt: issue.updated_at || '',

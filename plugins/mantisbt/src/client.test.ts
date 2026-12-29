@@ -24,6 +24,17 @@ test('search rejects invalid projects and cursors before sending a request', asy
   await assert.rejects(api.searchIssues('12', 'bad', {}), /invalid|cursor|page/i)
   assert.equal(calls, 0)
 })
+test('issue details retain version names from references and strings', async () => {
+  const api = mantisClient(config(), async value => {
+    const url = new URL(value)
+    if (!url.pathname.endsWith('/issues/42')) return json(auxiliary(url))
+    return json({ issues: [{ ...row(), version: { id: 1, name: '1.0' }, target_version: '2.0', fixed_in_version: { version: '1.1' } }] })
+  })
+  const detail = await api.detail('42')
+  assert.equal(detail.version, '1.0')
+  assert.equal(detail.targetVersion, '2.0')
+  assert.equal(detail.fixedVersion, '1.1')
+})
 test('internal details retain notes, steps, custom fields, sorted comments and parent/child relationships', async () => {
   const api = mantisClient(config(), async value => {
     const url = new URL(value)
@@ -35,6 +46,9 @@ test('internal details retain notes, steps, custom fields, sorted comments and p
   assert.equal(detail.priorityId, 50)
   assert.equal(detail.severity, 'major')
   assert.equal(detail.category, 'Login')
+  assert.equal(detail.version, '')
+  assert.equal(detail.targetVersion, '')
+  assert.equal(detail.fixedVersion, '')
   assert.equal(detail.reporter, 'reporter')
   assert.equal(detail.viewStatus, 'private')
   assert.deepEqual(detail.tags, ['regression'])

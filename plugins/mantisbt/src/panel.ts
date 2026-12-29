@@ -85,7 +85,7 @@ function searchField(label: string, onInput: (value: string) => void, onSubmit?:
   return { input, form }
 }
 
-function skeleton(view: 'tasks' | 'detail' | 'projects', count = 3) {
+function skeleton(view: 'tasks' | 'detail' | 'projects' | 'filters', count = 3) {
   const shape = element('div', `skeleton skeleton--${view}`)
   shape.setAttribute('role', 'status')
   shape.setAttribute('aria-label', t('Loading'))
@@ -120,20 +120,43 @@ function issueId(issue: Issue) {
   return link
 }
 
+function displayFields(issue: Issue, surface: FieldSurface) {
+  const layout = state.fieldLayout[surface]
+  const custom = new Map((issue.customFields ?? []).map(({ id, name }) => [id, { id, name }]))
+  if (layout) {
+    const visible = new Set(layout.filter(field => field.visible).map(field => field.id))
+    for (const field of state.catalog?.customFields ?? state.fieldCatalog ?? []) {
+      if (visible.has('custom:' + field.id) && !custom.has(field.id)) custom.set(field.id, field)
+    }
+  }
+  return fieldOptions(surface, [...custom.values()], layout).filter(field => field.visible)
+}
+
 function fieldContent(issue: Issue, id: string, surface: FieldSurface): (Node | string)[] {
   switch (id) {
     case 'id': return [element('span', 'issue-id', issueNumber(issue.id))]
     case 'status': return [statusSwatch(issue), issue.section || issue.status || '—']
     case 'projectName': return [issue.projectName || state.project?.name || '—']
     case 'assignee': return [issue.assignee || t('Unassigned')]
+    case 'viewStatus': {
+      const visibility = issue.viewStatus?.toLowerCase()
+      if (visibility === '10' || visibility === 'public') return [t('Public')]
+      if (visibility === '50' || visibility === 'private') return [t('Private')]
+      return issue.viewStatus ? [issue.viewStatus] : []
+    }
     case 'priority': return issue.priority ? [element('span', `tone-${priorityTone(issue.priorityId)}`, issue.priority)] : []
-    case 'due': return issue.due ? [element('span', `tone-${dueTone(issue.due)}`, surface === 'list' ? `${t('Due date')} · ${formatDate(issue.due)}` : formatDate(issue.due))] : surface === 'detail' ? ['—'] : []
+    case 'due': {
+      if (!issue.due) return surface === 'detail' ? ['—'] : []
+      const date = formatDate(issue.due)
+      const label = surface === 'list' && !state.fieldLayout.list ? `${t('Due date')} · ${date}` : date
+      return [element('span', `tone-${dueTone(issue.due)}`, label)]
+    }
     case 'createdAt': return issue.createdAt ? [formatDate(issue.createdAt)] : []
     case 'updatedAt': return issue.updatedAt ? [formatDate(issue.updatedAt)] : []
     case 'tags': return issue.tags?.length ? [issue.tags.join(', ')] : []
-    case 'noteCount': return issue.noteCount ? [t('{count} notes', { count: issue.noteCount })] : []
+    case 'noteCount': return issue.noteCount === undefined ? [] : [String(issue.noteCount)]
     case 'subtasks': {
-      if (!issue.subtasks) return []
+      if (!issue.subtasks) return issue.subtasks === 0 ? ['0'] : []
       const label = t(issue.subtasks === 1 ? '{count} subtask' : '{count} subtasks', { count: issue.subtasks })
       const count = element('span', 'subtask-count', icon('subtasks'), String(issue.subtasks))
       count.title = label
@@ -162,7 +185,7 @@ function fieldContent(issue: Issue, id: string, surface: FieldSurface): (Node | 
       ? [element('span', `tone-${fieldTone(color, displayValue)}`, displayValue)] : [displayValue || '—']
   }
   const value = issue[id as keyof Issue]
-  return (typeof value === 'string' || typeof value === 'number') && value ? [String(value)] : []
+  return typeof value === 'number' || (typeof value === 'string' && value) ? [String(value)] : []
 }
 
 const model = createPanelState(frame.plugin.request.bind(frame.plugin), scheduleRender, {
@@ -344,9 +367,10 @@ function taskRow(issue: Issue, fromList = false) {
   const identity = element('span', 'issue-identity')
   const layout = state.fieldLayout.list
   if (!layout) identity.append(...fieldContent(issue, 'id', 'list'))
-  for (const field of fieldOptions('list', issue.customFields ?? [], layout)) {
-    if (!field.visible || (!layout && ['id', 'status', 'assignee'].includes(field.id))) continue
+  for (const field of displayFields(issue, 'list')) {
+    if (!layout && ['id', 'status', 'assignee'].includes(field.id)) continue
     const content = fieldContent(issue, field.id, 'list')
+    if (layout && !content.length) content.push('—')
     if (content.length) {
       if (!layout && isPmPriority(field)) {
         identity.append(...content)
@@ -354,7 +378,7 @@ function taskRow(issue: Issue, fromList = false) {
       }
       const cell = element('span', 'row-field', ...content)
       const isCustom = field.id.startsWith('custom:')
-      if (layout && !isPmPriority(field)) cell.prepend(element('span', 'row-field-name', isCustom ? field.name : t(field.name)))
+      if (layout) cell.prepend(element('span', 'row-field-name', isCustom ? field.name : t(field.name)))
       metadata.append(cell)
     }
   }
@@ -611,6 +635,7 @@ function issueFilters() {
   const selection = element('div', 'filter-selection', chips, reset)
   const message = element('p', 'muted')
   message.setAttribute('role', 'status')
+  const loadingFields = skeleton('filters', 12)
   const retry = button('view-button', model.loadCatalog, t('Retry'))
   const basic = element('div', 'filter-grid')
   const custom = element('div', 'filter-grid')
@@ -627,7 +652,7 @@ function issueFilters() {
   popup.popover = 'auto'
   popup.setAttribute('role', 'dialog')
   popup.id = 'field-options'
-  const body = element('div', 'filter-controls', message, retry, pickers, basic, customGroup, noMatches, popup)
+  const body = element('div', 'filter-controls', loadingFields, message, retry, pickers, basic, customGroup, noMatches, popup)
   body.id = 'mantis-filter-panel'
   function optionName(entry: typeof fields[number], id: string) {
     return entry.options.find(option => option.id === id)?.name ?? id
@@ -730,9 +755,10 @@ function issueFilters() {
     full.disabled = needsFullList(state.fieldLayout)
     full.checked = state.full || full.disabled
     body.hidden = !state.filtersOpen
-    message.hidden = !!catalog && !standalone && !catalogProblem
+    loadingFields.hidden = !!catalog || !!catalogProblem
+    message.hidden = !catalogProblem && !standalone
     message.textContent = catalogProblem ? translateError(catalogProblem, locale)
-      : !catalog ? t('Loading') : t('Saved filters use their own criteria and order.')
+      : t('Saved filters use their own criteria and order.')
     retry.hidden = !catalogProblem
     pickers.hidden = !catalog
     find.form.hidden = standalone
@@ -925,8 +951,9 @@ function taskTable() {
     problem.hidden = !state.listProblem && !state.countProblem
     problem.textContent = translateError(state.listProblem || state.countProblem, locale)
     title.textContent = t(assigned ? 'Assigned to Me' : 'Viewing Issues')
-    if (state.listLoading && !state.issues.length) rows.replaceChildren(skeleton('tasks', 5))
-    else if (!state.issues.length) {
+    if (state.listLoading) {
+      if (!rows.querySelector('.skeleton')) rows.replaceChildren(skeleton('tasks', 10))
+    } else if (!state.issues.length) {
       rows.replaceChildren(...(state.listProblem || state.next ? [] : [element('p', 'empty', t('No issues match this filter.'))]))
     } else if (state.filters.sort || saved) {
       rows.replaceChildren(element('ul', 'task-list', ...state.issues.map(issue => element('li', '', taskRow(issue, true)))))
@@ -1094,34 +1121,81 @@ function issueImages(issueId: string, images: NonNullable<IssueDetail['attachmen
 function fieldFinder(rows: HTMLElement, includeValues = false) {
   const empty = element('p', 'muted', t('No matching fields.'))
   const search = searchField(t(includeValues ? 'Find a field or value' : 'Find a field'), update)
+  let customOnly = false
+  function select(onlyCustom: boolean) {
+    customOnly = onlyCustom
+    search.input.value = ''
+    update()
+  }
+  const builtIn = button('field-tab', () => select(false))
+  const custom = button(includeValues ? 'view-button' : 'field-tab', () => select(!includeValues || !customOnly))
   const container = element('div', 'field-finder', search.form, empty)
+  const tabs = element('div', 'field-tabs')
+  if (includeValues) {
+    search.form.after(custom)
+  } else {
+    tabs.setAttribute('role', 'tablist')
+    tabs.setAttribute('aria-label', t('Field type'))
+    rows.id = 'field-choices'
+    rows.setAttribute('role', 'tabpanel')
+    for (const tab of [builtIn, custom]) {
+      tab.id = tab === builtIn ? 'fields-built-in' : 'fields-custom'
+      tab.setAttribute('role', 'tab')
+      tab.setAttribute('aria-controls', rows.id)
+      tabs.append(tab)
+    }
+    tabs.onkeydown = event => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+      event.preventDefault()
+      select(event.key === 'End' || (event.key !== 'Home' && !customOnly))
+      const active = customOnly ? custom : builtIn
+      active.focus()
+    }
+  }
   function update() {
     const term = search.input.value.trim().toLocaleLowerCase(locale)
+    const category = [t('Custom fields'), 'Custom fields'].some(label => label.toLocaleLowerCase(locale) === term)
+    if (category && !includeValues) customOnly = true
+    const count = rows.querySelectorAll(':scope > [data-custom]').length
+    custom.textContent = t('Custom fields') + ' (' + count + ')'
+    if (includeValues) {
+      custom.hidden = !count
+      custom.setAttribute('aria-pressed', String(customOnly))
+    } else {
+      builtIn.textContent = t('Built-in fields') + ' (' + (rows.childElementCount - count) + ')'
+      const active = customOnly ? custom : builtIn
+      rows.setAttribute('aria-labelledby', active.id)
+      for (const tab of [builtIn, custom]) {
+        tab.setAttribute('aria-selected', String(tab === active))
+        tab.tabIndex = tab === active ? 0 : -1
+      }
+    }
     let found = false
     for (const row of Array.from(rows.querySelectorAll<HTMLElement>(':scope > *'))) {
-      row.hidden = !!term && !row.textContent?.toLocaleLowerCase(locale).includes(term)
+      const isCustom = row.hasAttribute('data-custom')
+      const inScope = includeValues ? isCustom || !(customOnly || category) : isCustom === customOnly
+      row.hidden = !inScope || (!!term && !category && !row.textContent?.toLocaleLowerCase(locale).includes(term))
       if (!row.hidden) found = true
     }
-    empty.hidden = found || !term
+    empty.hidden = found || (!term && !customOnly)
   }
-  return { container, update }
+  return { container, tabs, update }
 }
 
 function details(entry: IssueDetail, loadingRelationships: boolean) {
   const content = element('article', 'detail-content')
   const meta = element('dl', 'metadata')
-  for (const field of fieldOptions('detail', entry.customFields ?? [], state.fieldLayout.detail)) {
-    if (!field.visible) continue
+  for (const field of displayFields(entry, 'detail')) {
     const value = fieldContent(entry, field.id, 'detail')
+    if (!value.length && state.fieldLayout.detail) value.push('—')
     if (!value.length) continue
     const label = element('dt', '', field.id.startsWith('custom:') ? field.name : t(field.name))
     const cell = element('dd', '', ...value)
-    if (cell.firstElementChild?.classList.contains('field-divider')) {
-      cell.setAttribute('aria-hidden', 'true')
-      meta.append(element('div', 'detail-section-divider', label, cell))
-    } else {
-      meta.append(element('div', 'detail-field', label, cell))
-    }
+    const divider = cell.firstElementChild?.classList.contains('field-divider')
+    if (divider) cell.setAttribute('aria-hidden', 'true')
+    const row = element('div', divider ? 'detail-section-divider' : 'detail-field', label, cell)
+    row.toggleAttribute('data-custom', field.id.startsWith('custom:'))
+    meta.append(row)
   }
   if (meta.childElementCount > 8) {
     const finder = fieldFinder(meta, true)
@@ -1458,6 +1532,7 @@ function fieldEditor() {
   const draft: FieldLayout = { ...state.fieldLayout }
   let dirty = false
   const rows = element('ul', 'field-rows')
+  const loading = skeleton('detail', 10)
   const finder = fieldFinder(rows)
   const save = button('view-button', () => model.saveFields(draft), t('Save fields'))
   const back = iconButton('back', t('Back'), model.closeFields)
@@ -1476,7 +1551,7 @@ function fieldEditor() {
   }, t('Restore default fields'))
   main.append(element('section', 'widget',
     element('div', 'widget-title', back, element('h1', '', t('Field display'))), project,
-    element('nav', 'view-bar', ...tabs.map(({ tab }) => tab)), help, priorityColors.panel, finder.container, rows,
+    element('nav', 'view-bar', ...tabs.map(({ tab }) => tab)), finder.tabs, finder.container, help, priorityColors.panel, loading, rows,
     element('div', 'field-actions', retry, reset, save)))
   return () => {
     for (const { key, tab } of tabs) tab.setAttribute('aria-pressed', String(key === surface))
@@ -1485,7 +1560,14 @@ function fieldEditor() {
     retry.hidden = !!state.fieldCatalog || state.busy
     reset.disabled = !draft[surface] || state.busy
     save.disabled = !dirty || state.busy
-    const custom = state.fieldCatalog ?? Array.from(new Map(
+    loading.hidden = !!state.fieldCatalog || !state.busy
+    rows.hidden = finder.tabs.hidden = finder.container.hidden = !loading.hidden
+    if (!loading.hidden) return
+    const definitions = new Map((state.fieldCatalog ?? []).map(field => [field.id, field]))
+    for (const field of state.catalog?.customFields ?? []) {
+      if (!definitions.has(field.id)) definitions.set(field.id, field)
+    }
+    const custom = definitions.size ? [...definitions.values()] : Array.from(new Map(
       [...state.issues, ...(state.detail ? [state.detail] : [])].flatMap(issue => issue.customFields ?? []).map(field => [field.id, field]),
     ).values())
     priorityColors.update(custom.find(isPmPriority),
@@ -1527,6 +1609,7 @@ function fieldEditor() {
         clearDropTarget()
       })
       const row = element('li', 'field-row', grip, element('label', '', check, name))
+      row.toggleAttribute('data-custom', field.id.startsWith('custom:'))
       const isAfter = (event: DragEvent) => {
         const bounds = row.getBoundingClientRect()
         return event.clientY >= bounds.top + bounds.height / 2

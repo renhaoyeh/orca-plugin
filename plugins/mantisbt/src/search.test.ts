@@ -72,6 +72,9 @@ test('Mine resolves self, keeps unassigned and requests all open status IDs with
   assert.equal(item.completed, false)
   assert.equal(item.priority, 'high')
   assert.equal(item.severity, 'major')
+  assert.equal(item.version, '')
+  assert.equal(item.targetVersion, '')
+  assert.equal(item.fixedVersion, '')
   assert.equal(item.assignee, '')
   assert.deepEqual(result, JSON.parse(JSON.stringify(result)), 'Orca panel responses must be JSON values')
   assert.equal(item.noteCount, 3)
@@ -102,12 +105,16 @@ test('saved filters bypass default scope for full data and count using exact-pro
     if (kind === 'headers') return [header, { ...header, id: '2', project: '13' }]
     return [{ ...header, status: { id: '90', name: 'closed' }, project: { id: '12', name: 'Main' },
       handler: { id: '33', real_name: 'Ada' }, date_submitted: '2025-01-02', notes: [{}],
+      version: '1.0', target_version: '2.0', fixed_in_version: '1.1',
       custom_fields: [{ field: { id: '7', name: 'Approved' }, value: 'Yes' },
         { field: { id: '8' }, value: String(new Date(2026, 11, 29).getTime() / 1000) }] }]
   })
   const query = { savedFilterId: '5', full: true }
   const { items: [item] } = await api.searchIssues('12', null, query)
   assert.equal(item.assignee, 'Ada')
+  assert.equal(item.version, '1.0')
+  assert.equal(item.targetVersion, '2.0')
+  assert.equal(item.fixedVersion, '1.1')
   assert.equal(item.assigneeId, '33')
   assert.equal(item.completed, true)
   assert.equal(item.createdAt, '2025-01-02')

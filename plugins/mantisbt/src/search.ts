@@ -116,6 +116,7 @@ function normalize(config: Connection, row: RecordValue, meta: Metadata): Issue 
     ...(validId(handler) ? { assigneeId: handler } : {}),
     reporter: name(row.reporter) || label(row.reporter, meta.reporters),
     category: name(row.category) || text(row.category),
+    version: text(row.version), targetVersion: text(row.target_version), fixedVersion: text(row.fixed_in_version),
     priority: label(row.priority, meta.priorities), priorityId: Number(ref(row.priority)) || 0,
     severity: label(row.severity, meta.severities), resolution: label(row.resolution, meta.resolutions),
     reproducibility: name(row.reproducibility) || text(row.reproducibility),

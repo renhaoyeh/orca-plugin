@@ -1,6 +1,6 @@
 import { assert, test, type MockRequests } from 'orca/testing'
 import type { PluginBridgeApi } from 'orca/host'
-import { createPanelState, type Filters } from './panel-state'
+import { createPanelState, needsFullList, type Filters } from './panel-state'
 import { catalog, connected, requests, projects, detail } from './fixtures'
 import { localeOf, translateError } from './i18n'
 import { fieldOptions } from './fields'
@@ -18,6 +18,13 @@ function createModel(overrides: MockRequests = {}, options: Parameters<typeof cr
 
 const project = projects.items[0]
 const bound = { ...connected, binding: project }
+
+test('version columns request full issues only when visible', () => {
+  for (const id of ['version', 'targetVersion', 'fixedVersion']) {
+    assert.equal(needsFullList({ list: [{ id, visible: true }] }), true)
+    assert.equal(needsFullList({ list: [{ id, visible: false }] }), false)
+  }
+})
 
 test('the default list shows the project PM Priority rather than severity, with saved overrides', () => {
   const custom = [{ id: '57', name: 'PM Priority for CC4 & IC8' }, { id: '58', name: 'PM Priority for CC5' }]

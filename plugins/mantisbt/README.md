@@ -74,7 +74,13 @@ opens connection settings on first use.
   can also show the due date and the `PM Priority for CC4 & IC8` custom field
   beside the issue number. Under Field display → PM Priority colors,
   set or reset colors for the numbered levels 00–12 and any additional project values.
-  Both views support project custom fields.
+  Both views support project custom fields, version, target version, fixed
+  version, note count and subtask count. Selecting a version column loads full
+  records. Saved layouts show a dash for empty fields and preserve zero counts.
+  In **Field display**, choose **List fields** or **Issue details**. Each
+  field appears in one tab, either **Built-in fields** or **Custom fields**.
+  Search within a tab, check the fields to display, then
+  click **Save fields**. The list and detail tabs keep separate selections.
 - Internal details include status, priority, severity, category, resolution, reproducibility,
   reporter, visibility, project, dates, tags, attachment count and custom fields. Original
   project field definitions type custom values and convert timestamp date fields.

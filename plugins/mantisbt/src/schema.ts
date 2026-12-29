@@ -18,6 +18,7 @@ export type Issue = {
   id: ResourceId; summary?: string; project: Ref; due_date?: string; handler?: Person; reporter?: Person
   status?: Status; priority?: Status; severity?: Status; resolution?: Status; reproducibility?: Status; view_state?: Status
   category?: { name?: string }; created_at?: string; updated_at?: string; description?: string
+  version?: string; target_version?: string; fixed_in_version?: string
   steps_to_reproduce?: string; additional_information?: string; notes?: Note[]; attachments?: Attachment[]
   tags?: { name?: string }[]; custom_fields?: CustomField[]
   relationships?: { type?: { name?: string }; issue: Ref & { summary?: string } }[]
@@ -46,6 +47,7 @@ const parseStatus: Parse<Status> = value => {
   return isRecord(value) ? { id: finite(value.id), name: text(value.name), label: text(value.label), color: text(value.color) } : undefined
 }
 const parseNameOnly: Parse<{ name?: string }> = value => isRecord(value) ? { name: text(value.name) } : undefined
+const versionName = (value: unknown) => text(value) ?? text(record(value).version) ?? text(record(value).name)
 
 const parseCustomField: Parse<CustomField> = value => {
   if (!isRecord(value)) return undefined
@@ -86,6 +88,7 @@ const parseIssue: Parse<Issue> = value => {
     status: parseStatus(issue.status), priority: parseStatus(issue.priority), severity: parseStatus(issue.severity),
     resolution: parseStatus(issue.resolution), reproducibility: parseStatus(issue.reproducibility), view_state: parseStatus(issue.view_state),
     category: parseNameOnly(issue.category), created_at: text(issue.created_at), updated_at: text(issue.updated_at),
+    version: versionName(issue.version), target_version: versionName(issue.target_version), fixed_in_version: versionName(issue.fixed_in_version),
     description: text(issue.description), steps_to_reproduce: text(issue.steps_to_reproduce), additional_information: text(issue.additional_information),
     notes: list(issue.notes, parseNote), attachments: list(issue.attachments, parseAttachment), tags: list(issue.tags, parseNameOnly),
     custom_fields: list(issue.custom_fields, parseCustomField),

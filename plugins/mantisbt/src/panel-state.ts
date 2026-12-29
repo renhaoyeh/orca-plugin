@@ -10,7 +10,8 @@ function preset(tab: 'mine' | 'all'): Filters {
 
 export function needsFullList(layout: FieldLayout) {
   return !!layout.list?.some(({ id, visible }) => visible &&
-    (id.startsWith('custom:') || ['due', 'createdAt', 'reproducibility', 'tags', 'subtasks'].includes(id)))
+    (id.startsWith('custom:') || ['due', 'createdAt', 'reproducibility', 'tags', 'subtasks',
+      'version', 'targetVersion', 'fixedVersion'].includes(id)))
 }
 
 type Request = <K extends keyof PluginRequests>(name: K, ...args: PluginRequestArgs<K>) => Promise<PluginRequestOutput<K>>
