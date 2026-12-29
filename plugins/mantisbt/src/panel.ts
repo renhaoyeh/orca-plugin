@@ -1633,7 +1633,7 @@ function fieldEditor() {
   const rows = element('ul', 'field-rows')
   const loading = skeleton('detail', 10)
   const finder = fieldFinder(rows)
-  const save = button('view-button', () => model.saveFields(draft), t('Save fields'))
+  const save = button('view-button field-save', () => model.saveFields(draft), t('Save fields'))
   const back = iconButton('back', t('Back'), model.closeFields)
   const retry = button('view-button', model.openFields, t('Retry'))
   const project = element('p', 'field-project', state.project?.name || '')
