@@ -33,6 +33,27 @@ async function actionWorker(overrides: Partial<MantisClient>, scopeFor = async (
   return { worker, target: { id: detail.id, project: '12', scope, url: detail.url } }
 }
 
+test('large previews fit the Orca reply limit and reuse a single image download', async () => {
+  const url = 'data:image/png;base64,' + 'A'.repeat(2 * 1024 * 1024)
+  let downloads = 0
+  const { worker } = await actionWorker({ image: async () => { downloads++; return url } })
+  const target = { issueId: '42', fileId: '71' }
+  try {
+    let result = ''
+    do {
+      const chunk = await worker.request('images.preview', { ...target, offset: result.length })
+      assert.ok(JSON.stringify(chunk).length < 1024 * 1024)
+      assert.ok(chunk.data.length)
+      result += chunk.data
+      if (chunk.next === null) break
+      assert.equal(chunk.next, result.length)
+    } while (result.length < url.length)
+    assert.equal(result, url)
+    assert.equal(downloads, 1)
+    await assert.rejects(worker.request('images.preview', { ...target, offset: -1 }), /Invalid image offset/)
+  } finally { await worker.deactivate() }
+})
+
 test('status changes check server state and refresh cached issue data after a write', async () => {
   const writes: unknown[] = []
   let status = 10

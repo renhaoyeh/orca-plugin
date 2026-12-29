@@ -137,6 +137,7 @@ export function createWorker(
     const issues = requestCache<Page<Issue>>(maxAge, 24)
     const details = requestCache<IssueDetail>(maxAge)
     const subtasks = requestCache<Issue[]>(maxAge)
+    const previews = requestCache<string>(30_000, 4)
     const storageWrites = new Map<string, Promise<unknown>>()
     async function queueWrite(key: string, action: () => Promise<void>) {
       const previous = storageWrites.get(key) ?? Promise.resolve()
@@ -148,6 +149,7 @@ export function createWorker(
     let active: { config: ReturnType<typeof connection>; client: MantisClient; expires: number } | undefined
     function clientFor(config: ReturnType<typeof connection>) {
       if (!active || active.config.url !== config.url || active.config.token !== config.token || active.expires <= Date.now()) {
+        previews.clear()
         active = { config, client: makeClient(config), expires: Date.now() + maxAge }
       }
       return active.client
@@ -157,6 +159,7 @@ export function createWorker(
       issues.clear()
       details.clear()
       subtasks.clear()
+      previews.clear()
     }
     async function saved() {
       const { value } = await orca.host.call('secrets.get', { key: 'connection.v1' })
@@ -422,7 +425,18 @@ export function createWorker(
     })
     orca.panels.handle('issues.subtasks', ({ id, source }) => subtasks.load(JSON.stringify([id, source]), async () => (await api(source)).subtasks(id)))
     orca.panels.handle('issues.detail', ({ id, source }) => details.load(JSON.stringify([id, source]), async () => (await api(source)).detail(id, { includeResolved: true }), detail => !detail.commentsError))
-    orca.panels.handle('images.preview', async ({ issueId, fileId, source }) => (await api(source)).image(issueId, fileId))
+    orca.panels.handle('images.preview', async ({ issueId, fileId, source, offset = 0 }) => {
+      // Orca caps each JSON reply at 1 MiB, including the base64 expansion.
+      const chunkSize = 768 * 1024
+      if (!Number.isSafeInteger(offset) || offset < 0 || offset % chunkSize) throw Error('Invalid image offset.')
+      const client = await api(source)
+      const key = JSON.stringify([issueId, fileId])
+      const url = await previews.load(key, () => client.image(issueId, fileId), data => data.length > chunkSize)
+      if (offset >= url.length) throw Error('Invalid image offset.')
+      const end = offset + chunkSize
+      if (end >= url.length) previews.forget(key)
+      return { data: url.slice(offset, end), next: end < url.length ? end : null }
+    })
     orca.panels.handle('issues.search', ({ project, cursor, query }) =>
       issues.load(JSON.stringify([project, cursor, query]), async () => (await api()).searchIssues(project, cursor, query)))
     orca.panels.handle('issues.catalog', async ({ project }) => (await api()).searchCatalog(project))

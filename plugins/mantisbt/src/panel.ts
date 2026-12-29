@@ -1187,8 +1187,20 @@ function issueImages(issueId: string, images: NonNullable<IssueDetail['attachmen
   const loaders = images.map(image => {
     let preview: Promise<string> | undefined
     const source = state.config?.editorSource
-    return () => preview ??= frame.plugin.request('images.preview', { issueId, fileId: image.id, ...(source ? { source } : {}) }, { timeoutMs: 25_000 })
-      .catch(error => { preview = undefined; throw error })
+    async function load() {
+      const input = { issueId, fileId: image.id, ...(source ? { source } : {}) }
+      let offset = 0
+      let url = ''
+      while (true) {
+        const chunk = await frame.plugin.request('images.preview', { ...input, offset }, { timeoutMs: 25_000 })
+        if (!chunk.data) throw Error('Image unavailable.')
+        url += chunk.data
+        if (chunk.next === null) return url
+        if (chunk.next !== url.length) throw Error('Invalid image offset.')
+        offset = chunk.next
+      }
+    }
+    return () => preview ??= load().catch(error => { preview = undefined; throw error })
   })
   async function show(index: number) {
     selected = (index + images.length) % images.length

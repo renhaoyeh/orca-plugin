@@ -59,7 +59,10 @@ declare module 'orca' {
     'issues.detail': { input: { id: string; project?: string; source?: string }; output: IssueDetail }
     'issues.actionOptions': { input: IssueTarget & { kind: 'status' | 'assignee' }; output: IssueActionOptions }
     'issues.change': { input: IssueTarget & { change: IssueChange }; output: { status: 'updated' | 'posted' | 'pending_moderation' } }
-    'images.preview': { input: { issueId: string; fileId: string; source?: string }; output: string }
+    'images.preview': {
+      input: { issueId: string; fileId: string; source?: string; offset?: number }
+      output: { data: string; next: number | null }
+    }
     'issues.selection.read': { input: IssueSelection; output: { id: string | null; revision?: string } }
     'issues.selection.save': { input: IssueSelection & { id: string | null; revision?: string; expectedId?: string; expectedRevision?: string }; output: { ok: true } }
     'issues.search': { input: { project: string; cursor: string | null; query: SearchQuery }; output: Page<Issue> }
