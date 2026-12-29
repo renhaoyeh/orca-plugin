@@ -190,10 +190,10 @@ export function createMcpServer(api, currentIssue) {
     const others = fields.filter(f => f.key !== 'handler')
     const ask = (title, properties, required = Object.keys(properties)) =>
       requestForm(extra, message + '\n' + title, properties, required, 300_000)
-    async function search(title, choices, keep = []) {
+    async function search(step, title, choices, keep = []) {
       let prompt = '請輸入部分名稱或帳號'
       while (true) {
-        const term = await ask('搜尋' + title, { query: { type: 'string', title: prompt, minLength: 1 } })
+        const term = await ask(step + '/3 · 搜尋「' + title + '」', { query: { type: 'string', title: prompt, minLength: 1 } })
         if (!term) return null
         const query = term.query
         if (typeof query !== 'string' || !query.trim()) return null
@@ -209,7 +209,7 @@ export function createMcpServer(api, currentIssue) {
     const pick = oneOf => ask('1/3 · 選擇負責人', { person: { type: 'string', title: '指派人員', oneOf } })
     let first = await pick(options)
     if (first?.person === 'search' && options.some(p => p.const === 'search')) {
-      options = await search('負責人', people)
+      options = await search(1, '負責人', people)
       if (!options) return null
       first = await pick(options)
     }
@@ -223,7 +223,7 @@ export function createMcpServer(api, currentIssue) {
       for (const prop of Object.values(props)) {
         if (!(prop.oneOf?.length > 64)) continue
         const keep = prop.oneOf.filter(o => o.const === '' || o.const === prop.default)
-        const matches = await search(prop.title, prop.oneOf, keep)
+        const matches = await search(2, prop.title, prop.oneOf, keep)
         if (!matches) return null
         prop.oneOf = [...new Set([...keep, ...matches])]
       }
@@ -382,7 +382,7 @@ export function createMcpServer(api, currentIssue) {
       targetId: selected.const === 'unassigned' ? null : selected.const, signal: extra.signal })
   }
 
-  register('update_issue', 'Change status or assignment with confirmation. For assignment use assignee_id (project account ID, "me", or null to unassign), or field "assignee" with optional query to pick a person. Otherwise use status_id or omit it to choose a status, then complete the transition form. Never retry automatically.', z.strictObject({
+  register('update_issue', 'Change status or assignment with confirmation. For assignment use assignee_id (project account ID, "me", or null to unassign), or field "assignee" with optional query to pick a person. Otherwise use status_id or omit it to choose a status. To resolve, select the Resolved status and review the project resolution and required fields in the form. Never retry automatically.', z.strictObject({
     issue_id: safeId,
     field: z.enum(['assignee', 'status']).optional(),
     assignee_id: z.union([safeId, z.literal('me'), z.null()]).optional(),
@@ -481,7 +481,7 @@ function matchingUsers(users, query = '') {
   return users.filter(user => user.name.toLowerCase().includes(term) || user.real_name.toLowerCase().includes(term))
 }
 
-const transitionTitles = { handler: '指派人員', fixed_version: '修正版本', note: '新增註記' }
+const transitionTitles = { handler: '指派人員', resolution: '處理結果', fixed_version: '修正版本', note: '新增註記' }
 function transitionProperty(field) {
   const property = { type: 'string', title: transitionTitles[field.key] ?? formText(field.label) }
   if (field.value !== '') property.default = field.value

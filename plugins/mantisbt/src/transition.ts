@@ -19,9 +19,11 @@ type User = { id: string; name: string; real_name: string }
 type Context = {
   issue: Issue; etag: string | null; statusId: number; project: unknown
   resolved: number; closed: number; users: User[]; me: User
+  resolution: { fixed: number; options: { id: number; label: string }[] } | null
 }
 export type TransitionPatch = {
   status: { id: number }
+  resolution?: { id: number }
   handler?: { id: number }
   fixed_in_version?: { name: string }
   notes?: { text: string }[]
@@ -33,7 +35,7 @@ export function readTransition(raw: unknown): TransitionInput {
   if (typeof revision !== 'string' || !isRecord(values)) throw Error('Missing status confirmation.')
   const parsed: Record<string, string> = {}
   for (const [key, value] of Object.entries(values)) {
-    if (!/^(handler|cf_[1-9]\d*|fixed_version|note)$/.test(key) || typeof value !== 'string') throw Error('Invalid status field.')
+    if (!/^(handler|resolution|cf_[1-9]\d*|fixed_version|note)$/.test(key) || typeof value !== 'string') throw Error('Invalid status field.')
     parsed[key] = value
   }
   return { revision, values: parsed }
@@ -77,6 +79,13 @@ export function buildTransition(ctx: Context): TransitionForm {
   if (current !== '0' && !people.some(p => p.value === current)) people.unshift({ value: current, label: issue.handler?.name || 'Current assignee' })
   const fields: TransitionField[] = [{ key: 'handler', label: 'Assigned to', kind: 'select', value: suggested,
     required: false, choices: [{ value: '0', label: 'Unassigned' }, ...people] }]
+  if (ctx.resolution) {
+    const { fixed, options } = ctx.resolution
+    const preferred = Math.max(issue.resolution?.id ?? 0, fixed)
+    const selected = options.find(item => item.id === preferred) ?? options.find(item => item.id === fixed)
+    fields.push({ key: 'resolution', label: 'Resolution', kind: 'select', required: true,
+      value: selected ? String(selected.id) : '', choices: options.map(({ id, label }) => ({ value: String(id), label })) })
+  }
   for (const item of Array.isArray(project.custom_fields) ? project.custom_fields : []) {
     const def = record(item)
     const required = flag(def['require_' + mode])
@@ -118,7 +127,7 @@ export function buildTransition(ctx: Context): TransitionForm {
   fields.push({ key: 'note', label: 'Add note', kind: 'textarea', required: false, value: '', maxLength: 16000 })
   if (new Set(fields.map(f => f.key)).size !== fields.length) throw Error('Duplicate status field.')
   const revision = createHash('sha256').update(JSON.stringify([issue.id, issue.project.id, issue.summary, issue.status?.id,
-    statusId, me.id, current, ctx.etag, issue.updated_at, issue.custom_fields, fields])).digest('hex')
+    statusId, me.id, current, ctx.etag, issue.updated_at, issue.custom_fields, issue.resolution?.id, ctx.resolution?.fixed, fields])).digest('hex')
   return { revision, fields }
 }
 
@@ -138,6 +147,8 @@ export function transitionPatch(ctx: Context, input: TransitionInput): Transitio
         (field.kind === 'number' && !/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(value))) throw Error('Invalid value for ' + field.label)
     if (field.key === 'handler') {
       if (Number(value) !== Number(ctx.issue.handler?.id ?? 0)) patch.handler = { id: Number(value) }
+    } else if (field.key === 'resolution') {
+      patch.resolution = { id: Number(value) }
     } else if (field.key === 'fixed_version') {
       if (value !== ctx.issue.fixed_in_version) patch.fixed_in_version = { name: value }
     } else if (field.key === 'note') patch.notes = [{ text: value }]
@@ -157,6 +168,7 @@ export function transitionPatch(ctx: Context, input: TransitionInput): Transitio
 
 export function matchesTransition(before: Issue, after: Issue, patch: TransitionPatch) {
   return after.status?.id === patch.status.id &&
+    (!patch.resolution || after.resolution?.id === patch.resolution.id) &&
     (!patch.handler || Number(after.handler?.id ?? 0) === patch.handler.id) &&
     (!patch.fixed_in_version || after.fixed_in_version === patch.fixed_in_version.name) &&
     (!patch.custom_fields || patch.custom_fields.every(cf => currentField(after, cf.field.id) === cf.value)) &&

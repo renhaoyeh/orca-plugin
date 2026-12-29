@@ -218,6 +218,11 @@ worker. The worker passes only tool results back to the Agent.
     The confirmation form and the issue detail dialog use the same project field rules.
     Review the suggested assignee (your account if eligible on an unassigned issue),
     required fields, optional note and applicable fixed version. Dates use YYYY-MM-DD.
+    To resolve an issue, choose **Resolved** and review **Resolution**. The form
+    uses the project's labels and suggests the current resolution if it meets the
+    project's fixed threshold, or the configured fixed choice otherwise.
+    Select a different outcome if needed. The confirmation shows the label.
+    The plugin sends the resolution ID with the status and verifies both on readback.
     Entering a blank optional field leaves it unchanged. Select Unassigned to clear a handler.
     Status changes need REST project definitions and thresholds plus SOAP project users.
     The API may offer more statuses and field choices than the customized web page.

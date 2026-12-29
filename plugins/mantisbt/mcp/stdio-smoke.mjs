@@ -10,6 +10,7 @@ import test from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import { client } from '../src/transport.ts'
 import { mantisClient } from '../src/client.ts'
 import { startMcpBridge } from './bridge.mjs'
 import { projectUsersResponse } from './soap.ts'
@@ -58,6 +59,60 @@ for (const [reason, xml] of [
   })
 }
 
+test('project resolution settings apply on resolve and on close below the fixed threshold', async () => {
+  const settings = new Map([
+    ['status_enum_string', '10:new,50:assigned,80:resolved,90:closed,95:archived'],
+    ['handle_bug_threshold', 55], ['bug_resolved_status_threshold', 80], ['bug_closed_status_threshold', 90],
+    ['bug_resolution_fixed_threshold', '25'], ['resolution_enum_string', [
+      { id: 25, name: 'fixed', label: 'Corrected' }, { id: 42, name: 'By design' },
+    ]],
+  ])
+  const issue = { id: 42, project: { id: 12 }, status: { id: 10 } }
+  let current = 10
+  const requested = []
+  const api = client({ url: 'https://example.invalid', token: 'test' }, async (url, init) => {
+    const { pathname, searchParams } = new URL(url)
+    if (pathname.endsWith('/config')) {
+      assert.equal(searchParams.get('project_id'), '12')
+      const option = searchParams.get('option') ?? ''
+      if (option.includes('resolution')) requested.push(option)
+      return Response.json({ configs: [{ option, value: settings.get(option) }] })
+    }
+    if (pathname.endsWith('/projects/12')) return Response.json({ project: { id: 12 } })
+    if (pathname.endsWith('/users/me')) return Response.json({ id: 7, name: 'tester' })
+    if (pathname.endsWith('/mantisconnect.php')) return new Response(emptyUsers)
+    assert.ok(pathname.endsWith('/issues/42'))
+    if (init.method === 'PATCH') {
+      assert.deepEqual(JSON.parse(String(init.body)), { status: { id: 80 }, resolution: { id: 42 } })
+      return Response.json({ issues: [{ ...issue, status: { id: 80 }, resolution: { id: current } }] })
+    }
+    return Response.json({ issues: [{ ...issue, resolution: { id: current } }] })
+  })
+  const target = { issueId: '42', projectId: '12', previousStatusId: 10, statusId: 80 }
+  const form = (statusId) => api.transitionForm({ ...target, statusId })
+  assert.ok(!(await form(50)).fields.some(f => f.key === 'resolution'))
+  assert.deepEqual(requested, [])
+  current = 25
+  for (const statusId of [90, 95]) {
+    assert.ok(!(await form(statusId)).fields.some(f => f.key === 'resolution'))
+    assert.deepEqual(requested.splice(0), ['bug_resolution_fixed_threshold'])
+  }
+  current = 10
+  for (const statusId of [80, 90, 95]) {
+    assert.deepEqual((await form(statusId)).fields.find(f => f.key === 'resolution'), {
+      key: 'resolution', kind: 'select', label: 'Resolution', required: true, value: '25',
+      choices: [{ value: '25', label: 'Corrected' }, { value: '42', label: 'By design' }],
+    })
+  }
+  const submit = async () => api.updateIssueStatus({ ...target, signal: new AbortController().signal,
+    transition: { revision: (await form(80)).revision, values: { resolution: '42' } } })
+  await assert.rejects(submit(), /Could not verify/)
+  current = 42
+  assert.equal((await submit()).status, 'updated')
+  settings.set('resolution_enum_string', '25:fixed,25:duplicate')
+  await assert.rejects(form(80), /Inconsistent MantisBT resolution list/)
+})
+
 test('Orca launch command reads sidebar state and manages issue status, assignees and comments through the MCP bridge', { timeout: 15_000 }, async t => {
   const token = 'local-fixture-token&<test'
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
@@ -77,7 +132,11 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   const projectUsers = [account]
   const statuses = [{ id: 10, name: 'new', label: 'New' }, { id: 80, name: 'resolved', label: 'Resolved' }]
   const settings = { status_enum_string: statuses, handle_bug_threshold: 40, bug_resolved_status_threshold: 80,
-    bug_closed_status_threshold: 90, priority_enum_string: '30:normal', severity_enum_string: '50:minor', resolution_enum_string: '10:open' }
+    bug_closed_status_threshold: 90, priority_enum_string: '30:normal', severity_enum_string: '50:minor',
+    bug_resolution_fixed_threshold: 20, resolution_enum_string: [
+      { id: 10, name: 'open', label: 'Open' }, { id: 20, name: 'fixed', label: 'Fixed' },
+      { id: 40, name: 'not_reproducible', label: 'Unable to reproduce' },
+    ] }
   const issueEtag = '"issue-42"'
   const fixture = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost')
@@ -126,6 +185,7 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
           const status = statuses.find(status => status.id === body.status.id)
           if (!status) return response.writeHead(400).end()
           issue.status = status
+          if (body.resolution) issue.resolution = body.resolution
           if (body.custom_fields) issue.custom_fields = body.custom_fields
           if (body.fixed_in_version) issue.fixed_in_version = body.fixed_in_version
           if (body.notes) issue.notes.push({ id: 3, ...body.notes[0] })
@@ -171,7 +231,10 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
           { field: { id: 128, name: '驗證結果' }, type: { name: 'enum' }, require_update: true,
             possible_values: 'Pass|Fail', default_value: 'Pass' },
           { field: { id: 129, name: '驗證日期' }, type: { name: 'date' }, display_resolved: true,
-            default_value: '2026-12-29' }] }] },
+            default_value: '2026-12-29' },
+          { field: { id: 318, name: 'Reason' }, type: 'textarea', require_resolved: true },
+          { field: { id: 165, name: 'Fixed by Member' }, type: 'enum', require_resolved: true,
+            possible_values: Array.from({ length: 70 }, (_, i) => 'Member ' + i) }] }] },
       '/api/rest/issues/42': { issues: [issue] },
       '/api/rest/issues/42/files/71': { files: [{ ...screenshot, content: png }] },
       '/api/rest/issues/42/files/72': { files: [{ ...log, content: Buffer.from(logText).toString('base64') }] },
@@ -450,19 +513,52 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
     return accept({ cf_128: 'Fail', note: 'Reopened' })
   }
   assert.deepEqual(await callTool('update_issue', { issue_id: 42 }), { issue_id: '42', status_id: 10, status: 'updated' })
+  const resolveIssue = { issue_id: 42, status_id: 80 }
+  for (const resolution of [undefined, '999']) {
+    respond = ({ requestedSchema: { properties } }) => {
+      if (properties.person) return accept({ person: '7' })
+      if (properties.query) return accept({ query: 'Member 61' })
+      return accept({ resolution, cf_318: 'Checked', cf_165: 'Member 61' })
+    }
+    assert.equal((await client.callTool({ name: 'update_issue', arguments: resolveIssue })).isError, true)
+  }
+  respond = ({ requestedSchema }) => {
+    if (requestedSchema.properties.person) return accept({ person: '7' })
+    if (requestedSchema.properties.query) return accept({ query: 'Member 61' })
+    if (requestedSchema.properties.note) return { action: 'cancel' }
+    return accept({ resolution: '20', cf_318: 'Fixed', cf_165: 'Member 61' })
+  }
+  assert.deepEqual(await callTool('update_issue', resolveIssue), { issue_id: '42', updated: false })
+  assert.equal(edits.length, 1)
   respond = ({ message, requestedSchema }) => {
     assert.match(message, /\n目前狀態：New\n新狀態：Resolved\n/)
     if (requestedSchema.properties.person) return accept({ person: '0' })
+    if (requestedSchema.properties.query) {
+      assert.match(message, /2\/3 · 搜尋「Fixed by Member」/)
+      return accept({ query: 'Member 61' })
+    }
     if (requestedSchema.properties.finish) {
-      assert.match(message, /指派人員：未指派\n修正版本：2.1/)
+      assert.match(message, /指派人員：未指派/)
+      assert.match(message, /處理結果：Unable to reproduce/)
+      assert.doesNotMatch(message, /not_reproducible|處理結果：40/)
+      assert.match(message, /Reason：Checked/)
+      assert.match(message, /修正版本：2.1/)
       return accept({ finish: 'update' })
     }
-    assert.deepEqual(requestedSchema.required, [])
+    if (requestedSchema.properties.note) {
+      assert.equal(requestedSchema.properties.fixed_version.title, '修正版本')
+      return accept({ fixed_version: '2.1', note: '' })
+    }
+    assert.deepEqual(requestedSchema.required, ['resolution', 'cf_318', 'cf_165'])
+    assert.deepEqual(requestedSchema.properties.cf_165.oneOf, [{ const: 'Member 61', title: 'Member 61' }])
+    const { resolution } = requestedSchema.properties
+    assert.equal(resolution.title, '處理結果')
+    assert.equal(resolution.default, '20')
+    assert.deepEqual(resolution.oneOf[2], { const: '40', title: 'Unable to reproduce' })
     assert.equal(requestedSchema.properties.cf_128, undefined)
     assert.equal(requestedSchema.properties.cf_129.format, 'date')
     assert.equal(requestedSchema.properties.cf_129.default, '2026-12-29')
-    assert.equal(requestedSchema.properties.fixed_version.title, '修正版本')
-    return accept({ fixed_version: '2.1', note: '' })
+    return accept({ resolution: '40', cf_318: 'Checked', cf_165: 'Member 61' })
   }
   assert.deepEqual(await callTool('update_issue', { issue_id: 42, status_id: 80 }),
     { issue_id: '42', status_id: 80, status: 'updated' })
@@ -475,7 +571,9 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   assert.deepEqual(edits, [
     { body: { status: { id: 10 }, handler: { id: 7 }, custom_fields: [{ field: { id: 128 }, value: 'Fail' }],
       notes: [{ text: 'Reopened' }] }, ifMatch: issueEtag },
-    { body: { status: { id: 80 }, handler: { id: 0 }, fixed_in_version: { name: '2.1' } }, ifMatch: issueEtag },
+    { body: { status: { id: 80 }, resolution: { id: 40 }, handler: { id: 0 },
+      custom_fields: [{ field: { id: 318 }, value: 'Checked' }, { field: { id: 165 }, value: 'Member 61' }],
+      fixed_in_version: { name: '2.1' } }, ifMatch: issueEtag },
   ])
 
   edits.length = 0

@@ -34,20 +34,22 @@ function account(value: unknown) {
   return { id: String(id), name, real_name: typeof real_name === 'string' ? real_name : '' }
 }
 
-function parseStatuses(value: unknown) {
+function parseProjectEnum(value: unknown, kind: 'status' | 'resolution') {
   const entries: unknown[] = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value : []
-  if (!entries.length) throw Error('MantisBT did not provide the project status list.')
-  return entries.map(entry => {
+  if (!entries.length) throw Error(`MantisBT did not provide the project ${kind} list.`)
+  const options = entries.map(entry => {
     const match = typeof entry === 'string' ? /^\s*([1-9]\d*)\s*:(.+)$/.exec(entry) : null
     const item = match ? { id: match[1], name: match[2] } : record(entry)
     const id = Number(item.id)
     if (!Number.isSafeInteger(id) || id <= 0 || typeof item.name !== 'string' || !item.name.trim()) {
-      throw Error('Invalid MantisBT status list.')
+      throw Error(`Invalid MantisBT ${kind} list.`)
     }
     const name = item.name.trim()
     const label = 'label' in item && typeof item.label === 'string' ? item.label.trim() : ''
     return { id, name, label: label || name }
   })
+  if (new Set(options.map(item => item.id)).size !== options.length) throw Error(`Inconsistent MantisBT ${kind} list.`)
+  return options
 }
 
 export const isNotFound = (error: unknown) => error instanceof Error && 'status' in error && error.status === 404
@@ -114,17 +116,18 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
     if (!issue) throw Error('Could not read the MantisBT issue.')
     return { issue, etag: response.headers.get('etag') }
   }
+  async function projectSetting(projectId: string, option: string) {
+    const settings = await request('/config', { option, project_id: projectId })
+    return parseConfig(await readJson(settings, 4)).configs?.find(item => item.option === option)?.value
+  }
   async function statusSnapshot(issueId: string) {
     const { issue, etag } = await issueSnapshot(issueId)
     if (!issue.status?.id) throw Error('Could not read the current MantisBT status.')
     const projectId = String(issue.project.id)
-    const option = 'status_enum_string'
-    const settings = await request('/config', { option, project_id: projectId })
-    const value = parseConfig(await readJson(settings, 4)).configs?.find(item => item.option === option)?.value
-    const statuses = parseStatuses(value)
+    const statuses = parseProjectEnum(await projectSetting(projectId, 'status_enum_string'), 'status')
     const statusId = issue.status.id
     const current = statuses.find(status => status.id === statusId)
-    if (!current || new Set(statuses.map(status => status.id)).size !== statuses.length) throw Error('Inconsistent MantisBT status list.')
+    if (!current) throw Error('Inconsistent MantisBT status list.')
     const preview = { issue_id: issueId, project_id: projectId, title: issue.summary ?? '', current, statuses }
     return { preview, etag, issue }
   }
@@ -135,10 +138,7 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
     const { projectUsersRequest, projectUsersResponse } = await import('../mcp/soap.ts')
     const { issue, etag } = snapshot ?? await issueSnapshot(issueId)
     const projectId = String(issue.project.id)
-    const option = 'handle_bug_threshold'
-    const settings = await request('/config', { option, project_id: projectId })
-    const value = parseConfig(await readJson(settings, 4)).configs?.find(item => item.option === option)?.value
-    const access = Number(value)
+    const access = Number(await projectSetting(projectId, 'handle_bug_threshold'))
     if (!Number.isSafeInteger(access) || access < 1) throw Error('MantisBT did not provide a valid assignment threshold.')
     const me = await currentAccount()
     const endpoint = config.url + '/api/soap/mantisconnect.php'
@@ -164,9 +164,9 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
     }
     if (statusId === previousStatusId) throw Error('The issue already has this status.')
     async function threshold(option: string) {
-      const settings = await request('/config', { option, project_id: projectId })
-      const value = Number(parseConfig(await readJson(settings, 4)).configs?.find(item => item.option === option)?.value)
-      if (!Number.isSafeInteger(value) || value < 1) throw Error('Invalid MantisBT status threshold.')
+      const raw = await projectSetting(projectId, option)
+      const value = typeof raw === 'string' || typeof raw === 'number' ? Number(raw) : NaN
+      if (!Number.isSafeInteger(value) || value < 1) throw Error(`Invalid MantisBT threshold for ${option}.`)
       return value
     }
     const [project, resolved, closed, { users, me }] = await Promise.all([
@@ -174,7 +174,12 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
       threshold('bug_resolved_status_threshold'), threshold('bug_closed_status_threshold'),
       assigneeSnapshot(issueId, snapshot),
     ])
-    return { issue, etag, statusId, project, resolved, closed, users, me }
+    const context = { issue, etag, statusId, project, resolved, closed, users, me }
+    if (statusId < resolved) return { ...context, resolution: null }
+    const fixed = await threshold('bug_resolution_fixed_threshold')
+    if (statusId >= closed && (issue.resolution?.id ?? 0) >= fixed) return { ...context, resolution: null }
+    const options = parseProjectEnum(await projectSetting(projectId, 'resolution_enum_string'), 'resolution')
+    return { ...context, resolution: { fixed, options } }
   }
   return {
     issueAssignees: assigneeSnapshot,
