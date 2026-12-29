@@ -1,11 +1,11 @@
 # MantisBT
 
-Read-only MantisBT browser in Orca's right sidebar and editor area. Its light palette, blue
+Browse MantisBT issues in Orca's right sidebar and editor. The light palette, blue
 widget headers, issue table, and activities use herdr-zed's MantisBT styling
 adapted for the sidebar width. Requires Orca 1.4.276+.
 
 The plugin supports **MantisBT 2.18.0** for browsing issues, managing comments,
-and changing issue status and assignment. Assignee lookup requires access to
+and changing issue status and assignment. Search and assignee lookup require
 MantisConnect at `/api/soap/mantisconnect.php`. The plugin reads the project's
 `handle_bug_threshold` over REST and passes it to the SOAP method
 `mc_project_get_users` to find eligible users. Assignment changes use REST.
@@ -39,21 +39,33 @@ opens connection settings on first use.
 - Explicit project selection persists per Orca project/folder + host + Mantis server URL.
   Workspace changes restore the correct binding. Changing the server does not accidentally
   reuse a project ID from another server. Binding writes revalidate scope after the read.
-- Mine sends Mantis `filter_id=assigned` and follows every page. All loads original
-  20-record server pages with Load more or Fetch all issues. Stop fetching keeps the
-  completed pages. Both retain exact project membership and use
-  the server's `bug_resolved_status_threshold`, not a guessed hardcoded resolved status.
-  An empty filtered page may still have a next page. Tab preference persists.
-  The panel keeps separate Mine/All pages. The worker shares recent issue, detail,
-  and relationship reads across sidebar opens and clears them on refresh or reconnect.
-- Collapsible groups follow Mantis status. Text search and multi-select filters apply
-  to the loaded issues. Select multiple values within Reporter, Assignee, Status,
-  Category, Priority or Severity and combine filters across those fields.
+- **Mine** starts with open issues assigned to your account. **All** includes resolved
+  issues. The project setting `bug_resolved_status_threshold` determines which
+  statuses count as resolved. Choose a scope or select specific statuses.
+- The filter grid opens above the issue list. Click the value below a field name
+  to choose its options. Long labels and selections wrap within their column.
+  Search by field name or collapse the custom fields section to make room for issues.
+  Custom fields selected for display in the list appear first. Field display and
+  issue details also have a field search. The details search includes values.
+- Search and filters run on the server across the selected project, including
+  issues you have yet to load. Select multiple values for a field and combine
+  fields such as assignee, reporter, category, severity, priority, resolution,
+  versions, and custom fields with choices, text, or a date. You can also set creation and update
+  dates, choose a sort order, or run a saved MantisBT filter on its own.
+- The bottom bar shows the visible range and counts matches in the background.
+  Choose 25, 50 (default), or 100 issues per page. The editor remembers the size.
+  Use the page buttons, or enter a page number and press Enter for lists over
+  seven pages. The editor displays one page at a time. Enable **Full fields**
+  or add list fields that need them to see due dates and custom values.
+  MantisBT 2.18 can ignore a custom choice of `0` or a string of equals signs.
+  The plugin checks those choices against full records, so searches and counts
+  can take longer. The editor combines partial batches into complete pages.
+  Full records take more data per page. Open an issue to read its description
+  and activity.
 - Field display saves visibility and order separately for list fields and issue
-  details for each Mantis server and project. The default list shows the issue
-  number, title, status, assignee, due date when set and the `PM Priority for CC4 & IC8`
-  custom field when available. Its value appears beside the issue number in the
-  default list and in the field section of issue details. Under Field display → PM Priority colors,
+  details for each Mantis server and project. With full records, the default list
+  can also show the due date and the `PM Priority for CC4 & IC8` custom field
+  beside the issue number. Under Field display → PM Priority colors,
   set or reset colors for the numbered levels 00–12 and any additional project values.
   Both views support project custom fields.
 - Internal details include status, priority, severity, category, resolution, reproducibility,
@@ -87,8 +99,13 @@ original on-disk issue caches, attachment downloads or Tasks import.
 
 The MantisBT implementation builds on herdr-zed's MantisBT source and API modules.
 In Orca, `src/transport.ts` owns bounded REST requests and typed endpoints.
-`src/source.ts` owns field definitions, the server-resolved threshold, filters, paging
-and relationships. `src/client.ts` maps those records to the panel and MCP models.
+`src/search.ts` resolves project settings, search criteria, paging, and counts.
+`mcp/search-soap.ts` sends MantisConnect requests. Searches use
+`mc_filter_search_issue_headers`, `mc_filter_search_issues`, or
+`mc_filter_search_issue_ids`. Saved filters use `mc_filter_get`,
+`mc_filter_get_issue_headers`, and `mc_filter_get_issues`. The server can repeat
+the last page, so paging stops when it yields no new IDs.
+`src/source.ts` handles project browsing and relationships.
 
 The `mcp/*.mjs` bridge, server and smoke entry point use plain Node outside Orca's TypeScript loader.
 
@@ -108,7 +125,8 @@ and API token in the XML body as the username and password. Use HTTPS to
 protect these credentials. The worker refuses redirects and escaped API paths,
 has a 12-second per-request timeout, and does not echo response bodies or tokens in errors. The project list returns all
 accessible projects with metadata in one response and has a 32 MiB limit. The SOAP
-user list has a 12 MiB limit. Other API responses have a 4 MiB limit.
+user list for assignment has a 12 MiB limit. SOAP search responses have a
+32 MiB limit. Other API responses have a 4 MiB limit.
 HTTP is permitted for legacy servers but visibly warns that tokens are
 unencrypted.
 Review these grants before approval.
@@ -123,9 +141,17 @@ worker. The worker passes only tool results back to the Agent.
   It reads the selection on every call. Switching issues updates the result, and
   returning to the issue list clears it.
 - `list_projects` searches projects and subprojects by name.
-- `list_issues` takes a project ID and returns one page. It can filter to issues
-  assigned to the API token's account and can include resolved issues. Continue with
-  `next_page` when present, even if the page contains no issues.
+- `list_issues` returns a page of issue headers. Set `full: true` for dates and
+  previews of up to 10 custom fields per issue, each limited to 120 characters.
+  Use `get_issue` for details. Follow `next_page` even after an empty page.
+- `count_issues` counts unique matching IDs across all pages. Saved filters
+  require scanning headers to check project membership. Large searches can
+  require several requests.
+- `list_filters` lists saved filters for a `project_id`.
+- `list_project_fields` returns the project's status threshold and search options.
+  Look under `users` for assignees. Each group includes up to 30 entries per page.
+  Supply `custom_field_id` to page through that field's choices. Both lookup
+  tools accept a name substring in `query` and a one-based `page`.
 - `get_issue` reads an issue by ID, including a resolved issue, with its description,
   reproduction steps, recent comments and attachment names.
 - `list_issue_statuses` takes `issue_id` and returns the current status and the
@@ -162,8 +188,49 @@ worker. The worker passes only tool results back to the Agent.
   MantisBT checks the comment again before deleting it. The tool returns both IDs
   with status `deleted` on success or `deleted: false` if you decline or cancel the form.
 
-Use the comment's `id` from `get_issue` as `note_id`. The MCP integration test
-exercises status changes, assignments, and comment operations against a local HTTP fixture.
+Use the comment's `id` from `get_issue` as `note_id`.
+
+### Search arguments
+
+For a complete result set, have the agent call `list_issues` until `next_page`
+is null, even when an intermediate page is empty. Keep the same filters,
+deduplicate by issue ID and compare the number of unique issues with
+`count_issues`. If they differ, report the discrepancy. For totals alone,
+use `count_issues` directly. For example, this
+query finds open issues that you reported and that have no assignee.
+
+```json
+{"project_id": 12, "reporter_ids": [-1], "handler_ids": [-2], "scope": "open"}
+```
+
+- Supply one exact `project_id` or up to 10 distinct `project_ids`. Include each
+  subproject explicitly. Multi-project counts return a total and a breakdown.
+  Lists return one project page at a time in input order. Keep the filters,
+  replace `project_ids` with `next_project_ids`, and set `page` to `next_page`
+  until both are null. Sorting applies within each project.
+- Choose `open`, `resolved`, or `all` for `scope`. The default is `open`. Explicit statuses
+  select from all statuses. Omit `scope` when using `include_resolved`.
+  The legacy flag `include_resolved: true` selects all statuses.
+- Set `search` to text. Use arrays for `status_ids`, `handler_ids`, `reporter_ids`,
+  `priority_ids`, `severity_ids`, and `resolution_ids`. Alternatively, supply
+  `statuses`, `handlers`, `reporters`, `priorities`, `severities`, or `resolutions`
+  with exact names from `list_project_fields`. Matching ignores case. Use IDs
+  for ambiguous names. Choose one form per field.
+- Use `-1` for your account in either user ID array and `-2` for unassigned in
+  `handler_ids`. The legacy flag `assigned_to_me: true` replaces the handler filter.
+- Use string arrays for `categories`, `versions`, `target_versions`, and
+  `fixed_versions`. Group custom values by field, for example
+  `"custom_fields": [{"id": "7", "values": ["Yes"]}]`.
+  For a custom date field, supply a single local calendar date in `YYYY-MM-DD` format.
+- Use `YYYY-MM-DD` for `created_from`, `created_to`, `updated_from`, and `updated_to`.
+- Only `list_issues` accepts `page`, `full`, `sort`, and `direction`. Choose
+  `id`, `last_updated`, `date_submitted`, `priority`, `severity`, or `status`
+  for `sort`. With a sort field, you can specify `ASC` or `DESC`.
+- Use `saved_filter_id` with a single `project_id`. The saved filter controls
+  status, ordering, and all other criteria. Only `page` and `full` can accompany
+  it on a list request.
+
+### Install the MCP server
 
 For a development folder, install the dependencies on the Orca host with Node.js
 22+ from the repository root:
@@ -195,5 +262,5 @@ npm test --prefix plugins/mantisbt/mcp
 
 Tests use mock HTTP, host context, encrypted storage and sidebar state transitions.
 They cover flat `/users/me`, nested projects, non-default resolved thresholds, exact
-membership, assigned-filter pagination, typed dates, details/comments/relationships,
+membership, SOAP searches and counts, saved filters, typed dates, details, comments, relationships,
 server-scoped bindings, offline saving, response limits and safe errors.

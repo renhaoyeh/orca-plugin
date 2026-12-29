@@ -1,8 +1,9 @@
+import type { SearchCatalog, SearchQuery } from './search-types.ts'
 import { record } from './json.ts'
 
 export type Project = { id: string; name: string; workspaceId?: string; workspaceName?: string }
 export type ConnectionState = { configured: boolean; url: string; workspaceId?: string | null; editorSource?: string; scope?: string; binding?: Project | null; tab?: 'mine' | 'all' }
-export type Issue = { statusId?: number; statusName?: string; statusColor?: string; priority?: string; priorityId?: number; severity?: string; category?: string; resolution?: string; reproducibility?: string; reporter?: string; viewStatus?: string; projectName?: string; createdAt?: string; updatedAt?: string; noteCount?: number; attachmentCount?: number; tags?: string[]; id: string; title: string; status: string; assignee: string; url: string; section?: string; due?: string; subtasks?: number; assigneeId?: string; customFields?: { id: string; name: string; type: string; displayValue: string; color?: string }[]; parent?: { id: string; title: string } | null }
+export type Issue = { completed?: boolean; statusId?: number; statusName?: string; statusColor?: string; priority?: string; priorityId?: number; severity?: string; category?: string; resolution?: string; reproducibility?: string; reporter?: string; viewStatus?: string; projectName?: string; createdAt?: string; updatedAt?: string; noteCount?: number; attachmentCount?: number; tags?: string[]; id: string; title: string; status: string; assignee: string; url: string; section?: string; due?: string; subtasks?: number; assigneeId?: string; customFields?: { id: string; name: string; type: string; displayValue: string; color?: string }[]; parent?: { id: string; title: string } | null }
 type IssueImage = { id: string; name: string }
 type IssueAttachment = IssueImage & { image?: boolean; at?: string | null; author?: string; authorId?: string }
 export type IssueDetail = Issue & { description: string; reproductionSteps?: string; attachments?: IssueAttachment[]; comments: { id: string; author: string; text: string; at?: string | null; images?: IssueImage[]; attachments?: IssueAttachment[] }[]; commentsError: string; truncated: boolean }
@@ -44,7 +45,9 @@ declare module 'orca' {
     'images.preview': { input: { issueId: string; fileId: string; source?: string }; output: string }
     'issues.selection.read': { input: IssueSelection; output: { id: string | null; revision?: string } }
     'issues.selection.save': { input: IssueSelection & { id: string | null; revision?: string; expectedId?: string; expectedRevision?: string }; output: { ok: true } }
-    'issues.list': { input: { project: string; cursor: string | null; tab?: 'mine' | 'all' }; output: Page<Issue> }
+    'issues.search': { input: { project: string; cursor: string | null; query: SearchQuery }; output: Page<Issue> }
+    'issues.catalog': { input: { project: string }; output: SearchCatalog }
+    'issues.count': { input: { project: string; query: SearchQuery }; output: number }
     'agent.options': { output: { workspaceId: string; agents: { id: string; name: string; default: boolean }[] } }
     'agent.launch': { input: { workspaceId: string; agent: string; prompt: string }; output: { started: true } }
   }

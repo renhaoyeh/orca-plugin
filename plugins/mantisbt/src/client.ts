@@ -1,8 +1,9 @@
 import type { Connection, Fetch } from './transport.ts'
 import type { Attachment, ResourceId } from './schema.ts'
-type ListRow = Awaited<ReturnType<typeof source.myProjectTasks>>[number]
+import { createSearch } from './search.ts'
 type DetailRow = NonNullable<Awaited<ReturnType<typeof source.taskDetails>>>
-type IssueRow = Omit<ListRow, 'parent'> & Pick<Partial<DetailRow>, 'notes' | 'comments' | 'reproductionSteps' | 'attachments'> & { parent: ListRow['parent'] | DetailRow['parent'] }
+type ChildRow = Awaited<ReturnType<typeof source.openSubtasks>>[number]
+type IssueRow = Omit<ChildRow, 'parent'> & Pick<Partial<DetailRow>, 'notes' | 'comments' | 'reproductionSteps' | 'attachments'> & { parent: ChildRow['parent'] | DetailRow['parent'] }
 import * as source from './source.ts'
 import * as api from './transport.ts'
 const id = (value: ResourceId) => { if (!/^\d+$/.test(String(value))) throw Error('Invalid MantisBT ID.'); return String(value) }
@@ -28,14 +29,6 @@ function issue(item: IssueRow) {
 }
 export function mantisClient(config: Connection, request: Fetch = fetch) {
   const transport = api.client(config, request)
-  function validateCursor(cursor: string | null) {
-    if (cursor !== null && (!/^\d+$/.test(String(cursor)) || !Number.isSafeInteger(Number(cursor)) || Number(cursor) < 1)) throw Error('Invalid issues cursor.')
-  }
-  async function issuesPage(gid: string, cursor: string | null = null, options?: { assignedOnly?: boolean; includeResolved?: boolean }) {
-    validateCursor(cursor)
-    const page = await source.projectTasksPage(config, id(gid), cursor, request, options)
-    return { items: page.tasks.map(issue), next: page.next ? String(page.next) : null }
-  }
   async function projectRecord(gid: string) {
     const body = await api.getProject(config, gid, request)
     const item = body.projects?.find(item => String(item.id) === gid) || body.project
@@ -43,6 +36,7 @@ export function mantisClient(config: Connection, request: Fetch = fetch) {
     return item
   }
   return {
+    ...createSearch(config, request),
     issueAssignees: (issueId: string) => transport.issueAssignees(id(issueId)),
     updateAssignee: transport.updateAssignee,
     issueStatuses: (issueId: string) => transport.issueStatuses(id(issueId)),
@@ -85,18 +79,11 @@ export function mantisClient(config: Connection, request: Fetch = fetch) {
       return project({ gid, name: item.name ?? '' })
     },
 
-    async issues(gid: string, cursor: string | null = null, tab = 'mine') {
-      if (tab !== 'mine') return issuesPage(gid, cursor)
-      validateCursor(cursor)
-      gid = id(gid)
-      return { items: (await source.myProjectTasks(config, gid, gid, request)).map(issue), next: null }
-    },
-    issuesPage,
     async subtasks(gid: string) { return (await source.openSubtasks(config, id(gid), request)).map(issue) },
     async detail(gid: string, { includeResolved = false } = {}) {
       const item = await source.taskDetails(config, id(gid), null, request)
       if (!item || (!includeResolved && item.completed)) {
-        throw Error(includeResolved ? 'MantisBT issue not found.' : 'This issue was resolved or deleted in MantisBT.')
+        throw Error('This issue was resolved or deleted in MantisBT.')
       }
       const comments = item.comments || []
       const attachments = attachmentList(item.attachments)

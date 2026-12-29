@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createWorker } from './worker'
 import type { MantisClient } from './worker'
-import { detail } from './fixtures'
+import { catalog, detail } from './fixtures'
 import { pmPriorityOptions, priorityColor, priorityLabel } from './fields'
 import { createPanelState } from './panel-state'
 import { readEditorIssue, type IssueDetail } from './protocol'
@@ -15,7 +15,10 @@ const fake = { addIssueComment: unexpectedComment, editIssueComment: unexpectedC
   issueAssignees: async () => { throw Error('Unexpected assignee lookup') },
   updateAssignee: async () => { throw Error('Unexpected assignment') },
   updateIssueStatus: async () => { throw Error('Unexpected status update') },
-  image: async () => { throw Error('Unexpected image request') }, issuesPage: async () => ({ items: [], next: null }), subtasks: async () => [], projects: async () => ({ items: [], next: null }), issues: async () => ({ items: [], next: null }), detail: async () => detail, projectInfo: async (id: string) => ({ id, name: 'MantisBT project', workspaceId: id }), projectFields: async () => detail.customFields }
+  image: async () => { throw Error('Unexpected image request') }, subtasks: async () => [], projects: async () => ({ items: [], next: null }),
+  searchIssues: async () => ({ items: [], next: null }), searchCatalog: async () => catalog,
+  countIssues: async () => 0, savedFilters: async () => catalog.filters,
+  detail: async () => detail, projectInfo: async (id: string) => ({ id, name: 'MantisBT project', workspaceId: id }), projectFields: async () => detail.customFields }
 const input = { url: 'https://mantis.example.test', token: 'test-only-token' }
 const capabilities = ['secrets:own', 'storage:own', 'workspace:read']
 
@@ -279,6 +282,44 @@ test('field layouts are independent per MantisBT project and server', async () =
   await assert.rejects(worker.request('fields.save', { ...project, layout }), /Workspace or server changed/)
   await worker.deactivate()
 })
+test('search caches isolate filters and pages, and refresh clears the client and rows', async () => {
+  const host = mockHost({ capabilities, secrets: { 'connection.v1': JSON.stringify(input) } })
+  let clients = 0
+  let loads = 0
+  const worker = await mountWorker({ default: createWorker(() => {
+    clients++
+    return {
+      ...fake,
+      searchIssues: async (_project, cursor, query) => {
+        loads++
+        return { items: [{ ...detail, title: query.search ?? '' }], next: cursor ? null : '2' }
+      },
+      detail: async (_id, options) => {
+        assert.equal(options?.includeResolved, true)
+        return detail
+      },
+    }
+  }, async () => 'repo-a') }, { host })
+  try {
+    const first = { project: '12', cursor: null, query: { search: 'login' } }
+    await Promise.all([worker.request('issues.search', first), worker.request('issues.search', first)])
+    assert.equal(loads, 1)
+    const result = await worker.request('issues.search', { ...first, query: { search: 'redirect' } })
+    assert.equal(result.items[0].title, 'redirect')
+    await worker.request('issues.search', { ...first, cursor: '2' })
+    assert.equal(loads, 3)
+    assert.deepEqual(await worker.request('issues.catalog', { project: '12' }), catalog)
+    assert.equal(await worker.request('issues.count', first), 0)
+    await worker.request('issues.detail', { id: '42' })
+    assert.equal(clients, 1)
+    await worker.request('data.refresh')
+    await worker.request('issues.search', first)
+    assert.equal(loads, 4)
+    assert.equal(clients, 2)
+  } finally {
+    await worker.deactivate()
+  }
+})
 test('shares reads across sidebar opens and drops them on refresh or server change', async () => {
   let loads = 0
   const host = mockHost({ capabilities, secrets: { 'connection.v1': JSON.stringify(input) } })
@@ -306,7 +347,7 @@ test('offline settings save only to encrypted secrets and never return the token
   assert.deepEqual(host.data().storage, {})
   await worker.request('connection.remove')
   assert.equal((await worker.request('connection.read')).configured, false)
-  await assert.rejects(worker.request('issues.list', { project: '12', cursor: null }), /Connect/)
+  await assert.rejects(worker.request('issues.search', { project: '12', cursor: null, query: {} }), /Connect/)
   assert.deepEqual(worker.refusals, []); await worker.deactivate()
 })
 test('bindings restore per workspace and server, with stale writes rejected', async () => {

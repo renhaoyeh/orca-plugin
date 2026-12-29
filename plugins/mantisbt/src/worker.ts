@@ -79,13 +79,11 @@ async function workspaceSnapshot(orca: OrcaWorkerApi, row: Workspace) {
 }
 export type MantisClient = Pick<ReturnType<typeof mantisClient>,
   'addIssueComment' | 'editIssueComment' | 'deleteIssueComment' | 'issueStatuses' | 'updateIssueStatus' |
-  'issueAssignees' | 'updateAssignee'> & {
+  'issueAssignees' | 'updateAssignee' | 'searchIssues' | 'countIssues' | 'searchCatalog' | 'savedFilters'> & {
   image(issueId: string, fileId: string): Promise<string>
-  issuesPage: ReturnType<typeof mantisClient>['issuesPage']
   projects(cursor: null, query: string): Promise<Page<Project>>
   projectInfo(id: string): Promise<Project>
   projectFields(id: string): Promise<FieldOption[]>
-  issues(project: string, cursor: string | null, tab: 'mine' | 'all'): Promise<Page<Issue>>
   detail(id: string, options?: { includeResolved?: boolean }): Promise<IssueDetail>
   subtasks(id: string): Promise<Issue[]>
 }
@@ -116,7 +114,15 @@ export function createWorker(
     const details = requestCache<IssueDetail>(maxAge)
     const subtasks = requestCache<Issue[]>(maxAge)
     const selectionWrites = new Map<string, Promise<unknown>>()
+    let active: { config: ReturnType<typeof connection>; client: MantisClient; expires: number } | undefined
+    function clientFor(config: ReturnType<typeof connection>) {
+      if (!active || active.config.url !== config.url || active.config.token !== config.token || active.expires <= Date.now()) {
+        active = { config, client: makeClient(config), expires: Date.now() + maxAge }
+      }
+      return active.client
+    }
     function clearRequests() {
+      active = undefined
       issues.clear()
       details.clear()
       subtasks.clear()
@@ -156,7 +162,7 @@ export function createWorker(
       if (expectedSource !== undefined && expectedSource !== serverFingerprint(config.url)) {
         throw Error('The issue belongs to another MantisBT server or project.')
       }
-      return makeClient(config)
+      return clientFor(config)
     }
     async function fieldProject(input: { url: string; project: string }) {
       const config = await saved()
@@ -277,7 +283,7 @@ export function createWorker(
       const { value } = await orca.host.call('storage.get', { key: storageKey('fields', config.url, input.project) })
       return normalizeLayout(value)
     })
-    orca.panels.handle('fields.catalog', async input => makeClient(await fieldProject(input)).projectFields(input.project))
+    orca.panels.handle('fields.catalog', async input => clientFor(await fieldProject(input)).projectFields(input.project))
     orca.panels.handle('fields.save', async input => {
       const config = await fieldProject(input)
       const layout = normalizeLayout(input.layout)
@@ -317,12 +323,12 @@ export function createWorker(
     orca.panels.handle('issues.selection.save', raw => saveIssueSelection(raw))
     registerEditorSidebar(orca, runCli, state, saveIssueSelection)
     orca.panels.handle('issues.subtasks', ({ id, source }) => subtasks.load(JSON.stringify([id, source]), async () => (await api(source)).subtasks(id)))
-    orca.panels.handle('issues.detail', ({ id, source }) => details.load(JSON.stringify([id, source]), async () => (await api(source)).detail(id), detail => !detail.commentsError))
+    orca.panels.handle('issues.detail', ({ id, source }) => details.load(JSON.stringify([id, source]), async () => (await api(source)).detail(id, { includeResolved: true }), detail => !detail.commentsError))
     orca.panels.handle('images.preview', async ({ issueId, fileId, source }) => (await api(source)).image(issueId, fileId))
-    orca.panels.handle('issues.list', input => {
-      const { project, cursor = null, tab = 'mine' } = input
-      return issues.load(JSON.stringify([project, cursor, tab]), async () => (await api()).issues(project, cursor, tab))
-    })
+    orca.panels.handle('issues.search', ({ project, cursor, query }) =>
+      issues.load(JSON.stringify([project, cursor, query]), async () => (await api()).searchIssues(project, cursor, query)))
+    orca.panels.handle('issues.catalog', async ({ project }) => (await api()).searchCatalog(project))
+    orca.panels.handle('issues.count', async ({ project, query }) => (await api()).countIssues(project, query))
     orca.panels.handle('agent.options', async () => {
       if (!orca.grantedCapabilities.includes('agent:launch')) throw Error('Allow Agent launch in this plugin\'s access review first.')
       const workspaceId = await agentWorkspace()
@@ -343,7 +349,7 @@ export function createWorker(
       return startBridge(async () => {
         const config = await saved()
         if (!config) throw Error('Connect an API token first.')
-        const mantis = makeClient(config)
+        const mantis = clientFor(config)
         async function checkConnection() {
           const current = await saved()
           if (current?.url !== config?.url || current?.token !== config?.token) {
@@ -375,7 +381,7 @@ export function createWorker(
         if (!id) return null
         const config = await saved()
         if (!config || JSON.parse(scope)[1] !== config.url) throw Error('The MantisBT connection changed. Retry the request.')
-        return makeClient(config).detail(id, { includeResolved: true })
+        return clientFor(config).detail(id, { includeResolved: true })
       })
     }
   }

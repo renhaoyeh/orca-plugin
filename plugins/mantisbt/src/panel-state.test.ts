@@ -1,9 +1,10 @@
 import { assert, test, type MockRequests } from 'orca/testing'
 import type { PluginBridgeApi } from 'orca/host'
 import { createPanelState } from './panel-state'
-import { connected, requests, projects, detail } from './fixtures'
+import { catalog, connected, requests, projects, detail } from './fixtures'
 import { localeOf, translateError } from './i18n'
 import { fieldOptions } from './fields'
+import { searchFields } from './search-panel'
 
 function createModel(overrides: MockRequests = {}, options: Parameters<typeof createPanelState>[2] = { editor: true }) {
   const handlers: MockRequests = { ...requests, ...overrides }
@@ -123,7 +124,7 @@ test('restores the binding and remembers the list while navigating an open issue
   })
   await model.reload()
   assert.equal(model.recorded.some(({ name }) => name === 'projects.list'), false)
-  model.setQuery('login')
+  await model.setQuery('login')
   model.toggleSection('New')
   await model.openTask(detail.id)
   assert.equal(model.state.detail?.id, detail.id)
@@ -158,16 +159,16 @@ test('a reopened sidebar restores the current issue and closing it returns to wa
   const reopened = createModel(overrides, { editor: false })
   await reopened.reload()
   assert.equal(reopened.state.detail?.id, detail.id)
-  assert.equal(reopened.recorded.some(request => request.name === 'issues.list'), false)
+  assert.equal(reopened.recorded.some(request => request.name === 'issues.search'), false)
   await reopened.back(true)
   assert.equal(selected, null)
   assert.equal(reopened.state.detailId, '')
-  assert.equal(reopened.recorded.some(request => request.name === 'issues.list'), false)
+  assert.equal(reopened.recorded.some(request => request.name === 'issues.search'), false)
   reopened.dispose()
   const waiting = createModel(overrides, { editor: false })
   await waiting.reload()
   assert.equal(waiting.state.detailId, '')
-  assert.equal(waiting.recorded.some(request => request.name === 'issues.list'), false)
+  assert.equal(waiting.recorded.some(request => request.name === 'issues.search'), false)
   waiting.dispose()
 })
 
@@ -306,9 +307,9 @@ test('refreshing the split editor reloads its visible list and issue', async () 
   const model = createModel({
     'connection.read': () => bound,
     'data.refresh': () => { refreshed = true; return { ok: true } },
-    'issues.list': () => ({ items: [{ ...detail, title: refreshed ? 'Updated issue' : detail.title }], next: refreshed ? 'new-cursor' : null }),
+    'issues.search': () => ({ items: [{ ...detail, title: refreshed ? 'Updated issue' : detail.title }], next: refreshed ? 'new-cursor' : null }),
     'issues.detail': () => ({ ...detail, title: refreshed ? 'Updated issue' : detail.title, subtasks: 0 }),
-  }, { editor: true })
+  }, { editor: true, pageSize: 1 })
   await model.reload()
   await model.openTask(detail.id, { fromList: true })
   await model.refresh({ includeList: true })
@@ -326,7 +327,7 @@ test('an issue that was resolved while the sidebar was closed returns to waiting
   }, { editor: false })
   await model.reload()
   assert.equal(model.state.detailId, '')
-  assert.equal(model.recorded.some(({ name }) => name === 'issues.list'), false)
+  assert.equal(model.recorded.some(({ name }) => name === 'issues.search'), false)
   assert.deepEqual(model.recorded.find(request => request.name === 'issues.selection.save')?.input,
     { project: project.id, scope: bound.scope, id: null, expectedId: '44' })
   model.dispose()
@@ -338,8 +339,8 @@ test('requests project matches from MantisBT and avoids rebinding the current pr
     'projects.list': input => ({ items: [{ id: '99', name: input.query || 'Initial project' }], next: null }),
   })
   await model.reload()
+  await model.setQuery('login')
   const issues = model.state.issues
-  model.setQuery('login')
   await model.chooseProject()
   await model.searchProjects('remote match', true)
   assert.equal(model.state.projects[0].name, 'remote match')
@@ -354,74 +355,289 @@ test('requests project matches from MantisBT and avoids rebinding the current pr
 test('project search keeps issue errors and ignores a response after the dropdown closes', async () => {
   const model = createModel({
     'connection.read': () => bound,
-    'issues.list': () => { throw Error('Issue list failed') },
+    'issues.search': () => { throw Error('Issue list failed') },
     'projects.list': () => { throw Error('Project search failed') },
   })
   await model.reload()
   await model.chooseProject()
-  assert.equal(model.state.problem, 'Issue list failed')
+  assert.equal(model.state.listProblem, 'Issue list failed')
   assert.equal(model.state.projectProblem, 'Project search failed')
   const pending = model.searchProjects('Studio', true)
   model.closeProjectPicker()
   await pending
   assert.equal(model.state.projectProblem, '')
   assert.equal(model.state.projectLoading, false)
-  assert.equal(model.state.problem, 'Issue list failed')
+  assert.equal(model.state.listProblem, 'Issue list failed')
   model.dispose()
 })
 
-test('Mine and All reuse their own pages, while Refresh fetches them again', async () => {
+test('Mine and All send server presets and keep the keyword on tab changes', async () => {
   const model = createModel({ 'connection.read': () => bound })
   await model.reload()
-  model.setQuery('login')
+  await model.setQuery('login')
   await model.selectTab('all')
   await model.selectTab('mine')
-  assert.equal(model.state.query, 'login')
-  assert.deepEqual(model.recorded.filter(({ name }) => name === 'issues.list').map(({ input }) => (input as { tab: string }).tab), ['mine', 'all'])
-  await model.refresh()
-  assert.equal(model.recorded.filter(({ name }) => name === 'issues.list').length, 3)
+  assert.deepEqual(model.recorded.filter(({ name }) => name === 'issues.search').map(({ input }) => input), [
+    { project: project.id, cursor: null, query: { scope: 'open', handlerIds: [-1] } },
+    { project: project.id, cursor: null, query: { scope: 'open', handlerIds: [-1], search: 'login' } },
+    { project: project.id, cursor: null, query: { scope: 'all', search: 'login' } },
+    { project: project.id, cursor: null, query: { scope: 'open', handlerIds: [-1], search: 'login' } },
+  ])
   model.dispose()
 })
 
-test('Fetch all follows every cursor, including pages with no open issues', async () => {
+function rows(start: number, length: number) {
+  return Array.from({ length }, (_, index) => ({ ...detail, id: String(start + index) }))
+}
+
+test('numbered pages reuse batches across jumps, detail navigation and size changes', async () => {
   const model = createModel({
-    'connection.read': () => ({ ...bound, tab: 'all' }),
-    'issues.list': ({ cursor }) => {
-      if (!cursor) return { items: [detail], next: '2' }
-      return cursor === '2' ? { items: [], next: '3' } : { items: [detail, { ...detail, id: '44' }], next: null }
+    'connection.read': () => bound,
+    'issues.search': ({ cursor }) => {
+      if (!cursor) return { items: rows(1, 50), next: '2' }
+      if (cursor === '2') return { items: rows(51, 50), next: '3' }
+      return { items: rows(101, 3), next: null }
     },
+    'issues.count': () => 103,
   })
   await model.reload()
-  await model.fetchAll()
-  assert.deepEqual(model.state.issues.map(issue => issue.id), [detail.id, '44'])
+  assert.equal(model.state.pageSize, 50)
+  assert.equal(model.state.page, 1)
+  assert.equal(model.state.total, 103)
+  assert.deepEqual(model.state.issues, rows(1, 50))
+  await model.goToPage(3)
+  assert.deepEqual(model.state.issues, rows(101, 3))
+  assert.equal(model.recorded.filter(({ name }) => name === 'issues.search').length, 2)
   assert.equal(model.state.next, null)
-  assert.equal(model.state.fetchPages, 2)
-  assert.equal(model.state.fetchingAll, false)
+  await model.goToPage(2)
+  await model.openTask('52', { fromList: true })
+  await model.back()
+  assert.equal(model.state.page, 2)
+  assert.deepEqual(model.state.issues, rows(51, 50))
+  assert.ok(model.state.next)
+  await model.setPageSize(25)
+  assert.equal(model.state.page, 1)
+  assert.deepEqual(model.state.issues, rows(1, 25))
+  await model.goToPage(5)
+  assert.deepEqual(model.state.issues, rows(101, 3))
+  assert.equal(model.recorded.filter(({ name }) => name === 'issues.search').length, 3)
   model.dispose()
 })
 
-test('stopping Fetch all keeps the completed pages and resumes from the pending cursor', async () => {
-  let release: () => void = () => {}
-  let pageThreeCalls = 0
+test('sparse batches fill logical pages and exhaustion overrides a pending count', async () => {
+  let release = () => {}
   const model = createModel({
-    'connection.read': () => ({ ...bound, tab: 'all' }),
-    'issues.list': async ({ cursor }) => {
-      if (!cursor) return { items: [detail], next: '2' }
-      if (cursor === '2') return { items: [{ ...detail, id: '44' }], next: '3' }
-      if (++pageThreeCalls === 1) await new Promise<void>(resolve => { release = resolve })
-      return { items: [{ ...detail, id: '45' }], next: null }
+    'connection.read': () => bound,
+    'issues.search': ({ cursor }) => {
+      if (!cursor) return { items: rows(1, 20), next: '2' }
+      if (cursor === '2') return { items: [], next: '3' }
+      if (cursor === '3') return { items: rows(19, 34), next: '4' }
+      return { items: rows(1, 2), next: null }
+    },
+    'issues.count': async () => {
+      await new Promise<void>(resolve => { release = resolve })
+      return 900
     },
   })
   await model.reload()
-  const pending = model.fetchAll()
-  await new Promise(resolve => setTimeout(resolve, 0))
-  model.stopFetchAll()
+  assert.deepEqual(model.state.issues, rows(1, 50))
+  assert.equal(model.state.counting, true)
+  assert.equal(model.state.listLoading, false)
+  await model.goToPage(2)
   release()
-  await pending
-  assert.deepEqual(model.state.issues.map(issue => issue.id), [detail.id, '44'])
-  assert.equal(model.state.next, '3')
-  await model.fetchAll()
-  assert.deepEqual(model.state.issues.map(issue => issue.id), [detail.id, '44', '45'])
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(model.state.issues, rows(51, 2))
+  assert.equal(model.state.total, 52)
+  assert.equal(model.state.counting, false)
+  assert.equal(model.state.next, null)
+  model.dispose()
+})
+
+test('a large jump reads only the requested batches and ignores a superseded response', async () => {
+  const cursors: (string | null)[] = []
+  let release = () => {}
+  const model = createModel({
+    'connection.read': () => bound,
+    'issues.search': async ({ cursor }) => {
+      cursors.push(cursor)
+      if (cursor === '81' && cursors.length === 3) await new Promise<void>(resolve => { release = resolve })
+      const page = Number(cursor ?? 1)
+      return { items: rows((page - 1) * 50 + 1, 50), next: page < 100 ? String(page + 1) : null }
+    },
+    'issues.count': () => 5000,
+  }, { editor: true, pageSize: 100 })
+  await model.reload()
+  const previous = model.goToPage(41)
+  await model.goToPage(50)
+  release()
+  await previous
+  assert.equal(model.state.page, 50)
+  assert.equal(model.state.next, null)
+  assert.deepEqual(model.state.issues, rows(4901, 100))
+  await model.goToPage(51)
+  assert.equal(model.state.page, 50)
+  await model.setPageSize(25)
+  await model.goToPage(198)
+  assert.deepEqual(model.state.issues, rows(4926, 25))
+  assert.deepEqual(cursors, [null, '2', '81', '99', '100'])
+  model.dispose()
+})
+
+test('count and page retries preserve visible rows and resume a saved filter at the failed cursor', async () => {
+  const cursors: (string | null)[] = []
+  let counts = 0
+  let fail = true
+  const model = createModel({
+    'connection.read': () => bound,
+    'issues.search': ({ cursor, query }) => {
+      if (!query.savedFilterId) return { items: [], next: null }
+      cursors.push(cursor)
+      if (!cursor) return { items: rows(1, 50), next: '2' }
+      if (cursor === '2') return { items: [], next: '3' }
+      if (cursor === '3' && fail) throw Error('Offline')
+      if (cursor === '3') return { items: rows(51, 50), next: '4' }
+      return { items: rows(101, 4), next: null }
+    },
+    'issues.count': () => {
+      if (++counts === 1) throw Error('Unavailable')
+      return 104
+    },
+  })
+  await model.reload()
+  assert.equal(model.state.total, 0)
+  assert.equal(counts, 0)
+  await model.applyFilters({ savedFilterId: '11' })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.ok(model.state.countProblem)
+  assert.equal(model.state.total, null)
+  assert.ok(model.state.next)
+  await model.countMatches()
+  assert.equal(model.state.countProblem, '')
+  assert.equal(model.state.total, 104)
+  await model.goToPage(3)
+  assert.ok(model.state.listProblem)
+  assert.equal(model.state.listLoading, false)
+  assert.equal(model.state.page, 1)
+  assert.deepEqual(model.state.issues, rows(1, 50))
+  fail = false
+  await model.retry()
+  assert.equal(model.state.listProblem, '')
+  assert.deepEqual(model.state.issues, rows(101, 4))
+  assert.deepEqual(cursors, [null, '2', '3', '3', '4'])
+  assert.equal(counts, 2)
+  model.dispose()
+})
+
+test('overlapping distant results fall back to ordered deduplication without refetching the jump', async () => {
+  const cursors: (string | null)[] = []
+  const model = createModel({
+    'connection.read': () => bound,
+    'issues.search': ({ cursor }) => {
+      cursors.push(cursor)
+      if (!cursor) return { items: rows(1, 50), next: '2' }
+      if (cursor === '2') return { items: rows(51, 50), next: '3' }
+      return { items: [...rows(1, 1), ...rows(101, 2)], next: null }
+    },
+    'issues.count': () => 103,
+  })
+  await model.reload()
+  await model.goToPage(3)
+  assert.equal(model.state.total, 102)
+  assert.deepEqual(model.state.issues, rows(101, 2))
+  assert.deepEqual(cursors, [null, '3', '2'])
+  model.dispose()
+})
+
+test('a changed search discards old pages and late errors', async () => {
+  let release = () => {}
+  const model = createModel({
+    'connection.read': () => bound,
+    'issues.search': async ({ cursor, query }) => {
+      if (cursor || query.search === 'slow') {
+        await new Promise<void>(resolve => { release = resolve })
+        if (cursor) throw Error('expired')
+      }
+      return { items: [{ ...detail, title: query.search || 'Mine' }], next: '2' }
+    },
+  }, { editor: true, pageSize: 1 })
+  await model.reload()
+  const pages = model.goToPage(2)
+  await model.setQuery('new')
+  release()
+  await pages
+  assert.equal(model.state.listProblem, '')
+  assert.equal(model.state.page, 1)
+  const previous = model.setQuery('slow')
+  await model.setQuery('current')
+  release()
+  await previous
+  assert.deepEqual(model.state.issues.map(issue => issue.title), ['current'])
+  model.dispose()
+})
+
+test('count uses the current query and ignores a late total after the filter changes', async () => {
+  let release = () => {}
+  const model = createModel({
+    'connection.read': () => bound,
+    'issues.search': () => ({ items: [detail], next: '2' }),
+    'issues.count': async ({ query }) => {
+      if (!query.search) await new Promise<void>(resolve => { release = resolve })
+      return query.search ? 120 : 350
+    },
+  }, { editor: true, pageSize: 1 })
+  await model.reload()
+  assert.equal(model.state.counting, true)
+  await model.setQuery('login')
+  release()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(model.state.total, 120)
+  assert.equal(model.state.counting, false)
+  model.dispose()
+})
+
+test('a refresh while collapsed lets the next expansion retry a stale catalog request', async () => {
+  let calls = 0
+  let release = () => {}
+  const model = createModel({
+    'connection.read': () => bound,
+    'issues.catalog': async () => {
+      if (++calls === 1) await new Promise<void>(resolve => { release = resolve })
+      return catalog
+    },
+  })
+  await model.reload()
+  await model.toggleFilters()
+  await model.refresh()
+  await model.toggleFilters()
+  release()
+  assert.equal(calls, 2)
+  assert.ok(model.state.catalog)
+  model.dispose()
+})
+
+test('saved filters replace search criteria and keep full list fields across pages', async () => {
+  const model = createModel({
+    'connection.read': () => bound,
+    'fields.read': () => ({ list: [{ id: 'custom:57', visible: true }] }),
+    'issues.search': ({ cursor }) => ({ items: [detail], next: cursor ? null : '2' }),
+  }, { editor: true, pageSize: 1 })
+  await model.reload()
+  assert.equal(model.state.filtersOpen, true)
+  assert.ok(model.state.catalog)
+  await model.toggleFilters()
+  assert.equal(model.state.filtersOpen, false)
+  await model.toggleFilters()
+  assert.equal(model.recorded.filter(({ name }) => name === 'issues.catalog').length, 1)
+  await model.setQuery('query')
+  await model.applyFilters({ statusIds: [80], handlerIds: [-1, -2], categories: ['Login'], sort: 'priority' })
+  await model.applyFilters({ savedFilterId: '12' })
+  await model.goToPage(2)
+  assert.equal(model.state.query, '')
+  assert.deepEqual(model.recorded.filter(({ name }) => name === 'issues.search').slice(-3).map(({ input }) => input), [
+    { project: project.id, cursor: null, query: { statusIds: [80], handlerIds: [-1, -2], categories: ['Login'], sort: 'priority', search: 'query', full: true } },
+    { project: project.id, cursor: null, query: { savedFilterId: '12', full: true } },
+    { project: project.id, cursor: '2', query: { savedFilterId: '12', full: true } },
+  ])
   model.dispose()
 })
 
@@ -441,4 +657,17 @@ test('a same-project workspace switch keeps an issue that is loading', async () 
   assert.equal(model.state.detail?.id, detail.id)
   assert.equal(model.recorded.filter(({ name }) => name === 'issues.detail').length, 1)
   model.dispose()
+})
+
+test('catalog options combine explicit statuses, people, versions and custom fields without a conflicting scope', () => {
+  const fields = searchFields(catalog, { scope: 'open' }, key => key)
+  const status = fields.find(field => field.key === 'statusIds')
+  assert.deepEqual(status?.change(['50', '80']), { statusIds: [50, 80] })
+  const people = fields.find(field => field.key === 'handlerIds')
+  assert.deepEqual(people?.options.map(option => option.id), ['-1', '-2', '7'])
+  assert.deepEqual(people?.change(['-2', '7']), { scope: 'open', handlerIds: [-2, 7] })
+  assert.deepEqual(fields.find(field => field.key === 'targetVersions')?.change(['1.2']), { scope: 'open', targetVersions: ['1.2'] })
+  assert.deepEqual(fields.find(field => field.key === 'custom:5')?.change(['Yes']), {
+    scope: 'open', customFields: [{ id: '5', values: ['Yes'] }],
+  })
 })

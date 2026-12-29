@@ -299,10 +299,6 @@ export const getProject = (connection: Connection, project: ResourceId, request:
   mantisRequest(connection, `/projects/${id(project)}`, parseProjects, request);
 export const getConfig = (connection: Connection, option: string, project: ResourceId, request: Fetch = fetch) =>
   mantisRequest(connection, `/config?${query({ option, project_id: project })}`, parseConfig, request);
-export const listIssues = (connection: Connection, options: Query = {}, request: Fetch = fetch) => {
-  const params = query(options);
-  return mantisRequest(connection, `/issues${params ? `?${params}` : ''}`, parseIssues, request);
-};
 export const getIssue = (connection: Connection, issue: ResourceId, request: Fetch = fetch) =>
   mantisRequest(connection, `/issues/${id(issue)}`, parseIssues, request);
 export const getIssueFile = (connection: Connection, issue: ResourceId, file: ResourceId, request: Fetch = fetch) =>

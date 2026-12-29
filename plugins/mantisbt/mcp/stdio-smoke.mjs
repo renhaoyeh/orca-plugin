@@ -71,13 +71,35 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   const soapBodies = []
   const projectUsers = [account]
   const statuses = [{ id: 10, name: 'new', label: 'New' }, { id: 80, name: 'resolved', label: 'Resolved' }]
-  const settings = { status_enum_string: statuses, handle_bug_threshold: 40, bug_resolved_status_threshold: 80 }
+  const settings = { status_enum_string: statuses, handle_bug_threshold: 40, bug_resolved_status_threshold: 80,
+    priority_enum_string: '30:normal', severity_enum_string: '50:minor', resolution_enum_string: '10:open' }
   const issueEtag = '"issue-42"'
   const fixture = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost')
     requests.push({ method: request.method, path: url.pathname, query: url.searchParams, auth: request.headers.authorization })
     if (request.method === 'POST' && url.pathname === soapPath) {
-      soapBodies.push(await readText(request))
+      const body = await readText(request)
+      soapBodies.push(body)
+      const method = body.match(/<(?:[\w-]+:)?(mc_\w+)\b/)?.[1]
+      if (method?.startsWith('mc_filter_')) {
+        const header = '<item><id>42</id><summary>Login redirect</summary><project>12</project><status>80</status>' +
+          '<priority>30</priority><severity>50</severity><category>Web</category><handler/><reporter>7</reporter>' +
+          '<last_updated>2026-01-02T12:00:00Z</last_updated><notes_count>1</notes_count></item>'
+        const firstPage = body.includes('paged search') && /<page_number[^>]*>1<\/page_number>/.test(body)
+        const headers = firstPage ? Array.from({ length: 50 }, (_, i) =>
+          header.replace('<id>42</id>', `<id>${i + 100}</id>`)).join('') : header
+        const rows = {
+          mc_filter_search_issue_headers: body.includes('<handler_id') ? '' : headers,
+          mc_filter_search_issue_ids: '<item>42</item><item>43</item>',
+          mc_filter_search_issues: '<item><id>42</id><project><id>12</id></project><summary>Login redirect</summary>' +
+            '<status><id>80</id></status><date_submitted>2026-01-01</date_submitted><description>Private</description></item>',
+          mc_filter_get: '<item><id>9</id><name>Review</name></item>',
+          mc_filter_get_issue_headers: header,
+        }
+        response.setHeader('content-type', 'text/xml; charset=utf-8')
+        response.end(envelope(`<m:${method}Response><return>${rows[method] ?? ''}</return></m:${method}Response>`))
+        return
+      }
       const items = projectUsers.map(({ id, name, real_name }) =>
         `<item><id>${id}</id><name>${name}</name><real_name>${real_name}</real_name></item>`).join('')
       response.setHeader('content-type', 'text/xml; charset=utf-8')
@@ -131,7 +153,9 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
       '/api/rest/users/me': account,
       '/api/rest/projects': { projects: [{ id: 12, name: 'Demo', subprojects: [{ id: 13, name: 'Product' }] }] },
       '/api/rest/config': { configs: [{ option, value: settings[option] }] },
-      '/api/rest/issues': { issues: Array.from({ length: 20 }, (_, i) => ({ ...issue, id: i + 40 })) },
+      '/api/rest/projects/12': { projects: [{ id: 12, name: 'Demo', categories: [{ name: 'Web' }],
+        custom_fields: [{ field: { id: 3, name: 'Release' },
+          possible_values: Array.from({ length: 31 }, (_, i) => 'R' + i).join('|') }] }] },
       '/api/rest/issues/42': { issues: [issue] },
     }
     if (!fixtures[url.pathname]) response.statusCode = 404
@@ -188,11 +212,12 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   await client.connect(makeTransport())
   const { tools } = await client.listTools()
   assert.deepEqual(tools.map(tool => tool.name), [
-    'get_current_issue', 'list_projects', 'list_issues', 'get_issue', 'list_issue_statuses', 'list_issue_assignees',
+    'get_current_issue', 'list_projects', 'list_issues', 'count_issues', 'list_filters', 'list_project_fields',
+    'get_issue', 'list_issue_statuses', 'list_issue_assignees',
     'update_issue', 'add_issue_comment', 'edit_issue_comment', 'delete_issue_comment',
   ])
-  assert.ok(tools.slice(0, 6).every(tool => tool.annotations.readOnlyHint))
-  for (const tool of tools.slice(6)) {
+  assert.ok(tools.slice(0, 9).every(tool => tool.annotations.readOnlyHint))
+  for (const tool of tools.slice(9)) {
     assert.equal(tool.annotations.readOnlyHint, false)
     assert.equal(tool.annotations.destructiveHint, tool.name !== 'add_issue_comment')
     assert.equal(tool.annotations.idempotentHint, false)
@@ -205,12 +230,52 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   }
   assert.deepEqual((await callTool('list_projects', { query: 'Demo Product' })).projects,
     [{ id: '13', name: 'Product', parent: 'Demo' }])
-  assert.deepEqual(await callTool('list_issues', { project_id: 12, assigned_to_me: true }),
-    { issues: [], next_page: 2 })
-  const page = await callTool('list_issues', { project_id: '12', page: 2, include_resolved: true })
+  const mine = await callTool('list_issues', { project_id: 12, assigned_to_me: true, reporter_ids: [-1] })
+  assert.deepEqual(mine, { issues: [], next_page: null })
+  const mineXml = soapBodies.find(xml => xml.includes('mc_filter_search_issue_headers'))
+  assert.match(mineXml, /<handler_id\b[^>]*>\s*<item[^>]*>7<\/item>/)
+  assert.match(mineXml, /<reporter_id\b[^>]*>\s*<item[^>]*>7<\/item>/)
+  assert.match(mineXml, /<status_id\b[^>]*>\s*<item[^>]*>10<\/item>/)
+  const page = await callTool('list_issues', { project_id: '12', include_resolved: true, search: 'Login & redirect' })
   assert.equal(page.issues[0].resolved, true)
-  assert.equal(requests.find(item => item.query.get('filter_id') === 'assigned').query.get('page'), '1')
-  assert.ok(requests.some(item => item.query.get('page') === '2'))
+  assert.equal(page.issues[0].title, 'Login redirect')
+  assert.equal(page.issues[0].custom_fields, undefined)
+  assert.equal(page.next_page, null)
+  const searchXml = soapBodies.find(xml => xml.includes('Login &amp; redirect'))
+  assert.match(searchXml, /mc_filter_search_issue_headers/)
+  assert.doesNotMatch(searchXml, /<(hide_)?status_id\b/)
+  assert.deepEqual(await callTool('count_issues', { project_id: 12, status_ids: [80] }), { count: 2 })
+  assert.match(soapBodies.find(xml => xml.includes('mc_filter_search_issue_ids')), /<status_id\b[^>]*>\s*<item[^>]*>80<\/item>/)
+  const multi = await callTool('list_issues', { project_ids: [12, 13], scope: 'all' })
+  assert.equal(multi.project_id, '12')
+  assert.deepEqual(multi.next_project_ids, ['13'])
+  assert.equal(multi.next_page, 1)
+  const paged = { project_ids: [12, 13], search: 'paged search' }
+  const first = await callTool('list_issues', paged)
+  assert.equal(first.next_page, 2)
+  assert.deepEqual(first.next_project_ids, ['12', '13'])
+  const second = await callTool('list_issues', { ...paged, project_ids: first.next_project_ids, page: first.next_page })
+  assert.deepEqual(second.issues.map(row => row.id), ['42'])
+  assert.deepEqual(second.next_project_ids, ['13'])
+  assert.equal(second.next_page, 1)
+  assert.deepEqual(await callTool('count_issues', { project_ids: [12, 13], scope: 'all' }),
+    { count: 4, projects: [{ project_id: '12', count: 2 }, { project_id: '13', count: 2 }] })
+  assert.deepEqual(await callTool('list_filters', { project_id: 12 }),
+    { filters: [{ id: '9', name: 'Review' }], next_page: null })
+  assert.equal((await callTool('list_issues', { project_id: 12, saved_filter_id: 9 })).issues[0].id, '42')
+  assert.ok(soapBodies.some(xml => xml.includes('mc_filter_get_issue_headers')))
+  const catalog = await callTool('list_project_fields', { project_id: 12 })
+  assert.equal(catalog.resolved_threshold, 80)
+  assert.deepEqual(catalog.categories, ['Web'])
+  assert.equal(catalog.custom_fields[0].truncated, true)
+  assert.deepEqual(await callTool('list_project_fields', { project_id: 12, custom_field_id: 3, page: 2 }),
+    { id: '3', name: 'Release', choices: ['R30'], next_page: null })
+  const full = await callTool('list_issues', { project_id: 12, statuses: ['Resolved'], full: true })
+  assert.equal(full.issues[0].created_at, '2026-01-01')
+  assert.equal(full.issues[0].description, undefined)
+  assert.match(soapBodies.find(xml => xml.includes('mc_filter_search_issues')), /<status_id\b[^>]*>\s*<item[^>]*>80<\/item>/)
+  assert.equal((await client.callTool({ name: 'list_issues', arguments: { project_id: 12, statuses: ['missing'] } })).isError, true)
+  soapBodies.length = 0
   const detail = await callTool('get_issue', { issue_id: 42 })
   assert.equal(detail.description, issue.description)
   assert.equal(detail.comments[0].text, 'Updated')
@@ -417,6 +482,19 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   const invalid = await client.callTool({ name: 'get_issue', arguments: { issue_id: '../42' } })
   assert.equal(invalid.isError, true)
   for (const [name, args] of [
+    ['list_issues', {}],
+    ['list_issues', { project_id: 12, project_ids: [13] }],
+    ['count_issues', { project_ids: [12, '12'] }],
+    ['list_issues', { project_id: 12, statusIds: [10] }],
+    ['list_issues', { project_id: 12, status_ids: [10], statuses: ['New'] }],
+    ['list_issues', { project_id: 12, handler_ids: [-2], assigned_to_me: true }],
+    ['count_issues', { project_id: 12, scope: 'all', include_resolved: false }],
+    ['count_issues', { project_id: 12, saved_filter_id: 9, search: 'ignored' }],
+    ['list_issues', { project_ids: [12, 13], saved_filter_id: 9 }],
+    ['list_issues', { project_id: 12, direction: 'DESC' }],
+    ['count_issues', { project_id: 12, created_from: '2026-02-29' }],
+    ['count_issues', { project_id: 12, updated_from: '2026-01-01', updated_to: '2025-01-01' }],
+    ['count_issues', { project_id: 12, custom_fields: [{ id: 3, values: [] }] }],
     ['list_issue_statuses', {}],
     ['list_issue_assignees', {}],
     ['list_issue_assignees', { issue_id: 42, page: 0 }],

@@ -1,31 +1,50 @@
 import type { PluginRequestArgs, PluginRequestOutput, PluginRequests } from 'orca/host'
-import type { ConnectionState, EditorIssue, FieldLayout, FieldOption, Project, Issue, IssueDetail, Page, SidebarIssue } from './protocol'
+import type { ConnectionState, EditorIssue, FieldLayout, FieldOption, Project, Page, Issue, IssueDetail, SidebarIssue } from './protocol'
+import type { SearchCatalog, SearchQuery } from './search-types'
 
-export const filterFields = {
-  reporter: 'Reporter', assignee: 'Assignee', status: 'Status', category: 'Category', priority: 'Priority', severity: 'Severity',
-} as const
-export type FilterKey = keyof typeof filterFields
-type Filters = Partial<Record<FilterKey, string[]>>
-export function filterValue(issue: Issue, key: FilterKey) {
-  return (key === 'status' ? issue.section || issue.status : issue[key]) || ''
+export type Filters = Omit<SearchQuery, 'search' | 'full'>
+
+function preset(tab: 'mine' | 'all'): Filters {
+  return tab === 'mine' ? { scope: 'open', handlerIds: [-1] } : { scope: 'all' }
+}
+
+export function needsFullList(layout: FieldLayout) {
+  return !!layout.list?.some(({ id, visible }) => visible &&
+    (id.startsWith('custom:') || ['due', 'createdAt', 'reproducibility', 'tags', 'subtasks'].includes(id)))
 }
 
 type Request = <K extends keyof PluginRequests>(name: K, ...args: PluginRequestArgs<K>) => Promise<PluginRequestOutput<K>>
 
-export function createPanelState(request: Request, changed: () => void, { editor = false, projectSearchChanged = changed } = {}) {
+const batchSize = 50
+
+function issueCache(project: string, query: SearchQuery) {
+  return {
+    project, query, rows: new Map<string, Issue>(), visited: new Set<string | null>(),
+    cursor: null as string | null, ahead: new Map<string, Page<Issue>>(), ids: new Set<string>(),
+    dense: !query.savedFilterId && !query.customFields?.length,
+  }
+}
+
+export function createPanelState(request: Request, changed: () => void, { editor = false, projectSearchChanged = changed, pageSize = 50 } = {}) {
   const state = {
-    config: null as ConnectionState | null, settings: false, busy: false, problem: '', paginationFailed: false, status: '',
+    config: null as ConnectionState | null, settings: false, busy: false, problem: '', status: '',
     server: '', token: '', projects: [] as Project[], project: null as Project | null, picker: false, projectQuery: '',
     projectLoading: false, projectProblem: '',
     issues: [] as Issue[], next: null as string | null, query: '', tab: 'mine' as 'mine' | 'all',
     detailId: '', detail: null as IssueDetail | null, detailLoading: false, children: [] as Issue[],
     history: [] as { detail: IssueDetail; children: Issue[] }[],
     collapsedSections: new Set<string>(),
-    filters: {} as Filters, filtersOpen: false,
+    filters: preset('mine'), filtersOpen: editor, catalog: null as SearchCatalog | null, catalogProblem: '',
+    listLoading: false, listProblem: '', full: false,
+    page: 1, pageSize,
+    total: null as number | null, counting: false, countProblem: '',
     fieldEditor: false, fieldLayout: {} as FieldLayout, fieldCatalog: null as FieldOption[] | null,
-    fetchingAll: false, fetchPages: 0,
   }
-  const cache = new Map<string, Page<Issue>>()
+  let listVersion = 0
+  let catalogVersion = 0
+  let cache: ReturnType<typeof issueCache> | undefined
+  let target = { page: 1, size: pageSize }
+  let issueTimer: ReturnType<typeof setTimeout> | undefined
   let generation = 0
   let workspace: string | null | undefined
   let searchTimer: ReturnType<typeof setTimeout> | undefined
@@ -33,8 +52,6 @@ export function createPanelState(request: Request, changed: () => void, { editor
   let workspaceChanged = false
   let pendingSidebarIssue: SidebarIssue | undefined
   let connectionChanged = false
-  let stopFetching = false
-  const pageKey = (project: string) => JSON.stringify([project, state.tab])
 
   function patch(values: Partial<typeof state>, notify = changed) {
     Object.assign(state, values)
@@ -90,20 +107,156 @@ export function createPanelState(request: Request, changed: () => void, { editor
     patch({ picker: false, projectLoading: false, projectProblem: '' })
   }
 
-  async function loadIssues(current: () => boolean, more = false) {
+  function clearList() {
+    clearTimeout(issueTimer)
+    listVersion++
+    cache = undefined
+    patch({
+      issues: [], page: 1, next: null, total: null, counting: false, countProblem: '',
+      listLoading: false, listProblem: '',
+    })
+  }
+
+  function resetSearch(tab = state.tab) {
+    clearList()
+    catalogVersion++
+    catalogPending = false
+    patch({
+      tab, filters: preset(tab), query: '', full: false, filtersOpen: editor, catalog: null, catalogProblem: '',
+      collapsedSections: new Set(),
+    })
+  }
+
+  let catalogPending = false
+  async function loadCatalog() {
     const project = state.project?.id
     if (!project) return
-    const key = pageKey(project)
-    const cached = cache.get(key)
-    if (!more && cached) {
-      patch({ issues: cached.items, next: cached.next })
-      return
+    const version = ++catalogVersion
+    catalogPending = true
+    patch({ catalogProblem: '' })
+    try {
+      const catalog = await request('issues.catalog', { project })
+      if (version === catalogVersion) patch({ catalog })
+    } catch (error) {
+      if (version === catalogVersion) patch({ catalogProblem: error instanceof Error ? error.message : String(error) })
+    } finally {
+      if (version === catalogVersion) catalogPending = false
     }
-    const page = await request('issues.list', { project, cursor: more ? state.next : null, tab: state.tab })
-    if (!current()) return
-    const items = more ? [...new Map([...state.issues, ...page.items].map(issue => [issue.id, issue])).values()] : page.items
-    cache.set(key, { items, next: page.next })
-    patch({ issues: items, next: page.next })
+  }
+
+  function currentQuery() {
+    const query: SearchQuery = { ...state.filters }
+    if (state.query.trim()) query.search = state.query.trim()
+    if (state.full || needsFullList(state.fieldLayout)) query.full = true
+    return query
+  }
+
+  async function countMatches() {
+    const list = cache
+    if (!list?.cursor || state.counting || state.total !== null) return
+    patch({ counting: true, countProblem: '' })
+    try {
+      const total = await request('issues.count', { project: list.project, query: list.query })
+      if (cache !== list || !list.cursor) return
+      const matches = Math.max(total, list.rows.size)
+      patch({ total: matches, counting: false, next: matches <= state.page * state.pageSize ? null : state.next })
+    } catch (error) {
+      if (cache === list && list.cursor) patch({ counting: false, countProblem: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  function loadIssues() {
+    clearList()
+    if (!state.project) return
+    cache = issueCache(state.project.id, currentQuery())
+    return navigate(1)
+  }
+
+  async function navigate(destination: number, size = state.pageSize) {
+    const list = cache
+    if (!list) return
+    if (state.total !== null) destination = Math.min(destination, Math.max(1, Math.ceil(state.total / size)))
+    const version = ++listVersion
+    target = { page: destination, size }
+    const { project, query, rows, visited, ahead, ids } = list
+    const end = destination * size
+    const start = end - size
+    patch({ listLoading: true, listProblem: '' })
+
+    const read = async (cursor: string | null) => {
+      const saved = cursor && ahead.get(cursor)
+      if (saved) return saved
+      const batch = await request('issues.search', { project, cursor, query })
+      if (version !== listVersion) return
+      if (batch.next && (batch.next === cursor || visited.has(batch.next))) throw Error('MantisBT returned a repeated page. Try refreshing.')
+      if (batch.next && batch.items.length !== batchSize) list.dense = false
+      for (const issue of batch.items) {
+        if (ids.has(issue.id)) list.dense = false
+        ids.add(issue.id)
+      }
+      if (cursor) ahead.set(cursor, batch)
+      return batch
+    }
+
+    try {
+      // Only unfiltered, full SOAP batches have a predictable offset.
+      const total = state.total
+      if (list.dense && list.cursor && total !== null && start < total && start >= rows.size + batchSize) {
+        const items: Issue[] = []
+        const offset = Math.floor(start / batchSize) * batchSize
+        for (let pos = offset; pos < Math.min(end, total); pos += batchSize) {
+          const batch = await read(String(pos / batchSize + 1))
+          if (!batch || version !== listVersion) return
+          if (batch.items.length !== Math.min(batchSize, total - pos) || (!batch.next && pos + batchSize < total)) list.dense = false
+          if (!list.dense) break
+          items.push(...batch.items)
+        }
+        if (list.dense) {
+          patch({ page: destination, pageSize: size, issues: items.slice(start - offset, end - offset),
+            next: end < total ? String(destination + 1) : null })
+          return
+        }
+      }
+
+      while ((!visited.size || list.cursor) && rows.size < end) {
+        const cursor = list.cursor
+        const batch = await read(cursor)
+        if (!batch || version !== listVersion) return
+        visited.add(cursor)
+        if (cursor) ahead.delete(cursor)
+        for (const issue of batch.items) rows.set(issue.id, issue)
+        list.cursor = batch.next
+      }
+      const page = Math.min(destination, Math.max(1, Math.ceil(rows.size / size)))
+      const last = page * size
+      const issues = [...rows.values()]
+      const next = rows.size > last ? String(page + 1) : list.cursor
+      patch({
+        page, pageSize: size, issues: issues.slice(last - size, last),
+        next: state.total !== null && state.total <= last && rows.size <= last ? null : next,
+        ...(!list.cursor ? { total: rows.size, counting: false, countProblem: '' } : {}),
+      })
+      if (page === 1 && !state.countProblem) void countMatches()
+    } catch (error) {
+      if (version === listVersion) patch({ listProblem: error instanceof Error ? error.message : String(error) })
+    } finally {
+      if (version === listVersion) patch({ listLoading: false })
+    }
+  }
+
+  function setQuery(query: string, defer = false) {
+    if (state.filters.savedFilterId) return
+    patch({ query })
+    if (!defer) return loadIssues()
+    clearList()
+    patch({ listLoading: true })
+    issueTimer = setTimeout(() => void loadIssues(), 350)
+  }
+
+  function applyFilters(filters: Filters) {
+    if (filters.savedFilterId) patch({ query: '', filters: { savedFilterId: filters.savedFilterId } })
+    else patch({ filters })
+    return loadIssues()
   }
 
   function fieldProject() {
@@ -118,8 +271,9 @@ export function createPanelState(request: Request, changed: () => void, { editor
   }
 
   async function loadProject(current: () => boolean) {
-    const results = await Promise.allSettled([loadIssues(current), loadFieldLayout(current)])
-    for (const result of results) if (result.status === 'rejected') throw result.reason
+    if (state.filtersOpen && !state.catalog && !catalogPending) void loadCatalog()
+    await loadFieldLayout(current)
+    if (current()) await loadIssues()
   }
 
   function selectionContext() {
@@ -170,7 +324,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
       const reason = detail.reason
       if (!(reason instanceof Error) || reason.message !== 'This issue was resolved or deleted in MantisBT.') throw reason
       patch({ detailId: '' })
-      await Promise.all([saveSelection(null, id), editor ? loadIssues(current) : undefined])
+      await Promise.all([saveSelection(null, id), editor ? loadIssues() : undefined])
       if (current()) patch({ problem: reason.message })
     }
     if (layout.status === 'rejected') throw layout.reason
@@ -223,8 +377,9 @@ export function createPanelState(request: Request, changed: () => void, { editor
       if (!current()) return
       closeProjectPicker()
       const cleared = state.detailId ? saveSelection(null, state.detailId) : undefined
+      resetSearch()
       patch({
-        project: saved, query: '', issues: [], next: null, paginationFailed: false, collapsedSections: new Set(), filters: {},
+        project: saved,
         detailId: '', detail: null, children: [], history: [], fieldLayout: {}, fieldCatalog: null,
       })
       await Promise.all([restoreProject(current), cleared])
@@ -232,12 +387,11 @@ export function createPanelState(request: Request, changed: () => void, { editor
   }
 
   function selectTab(tab: typeof state.tab) {
-    if (state.tab === tab) return
     return run(async current => {
-      await request('view.save', { tab })
+      if (state.tab !== tab) await request('view.save', { tab })
       if (!current()) return
-      patch({ tab, issues: [], next: null })
-      await loadIssues(current)
+      patch({ tab })
+      await applyFilters(preset(tab))
     })
   }
 
@@ -283,7 +437,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
     })
     const saved = previousId ? saveSelection(previous?.detail.id ?? null, previousId) : undefined
     if (workspaceChanged) await reload()
-    else if (editor && previousId && !previous && state.project && !cache.has(pageKey(state.project.id))) await run(loadProject)
+    else if (editor && previousId && !previous && state.project && !cache) await run(loadProject)
     await saved
   }
 
@@ -294,12 +448,11 @@ export function createPanelState(request: Request, changed: () => void, { editor
     await run(async current => {
       const saved = await request('connection.save', { url, token })
       if (!current()) return
-      cache.clear()
+      resetSearch(saved.tab ?? 'mine')
       connectionChanged = true
       patch({
         config: saved, server: saved.url, token: '', status: 'Saved', project: saved.binding ?? null,
-        query: '', issues: [], next: null,
-        detailId: '', detail: null, children: [], history: [], collapsedSections: new Set(), filters: {}, fieldEditor: false, fieldLayout: {}, fieldCatalog: null,
+        detailId: '', detail: null, children: [], history: [], fieldEditor: false, fieldLayout: {}, fieldCatalog: null,
       })
       if (!state.settings) await loadConnection(current)
     })
@@ -342,12 +495,11 @@ export function createPanelState(request: Request, changed: () => void, { editor
         return
       }
       closeProjectPicker()
-      cache.clear()
+      resetSearch(saved.tab ?? 'mine')
       patch({
         config: saved, server: saved.url, settings: editor && !saved.configured, token: '', status: '', project: saved.binding ?? null,
-        tab: saved.tab ?? 'mine',
-        detailId: '', detail: null, issues: [], next: null, query: '', children: [], history: [], collapsedSections: new Set(),
-        filters: {}, fieldEditor: false, fieldLayout: {}, fieldCatalog: null,
+        detailId: '', detail: null, children: [], history: [],
+        fieldEditor: false, fieldLayout: {}, fieldCatalog: null,
       })
       const issueId = issue && issue.source === saved.editorSource && issue.project === saved.binding?.id ? issue.id : undefined
       if (saved.configured) await loadConnection(current, issueId)
@@ -366,7 +518,6 @@ export function createPanelState(request: Request, changed: () => void, { editor
       patch({ config: null, busy: false, project: null, detailId: '', detail: null, detailLoading: false, children: [], history: [] })
       return reload()
     }
-    if (workspaceChanged && state.fetchingAll) stopFetching = true
     if (workspaceChanged && !state.settings) {
       closeProjectPicker()
       void reload()
@@ -392,46 +543,30 @@ export function createPanelState(request: Request, changed: () => void, { editor
     return run(async current => {
       const saved = await request('connection.remove')
       if (!current()) return
-      cache.clear()
+      resetSearch(saved.tab ?? 'mine')
       patch({
-        config: saved, server: saved.url, token: '', status: 'Token cleared', project: null, issues: [], next: null,
-        detailId: '', detail: null, children: [], history: [], query: '',
-        filters: {}, fieldEditor: false, fieldLayout: {}, fieldCatalog: null,
+        config: saved, server: saved.url, token: '', status: 'Token cleared', project: null,
+        detailId: '', detail: null, children: [], history: [],
+        fieldEditor: false, fieldLayout: {}, fieldCatalog: null,
       })
-    })
-  }
-
-  function fetchAll() {
-    if (state.tab !== 'all' || !state.project || !state.next) return
-    return run(async current => {
-      stopFetching = false
-      patch({ fetchingAll: true, fetchPages: 0 })
-      const visited = new Set<string>()
-      try {
-        while (current() && !stopFetching && state.next) {
-          if (visited.has(state.next)) throw Error('MantisBT returned a repeated page. Try refreshing.')
-          visited.add(state.next)
-          await loadIssues(() => current() && !stopFetching, true)
-          if (current() && !stopFetching) patch({ fetchPages: state.fetchPages + 1 })
-        }
-      } catch (error) {
-        if (!stopFetching) throw error
-      } finally {
-        if (current()) patch({ fetchingAll: false })
-      }
     })
   }
 
   return {
     state, reload, onWorkspace, chooseProject, closeProjectPicker, bindProject, searchProjects, selectTab, openTask, followSidebarIssue, back,
     toggleSettings, editServer, editToken, saveToken, disconnect,
-    setQuery: (query: string) => patch({ query }),
-    toggleFilters: () => patch({ filtersOpen: !state.filtersOpen }),
-    clearFilters: () => patch({ filters: {} }),
-    toggleFilter(key: FilterKey, value: string) {
-      const selected = new Set(state.filters[key])
-      if (!selected.delete(value)) selected.add(value)
-      patch({ filters: { ...state.filters, [key]: [...selected] } })
+    setQuery, applyFilters, loadCatalog, countMatches,
+    toggleFilters() {
+      patch({ filtersOpen: !state.filtersOpen })
+      if (state.filtersOpen && !state.catalog && !catalogPending) return loadCatalog()
+    },
+    clearFilters() {
+      patch({ query: '' })
+      return applyFilters(preset(state.tab))
+    },
+    setFull(full: boolean) {
+      patch({ full })
+      return loadIssues()
     },
     openFields,
     closeFields: () => patch({ fieldEditor: false, problem: '' }),
@@ -439,7 +574,10 @@ export function createPanelState(request: Request, changed: () => void, { editor
       const input = fieldProject()
       if (!input) return
       const fieldLayout = await request('fields.save', { ...input, layout })
-      if (current()) patch({ fieldLayout, fieldEditor: false })
+      if (!current()) return
+      const reloadList = needsFullList(state.fieldLayout) !== needsFullList(fieldLayout)
+      patch({ fieldLayout, fieldEditor: false })
+      if (cache && reloadList) await loadIssues()
     }),
     toggleSection(section: string) {
       if (!state.collapsedSections.delete(section)) state.collapsedSections.add(section)
@@ -448,22 +586,31 @@ export function createPanelState(request: Request, changed: () => void, { editor
     refresh: ({ includeList = false } = {}) => run(async current => {
       await request('data.refresh')
       if (!current()) return
-      cache.clear()
-      patch({ fieldCatalog: null, paginationFailed: false })
+      const refreshCatalog = state.filtersOpen || !!state.catalog
+      catalogVersion++
+      catalogPending = false
+      patch({ fieldCatalog: null, catalogProblem: '' })
+      if (refreshCatalog) void loadCatalog()
       const results = await Promise.allSettled([
         loadCurrent(current), includeList && state.detailId ? loadProject(current) : undefined,
         state.picker && state.project ? searchProjects(state.projectQuery, true) : undefined,
       ])
       for (const result of results) if (result.status === 'rejected') throw result.reason
     }),
-    more: () => run(async current => {
-      patch({ paginationFailed: false })
-      try { await loadIssues(current, true) }
-      catch (error) { patch({ paginationFailed: true }); throw error }
-    }),
-    fetchAll,
-    stopFetchAll: () => { stopFetching = true },
+    goToPage(page: number) {
+      if (Number.isSafeInteger(page) && page > 0) return navigate(page)
+    },
+    setPageSize(size: number) {
+      if (!Number.isSafeInteger(size) || size <= 0) return
+      if (!cache) patch({ pageSize: size })
+      else return navigate(1, size)
+    },
+    retry: () => navigate(target.page, target.size),
     dispose() {
+      clearTimeout(issueTimer)
+      listVersion++
+      cache = undefined
+      catalogVersion++
       cancelProjectSearch()
       pendingSidebarIssue = undefined
       state.server = state.config?.url ?? ''

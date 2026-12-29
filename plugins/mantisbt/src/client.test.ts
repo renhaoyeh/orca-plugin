@@ -17,32 +17,12 @@ test('project search flattens and deduplicates nested subprojects', async () => 
   assert.equal(result.items[0].id, '13'); assert.equal(result.items[0].workspaceName, 'Main')
   assert.equal(projectReads, 1)
 })
-test('All uses the server resolved threshold, exact project membership and original 20-row pagination; typed metadata survives', async () => {
-  const api = mantisClient(config(), async value => {
-    const url = new URL(value)
-    if (!url.pathname.endsWith('/issues')) return json(auxiliary(url))
-    assert.equal(url.searchParams.get('page_size'), '20'); assert.equal(url.searchParams.get('page'), '1')
-    return json({ issues: [row(), row(43, 60), row(44, 45, 13), ...Array.from({ length: 17 }, (_, i) => row(100 + i, 60))] })
-  })
-  const page = await api.issues('12', null, 'all')
-  assert.equal(page.next, '2'); assert.equal(page.items.length, 1)
-  const item = page.items[0]
-  assert.equal(item.priorityId, 50); assert.equal(item.severity, 'major'); assert.equal(item.category, 'Login')
-  assert.equal(item.reporter, 'reporter'); assert.equal(item.viewStatus, 'private'); assert.deepEqual(item.tags, ['regression'])
-  assert.match(item.customFields[0].displayValue, /^\d{4}-\d{2}-\d{2}$/)
-  await assert.rejects(api.issues('../12', null, 'all'), /Invalid/)
-  await assert.rejects(api.issues('12', 'bad', 'all'), /Invalid/)
-})
-test('Mine sends assigned filter and traverses even a fully resolved first page', async () => {
-  let pages = 0
-  const api = mantisClient(config(), async value => {
-    const url = new URL(value)
-    if (!url.pathname.endsWith('/issues')) return json(auxiliary(url))
-    assert.equal(url.searchParams.get('filter_id'), 'assigned'); pages++
-    return json({ issues: pages === 1 ? Array.from({ length: 20 }, (_, i) => row(i + 1, 60)) : [row(99)] })
-  })
-  assert.deepEqual((await api.issues('12', null, 'mine')).items.map(item => item.id), ['99'])
-  assert.equal(pages, 2)
+test('search rejects invalid projects and cursors before sending a request', async () => {
+  let calls = 0
+  const api = mantisClient(config(), async () => { calls++; return json({}) })
+  await assert.rejects(api.searchIssues('../12', null, {}), /invalid|project/i)
+  await assert.rejects(api.searchIssues('12', 'bad', {}), /invalid|cursor|page/i)
+  assert.equal(calls, 0)
 })
 test('internal details retain notes, steps, custom fields, sorted comments and parent/child relationships', async () => {
   const api = mantisClient(config(), async value => {
@@ -52,6 +32,13 @@ test('internal details retain notes, steps, custom fields, sorted comments and p
     return json({ issues: [{ ...row(id, id === 45 ? 60 : 45), description: id === 44 ? 'D'.repeat(16001) : 'Description', steps_to_reproduce: 'Open login', additional_information: 'Windows', notes: [{ id: 2, text: 'Later', created_at: '2020-01-02', reporter: { name: 'Reporter' } }, { id: 1, text: 'Earlier', created_at: '2020-01-01' }], relationships: id === 42 ? [{ type: { name: 'child-of' }, issue: { id: 41, summary: 'Parent' } }, { type: { name: 'parent-of' }, issue: { id: 44 } }, { type: { name: 'parent-of' }, issue: { id: 45 } }] : [] }] })
   })
   const detail = await api.detail('42')
+  assert.equal(detail.priorityId, 50)
+  assert.equal(detail.severity, 'major')
+  assert.equal(detail.category, 'Login')
+  assert.equal(detail.reporter, 'reporter')
+  assert.equal(detail.viewStatus, 'private')
+  assert.deepEqual(detail.tags, ['regression'])
+  assert.match(detail.customFields[0].displayValue, /^\d{4}-\d{2}-\d{2}$/)
   assert.equal(detail.parent!.id, '41'); assert.equal(detail.subtasks, 2)
   assert.match(detail.description, /Steps to reproduce:\nOpen login/)
   assert.match(detail.description, /Additional information:\nWindows/)
@@ -60,10 +47,12 @@ test('internal details retain notes, steps, custom fields, sorted comments and p
   const longDetail = await api.detail('44')
   assert.equal(longDetail.description.length, 16000)
   assert.equal(longDetail.reproductionSteps, 'Open login')
+  assert.equal((await api.detail('45', { includeResolved: true })).completed, true)
   await assert.rejects(api.detail('45'), /resolved or deleted/)
 })
 test('deleted issues and unavailable server configuration are reported instead of silently inventing status thresholds', async () => {
   const api = mantisClient(config(), async value => new URL(value).pathname.includes('/issues/') ? new Response('', { status: 404 }) : json({ configs: [] }))
   await assert.rejects(api.detail('42'), /resolved or deleted/)
-  await assert.rejects(api.issues('12', null, 'all'), /resolved status setting|did not return/)
+  const missing = mantisClient(config(), async value => json(new URL(value).pathname.includes('/issues/') ? { issues: [row()] } : { configs: [] }))
+  await assert.rejects(missing.detail('42'), /resolved status setting|did not return/)
 })

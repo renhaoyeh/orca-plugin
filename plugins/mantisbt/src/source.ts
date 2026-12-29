@@ -11,7 +11,6 @@ type Field = ReturnType<typeof customField>;
 const configurations = new Map<string, Promise<number>>();
 const projectLists = new Map<string, ProjectCacheEntry>();
 const fieldDefinitions = new Map<string, Promise<Field[]>>();
-const pageSize = 20;
 const id = (value: ResourceId) => encodeURIComponent(String(value));
 
 export async function searchProjects(connection: Connection, query: string, request: Fetch = fetch) {
@@ -117,31 +116,6 @@ const normalize = (issue: Issue, connection: Connection, threshold: number) => {
   };
 };
 const listTask = <T extends ReturnType<typeof normalize>>(task: T) => ({ ...task, parent: task.parent?.name || null });
-
-async function issuesPage(connection: Connection, project: ResourceId, page: number, filter: string, request: Fetch, includeResolved = false) {
-  const [body, threshold] = await Promise.all([
-    mantisApi.listIssues(connection, { project_id: project, page_size: pageSize, page, filter_id: filter || null }, request),
-    resolvedThreshold(connection, project, request),
-  ]);
-  if (!body.issues) throw new Error('The server did not return MantisBT issues.');
-  const tasks = await Promise.all(body.issues.filter(issue => String(issue.project?.id) === String(project)).map(async issue =>
-    ({ ...normalize(issue, connection, threshold), customFields: await typedCustomFields(issue, connection, request) })));
-  return { tasks: (includeResolved ? tasks : tasks.filter(task => !task.completed)).map(listTask),
-  next: body.issues.length === pageSize ? page + 1 : null };
-}
-
-export async function projectTasksPage(connection: Connection, project: ResourceId, offset: string | number | null = null, request: Fetch = fetch, { assignedOnly = false, includeResolved = false } = {}) {
-  return issuesPage(connection, project, Number(offset) || 1, assignedOnly ? 'assigned' : '', request, includeResolved);
-}
-
-export async function myProjectTasks(connection: Connection, project: ResourceId, _workspace: ResourceId, request: Fetch = fetch) {
-  const tasks: Awaited<ReturnType<typeof issuesPage>>['tasks'] = []; let page: number | null = 1;
-  do {
-    const result = await issuesPage(connection, project, page, 'assigned', request);
-    tasks.push(...result.tasks); page = result.next;
-  } while (page);
-  return tasks;
-}
 
 async function readIssue(connection: Connection, gid: ResourceId, request: Fetch) {
   gid = String(gid).replace(/^0+(?=\d)/, '');

@@ -4,7 +4,8 @@ import type { FieldLayout, FieldSurface, Issue, IssueDetail, SidebarIssue } from
 import { fieldOptions, isPmPriority, pmPriorityOptions, priorityColor, priorityKey, priorityLabel } from './fields'
 import { localeOf, translate, translateError } from './i18n'
 import { statusColor, issueNumber, priorityTone, fieldTone, dueTone, dateLabel } from './presentation'
-import { createPanelState, filterFields, filterValue, type FilterKey } from './panel-state'
+import { createPanelState, needsFullList } from './panel-state'
+import { dates, searchFields, sorts } from './search-panel'
 
 const icons = {
   refresh: 'M16 7a6 6 0 1 0 .5 5M16 3v4h-4',
@@ -139,7 +140,7 @@ function fieldContent(issue: Issue, id: string, surface: FieldSurface): (Node | 
   }
   if (id.startsWith('custom:')) {
     const field = issue.customFields?.find(field => field.id === id.slice(7))
-    if (!field) return []
+    if (!field || (surface === 'list' && !field.displayValue)) return []
     const { displayValue, type, color } = field
     if (/^for\s+(pm|rd|qa)$/i.test(field.name.trim()) && /^={2,}$/.test(displayValue.trim())) {
       const rule = element('span', 'field-divider')
@@ -321,15 +322,6 @@ function issueSplitter(workspace: HTMLElement) {
   return handle
 }
 
-function checkPagination() {
-  if (state.busy || state.problem || state.paginationFailed || screen !== 'tasks' || state.tab !== 'all' || !state.next || !main.clientHeight) return
-  const remaining = main.scrollHeight - main.scrollTop - main.clientHeight
-  if (remaining <= 96) void model.more()
-}
-main.addEventListener('scroll', checkPagination, { passive: true })
-window.addEventListener('resize', checkPagination, { passive: true })
-const paginationResize = new ResizeObserver(checkPagination)
-paginationResize.observe(main)
 document.querySelector('#app')!.append(bar, openError, error, editorWorkspace ?? main)
 
 function taskRow(issue: Issue, fromList = false) {
@@ -374,111 +366,357 @@ function taskRow(issue: Issue, fromList = false) {
   return row
 }
 
-const filterKeys: FilterKey[] = ['status', 'assignee', 'priority', 'severity', 'category', 'reporter']
+function dropdown(label: string) {
+  const select = element('select', 'filter-select')
+  select.setAttribute('aria-label', t(label))
+  select.title = t(label)
+  return select
+}
 
 function issueFilters() {
-  let active: FilterKey = 'status'
-  let values: string[] = []
-  let selected: string[] = []
-  const statuses = new Map<string, Issue>()
+  const scope = dropdown('Status scope')
+  const scopes = { open: 'Open', all: 'All statuses', resolved: 'Resolved and closed' }
+  const exact = new Option(t('Selected statuses'), 'exact')
+  exact.disabled = true
+  scope.append(...Object.entries(scopes).map(([id, label]) => new Option(t(label), id)), exact)
+  scope.onchange = () => {
+    const { statusIds, ...filters } = state.filters
+    const value = scope.value
+    if (value === 'all' || value === 'open' || value === 'resolved') void model.applyFilters({ ...filters, scope: value })
+  }
+
+  const sort = dropdown('Sort by')
+  sort.append(new Option(t('Default order'), ''), ...Object.entries(sorts).map(([id, label]) => new Option(t(label), id)))
+  sort.onchange = () => {
+    const next = { ...state.filters }
+    const value = sort.value
+    if (isSort(value)) {
+      next.sort = value
+      next.direction ??= 'DESC'
+    } else {
+      delete next.sort
+      delete next.direction
+    }
+    void model.applyFilters(next)
+  }
+  function isSort(value: string): value is keyof typeof sorts {
+    return Object.hasOwn(sorts, value)
+  }
+  const direction = button('view-button sort-direction', () =>
+    model.applyFilters({ ...state.filters, direction: state.filters.direction === 'ASC' ? 'DESC' : 'ASC' }))
+  const order = element('div', 'filter-order', sort, direction)
+  const full = element('input')
+  full.type = 'checkbox'
+  full.onchange = () => void model.setFull(full.checked)
+  const extra = element('label', 'filter-full', full, t('Full fields'))
+  extra.title = t('Load due dates and custom fields. This can take longer.')
+
+  const saved = dropdown('Saved filters')
+  saved.onchange = () => {
+    if (saved.value) void model.applyFilters({ savedFilterId: saved.value })
+    else void model.clearFilters()
+  }
+  let activeKey = ''
   const options = element('div', 'filter-values')
-  options.id = 'mantis-filter-options'
   options.setAttribute('role', 'group')
-  const search = searchField(t('Find an option'), () => {
-    options.scrollTop = 0
-    renderOptions()
-  })
+  const search = searchField(t('Find an option'), renderOptions)
+  const value = element('input', 'filter-select')
+  value.placeholder = t('Custom field value')
+  value.setAttribute('aria-label', value.placeholder)
+  const submit = element('button', 'view-button', t('Apply'))
+  const valueForm = element('form', 'filter-value-form', value, submit)
+  valueForm.onsubmit = event => {
+    event.preventDefault()
+    const active = fields.find(entry => entry.key === activeKey)
+    if (active) {
+      void model.applyFilters(active.change(value.value.trim() ? [value.value.trim()] : []))
+      popup.hidePopover()
+    }
+  }
+  let fields: ReturnType<typeof searchFields> = []
+  function renderOptions() {
+    const active = fields.find(entry => entry.key === activeKey)
+    const textField = active?.key.startsWith('custom:') && !active.options.length
+    valueForm.hidden = !textField
+    if (textField && active) {
+      value.type = 'type' in active && active.type === 'date' ? 'date' : 'text'
+      value.value = active.selected[0] ?? ''
+    }
+    search.form.hidden = options.hidden = !active || !!textField
+    dateGrid.hidden = !fields.length || activeKey !== 'dates'
+    if (!active) return
+    options.setAttribute('aria-label', active.label)
+    const query = search.input.value.trim().toLocaleLowerCase(locale)
+    const matches = active.options.filter(option => option.name.toLocaleLowerCase(locale).includes(query))
+    options.replaceChildren(...matches.map(({ id, name }) => {
+      const input = element('input')
+      input.type = 'checkbox'
+      input.dataset.focus = `filter-${active.key}-${id}`
+      input.checked = active.selected.includes(id)
+      input.onchange = () => {
+        const values = input.checked ? [...active.selected, id] : active.selected.filter(value => value !== id)
+        void model.applyFilters(active.change(values))
+      }
+      return element('label', '', element('span', 'filter-value', name), input)
+    }))
+    if (!matches.length) options.append(element('p', 'muted', t(query ? 'No matching filter options.' : 'No values')))
+  }
+  const dateGrid = element('div', 'filter-dates')
+  const dateInputs = new Map<keyof typeof dates, HTMLInputElement>()
+  for (const key of Object.keys(dates)) {
+    if (!isDateKey(key)) continue
+    const input = element('input', 'filter-select')
+    input.type = 'date'
+    input.onchange = () => {
+      if (!input.reportValidity()) return
+      const next = { ...state.filters }
+      if (input.value) next[key] = input.value
+      else delete next[key]
+      void model.applyFilters(next)
+    }
+    dateInputs.set(key, input)
+    dateGrid.append(element('label', '', t(dates[key]), input))
+  }
+  function isDateKey(key: string): key is keyof typeof dates {
+    return Object.hasOwn(dates, key)
+  }
+
   const reset = button('view-button', model.clearFilters, t('Reset filters'))
   reset.dataset.focus = 'reset-filters'
   const chips = element('div', 'filter-chips')
   const selection = element('div', 'filter-selection', chips, reset)
-  const tally = element('p', 'filter-footer muted')
-  tally.setAttribute('role', 'status')
-  const tabs = filterKeys.map(key => {
-    const tab = button('filter-tab', () => {
-      if (active === key) return
-      active = key
-      search.input.value = ''
-      options.scrollTop = 0
-      scheduleRender()
-    })
-    tab.setAttribute('aria-controls', options.id)
-    return { key, tab }
-  })
-  const categories = element('div', 'filter-categories', ...tabs.map(({ tab }) => tab))
-  categories.setAttribute('role', 'group')
-  categories.setAttribute('aria-label', t('Filter fields'))
-  const body = element('div', 'filter-controls', categories, search.form, options, tally)
+  const message = element('p', 'muted')
+  message.setAttribute('role', 'status')
+  const retry = button('view-button', model.loadCatalog, t('Retry'))
+  const basic = element('div', 'filter-grid')
+  const custom = element('div', 'filter-grid')
+  const noMatches = element('p', 'muted', t('No matching fields.'))
+  const find = searchField(t('Find a field'), renderGrid)
+  const customLabel = element('span')
+  const customGroup = element('details', 'filter-custom', element('summary', '', customLabel), custom)
+  customGroup.open = true
+  const pickers = element('div', 'filter-pickers', find.form, saved, extra)
+  const popupTitle = element('strong')
+  const dismiss = iconButton('close', t('Close'), () => popup.hidePopover())
+  const popup = element('div', 'filter-popup', element('div', 'filter-popup-heading', popupTitle, dismiss),
+    search.form, options, valueForm, dateGrid)
+  popup.popover = 'auto'
+  popup.setAttribute('role', 'dialog')
+  popup.id = 'field-options'
+  const body = element('div', 'filter-controls', message, retry, pickers, basic, customGroup, noMatches, popup)
   body.id = 'mantis-filter-panel'
-
-  function valueLabel(key: FilterKey, value: string) {
-    const label = element('span', 'filter-value', value || t('None'))
-    const issue = key === 'status' ? statuses.get(value) : undefined
-    if (value && issue) label.prepend(statusSwatch(issue))
-    return label
+  function selectedNames(entry: typeof fields[number]) {
+    return entry.selected.map(id => entry.options.find(option => option.id === id)?.name ?? id).join(', ')
   }
-
-  function renderOptions() {
-    const key = active
-    const query = search.input.value.trim().toLocaleLowerCase(locale)
-    const scroll = options.scrollTop
-    const filtered = values.filter(value => (value || t('None')).toLocaleLowerCase(locale).includes(query))
-    options.replaceChildren(...filtered.map(value => {
-      const input = element('input')
-      input.type = 'checkbox'
-      input.checked = selected.includes(value)
-      input.dataset.focus = `filter-${key}-${value}`
-      input.addEventListener('change', () => model.toggleFilter(key, value))
-      return element('label', '', valueLabel(key, value), input)
-    }))
-    if (!filtered.length) options.append(element('p', 'muted', t(query ? 'No matching filter options.' : 'No values')))
-    options.scrollTop = scroll
-  }
-
-  return {
-    selection, body,
-    update(matches: number, selectionCount: number) {
-      selection.hidden = !selectionCount
-      body.hidden = !state.filtersOpen
-      if (selection.hidden) chips.replaceChildren()
-      if (body.hidden && selection.hidden) return
-      if ((!body.hidden && active === 'status') || state.filters.status?.length) {
-        statuses.clear()
-        for (const issue of state.issues) {
-          const value = filterValue(issue, 'status')
-          if (!statuses.has(value)) statuses.set(value, issue)
-        }
-      }
-      if (!selection.hidden) chips.replaceChildren(...filterKeys.flatMap(key => (state.filters[key] ?? []).map(value => {
-        const chip = button('filter-chip', () => model.toggleFilter(key, value),
-          element('span', 'filter-chip-field', t(filterFields[key])), valueLabel(key, value), icon('close'))
-        chip.dataset.focus = `remove-filter-${key}-${value}`
-        chip.title = `${t('Remove filter')} · ${t(filterFields[key])} · ${value || t('None')}`
-        chip.setAttribute('aria-label', chip.title)
-        return chip
-      })))
-      if (body.hidden) return
-      tally.textContent = t(state.next ? '{count} of {total} loaded issues' : '{count} of {total} issues', {
-        count: matches, total: state.issues.length,
-      })
-      for (const { key, tab } of tabs) {
-        const count = state.filters[key]?.length ?? 0
-        tab.textContent = count ? `${t(filterFields[key])} (${count})` : t(filterFields[key])
-        tab.setAttribute('aria-pressed', String(active === key))
-      }
-      options.setAttribute('aria-label', t(filterFields[active]))
-      selected = state.filters[active] ?? []
-      values = [...new Set([...state.issues.map(issue => filterValue(issue, active)), ...selected])]
-        .sort((a, b) => a.localeCompare(b, locale, { numeric: true }))
-      search.form.hidden = values.length <= 7 && !search.input.value
+  function filterCell(key: string, label: string, selected: string, fallback = t('Any')) {
+    const caption = element('div', 'filter-caption', label)
+    const choice = button('filter-choice', () => {
+      activeKey = key
+      popupTitle.textContent = label
+      popup.setAttribute('aria-label', label)
+      search.input.value = ''
       renderOptions()
-    },
+      options.scrollTop = 0
+      popup.showPopover()
+      const box = choice.getBoundingClientRect()
+      const top = box.bottom + 4 + popup.offsetHeight <= innerHeight ? box.bottom + 4 : box.top - popup.offsetHeight - 4
+      popup.style.left = Math.max(6, Math.min(box.left, innerWidth - popup.offsetWidth - 6)) + 'px'
+      popup.style.top = Math.max(6, top) + 'px'
+      const target = !dateGrid.hidden ? dateInputs.get('createdFrom') : valueForm.hidden ? search.input : value
+      target?.focus({ preventScroll: true })
+    }, element('span', '', selected || fallback), icon('down'))
+    choice.classList.toggle('chosen', !!selected)
+    choice.setAttribute('aria-label', label + ' · ' + (selected || fallback))
+    choice.dataset.focus = 'grid-' + key
+    choice.setAttribute('aria-haspopup', 'dialog')
+    choice.setAttribute('aria-controls', popup.id)
+    return element('div', 'filter-cell', caption, choice)
   }
+  popup.addEventListener('toggle', () => {
+    if (popup.matches(':popover-open')) return
+    if (document.activeElement === document.body) {
+      body.querySelector<HTMLElement>(`[data-focus="grid-${CSS.escape(activeKey)}"]`)?.focus({ preventScroll: true })
+    }
+    activeKey = ''
+  })
+  function renderGrid() {
+    const term = find.input.value.trim().toLocaleLowerCase(locale)
+    const matches = (label: string) => label.toLocaleLowerCase(locale).includes(term)
+    const standard: HTMLElement[] = []
+    const listed: HTMLElement[] = []
+    const others: HTMLElement[] = []
+    const displayed = new Set(state.fieldLayout.list?.filter(field => field.visible).map(field => field.id))
+    for (const entry of fields) {
+      if (!matches(entry.label)) continue
+      const bucket = !entry.key.startsWith('custom:') ? standard : displayed.has(entry.key) ? listed : others
+      const fallback = entry.key === 'statusIds' ? t(scopes[state.filters.scope ?? 'all']) : t('Any')
+      bucket.push(filterCell(entry.key, entry.label, selectedNames(entry), fallback))
+    }
+    if (fields.length && matches(t('Date range'))) {
+      const range = [...dateInputs.values()].map(input => input.value).filter(Boolean).join(' · ')
+      standard.push(filterCell('dates', t('Date range'), range))
+    }
+    basic.replaceChildren(...standard)
+    custom.replaceChildren(...listed, ...others)
+    customLabel.textContent = t('Custom fields') + ' (' + custom.childElementCount + ')'
+    basic.hidden = !standard.length
+    customGroup.hidden = !custom.childElementCount
+    if (term) customGroup.open = true
+    noMatches.hidden = !fields.length || !basic.hidden || !customGroup.hidden
+  }
+  function chip(key: string, label: string, value: string, remove: Action) {
+    const node = button('filter-chip', remove, element('span', 'filter-chip-field', label), element('span', 'filter-value', value), icon('close'))
+    node.dataset.focus = `remove-filter-${key}`
+    node.title = `${t('Remove filter')} · ${label} · ${value}`
+    node.setAttribute('aria-label', node.title)
+    chips.append(node)
+  }
+
+  let lastCatalog: typeof state.catalog
+  let lastFilters: typeof state.filters | undefined
+  function update() {
+    const { filters, catalog, catalogProblem } = state
+    const mine = filters.handlerIds?.length === 1 && filters.handlerIds[0] === -1
+    const standalone = !!filters.savedFilterId
+    scope.hidden = order.hidden = standalone
+    scope.value = filters.statusIds?.length ? 'exact' : filters.scope ?? 'open'
+    sort.value = filters.sort ?? ''
+    direction.hidden = !filters.sort
+    direction.title = t(filters.direction === 'ASC' ? 'Ascending' : 'Descending')
+    direction.setAttribute('aria-label', direction.title)
+    direction.replaceChildren(icon(filters.direction === 'ASC' ? 'up' : 'down'))
+    full.disabled = needsFullList(state.fieldLayout)
+    full.checked = state.full || full.disabled
+    body.hidden = !state.filtersOpen
+    message.hidden = !!catalog && !standalone && !catalogProblem
+    message.textContent = catalogProblem ? translateError(catalogProblem, locale)
+      : !catalog ? t('Loading') : t('Saved filters use their own criteria and order.')
+    retry.hidden = !catalogProblem
+    pickers.hidden = !catalog
+    find.form.hidden = standalone
+    if (catalog !== lastCatalog || filters !== lastFilters) {
+      if (catalog !== lastCatalog || standalone) {
+        find.input.value = ''
+        activeKey = ''
+        if (popup.matches(':popover-open')) popup.hidePopover()
+      }
+      if (catalog !== lastCatalog) {
+        search.input.value = ''
+        saved.replaceChildren(new Option(t('Saved filters'), ''), ...(catalog?.filters ?? []).map(item => new Option(item.name, item.id)))
+      }
+      saved.value = filters.savedFilterId ?? ''
+      fields = catalog && !standalone ? searchFields(catalog, filters, t) : []
+      lastCatalog = catalog
+      lastFilters = filters
+      chips.replaceChildren()
+      if (filters.savedFilterId) chip('saved', t('Saved filter'), catalog?.filters.find(entry => entry.id === filters.savedFilterId)?.name ?? filters.savedFilterId, model.clearFilters)
+      for (const entry of fields) {
+        if (!entry.selected.length || (entry.key === 'handlerIds' && mine)) continue
+        chip(entry.key, entry.label, selectedNames(entry), () => model.applyFilters(entry.change([])))
+      }
+      for (const [key, input] of dateInputs) {
+        const value = filters[key]
+        input.value = value ?? ''
+        const created = key.startsWith('created')
+        input.min = key.endsWith('To') ? (created ? filters.createdFrom : filters.updatedFrom) ?? '' : ''
+        input.max = key.endsWith('From') ? (created ? filters.createdTo : filters.updatedTo) ?? '' : ''
+        if (value) chip(key, t(dates[key]), value, () => {
+          const next = { ...filters }
+          delete next[key]
+          return model.applyFilters(next)
+        })
+      }
+      renderGrid()
+      renderOptions()
+    }
+    const defaultView = Object.keys(filters).every(key => key === 'scope' || key === 'handlerIds') &&
+      (state.tab === 'mine' ? mine && filters.scope === 'open' : !filters.handlerIds && filters.scope === 'all')
+    const count = chips.childElementCount
+    selection.hidden = !count && !state.query && !filters.sort && defaultView
+    return { count, mine }
+  }
+  return { scope, order, selection, body, update }
+}
+
+const pageSizeKey = 'editor.issuePageSize.v1'
+const pageSizes = [25, 50, 100]
+
+function issuePager() {
+  const range = element('span', 'page-range')
+  range.setAttribute('role', 'status')
+  const size = element('select')
+  for (const value of pageSizes) size.add(new Option(String(value), String(value)))
+  size.onchange = () => {
+    const value = Number(size.value)
+    void frame.storage.set(pageSizeKey, value).catch(error => console.warn('Could not save issue page size', error))
+    void model.setPageSize(value)
+  }
+  const perPage = element('label', 'page-size', t('Per page'), size)
+  const pages = element('div', 'page-links')
+  const jump = element('input')
+  jump.type = 'number'
+  jump.min = '1'
+  jump.setAttribute('aria-label', t('Go to page'))
+  const form = element('form', 'page-jump', jump)
+  form.onsubmit = event => {
+    event.preventDefault()
+    if (jump.value && jump.checkValidity()) {
+      jump.blur()
+      void model.goToPage(jump.valueAsNumber)
+    }
+  }
+  const retry = button('view-button', () => state.listProblem ? model.retry() : model.countMatches(), t('Retry'))
+  const bar = element('nav', 'issue-pager', range, pages, form, perPage, retry)
+  bar.setAttribute('aria-label', t('Issue pages'))
+
+  function update() {
+    const { page, pageSize, total, issues, listLoading } = state
+    const disabled = state.busy || listLoading
+    const first = (page - 1) * pageSize + 1
+    const last = first + issues.length - 1
+    const end = total === null ? null : Math.max(1, Math.ceil(total / pageSize))
+    range.textContent = listLoading ? t('Loading')
+      : !issues.length ? (state.listProblem ? '' : t('{count} loaded', { count: 0 }))
+      : total === null ? t('Showing {first}–{last}', { first, last })
+      : t('{first}–{last} of {total}', { first, last, total })
+    size.value = String(pageSize)
+    size.disabled = disabled
+    retry.hidden = !state.listProblem && !state.countProblem
+    retry.disabled = disabled || state.counting
+    pages.hidden = page === 1 && !state.next && (end ?? 1) === 1
+    form.hidden = end === null || end <= 7
+    jump.disabled = disabled
+    jump.max = String(end ?? page)
+    if (document.activeElement !== jump) jump.value = String(page)
+    const controls: HTMLElement[] = []
+    function link(target: number, text: string, label: string, unavailable = false) {
+      const node = button('page-link', () => model.goToPage(target), text)
+      node.title = label
+      node.setAttribute('aria-label', label)
+      node.dataset.focus = 'page-' + text
+      node.disabled = disabled || unavailable
+      controls.push(node)
+      return node
+    }
+    if (!pages.hidden) {
+      link(1, '«', t('First page'), page === 1)
+      link(page - 1, '‹', t('Previous page'), page === 1)
+      const start = Math.max(1, Math.min(page - 2, (end ?? page) - 4))
+      for (let n = start; n <= Math.min(start + 4, end ?? page); n++) {
+        const node = link(n, String(n), t('Page {page}', { page: n }), n === page)
+        if (n === page) node.setAttribute('aria-current', 'page')
+      }
+      link(page + 1, '›', t('Next page'), !state.next || page === end)
+      link(end ?? page, '»', t('Last page'), end === null || page >= end)
+    }
+    pages.replaceChildren(...controls)
+  }
+  return { bar, update }
 }
 
 function taskTable() {
   const rows = element('div', 'task-groups')
-  const filter = searchField(t('Filter issues'), model.setQuery)
+  const filter = searchField(t('Search issues'), value => model.setQuery(value, true), model.setQuery)
   const filters = issueFilters()
   const toggleFilters = button('view-button', model.toggleFilters)
   toggleFilters.dataset.focus = 'filter-toggle'
@@ -503,18 +741,17 @@ function taskTable() {
   })
   const mine = button('view-button', () => model.selectTab('mine'), t('Mine'))
   const all = button('view-button', () => model.selectTab('all'), t('All'))
-  const viewBar = element('nav', 'view-bar', mine, all)
+  const viewBar = element('nav', 'view-bar issue-views', mine, all, filters.scope, filters.order)
   viewBar.setAttribute('aria-label', t('Issue views'))
-  const more = button('more-button', () => model.more(), t('Retry'))
-  const fetchAll = button('view-button', model.fetchAll, t('Fetch all issues'))
-  const stop = button('view-button', model.stopFetchAll, t('Stop fetching'))
-  const progress = element('span', 'muted')
-  progress.setAttribute('role', 'status')
-  const fetchControls = element('div', 'fetch-controls', fetchAll, stop, progress)
+  const pager = issuePager()
+  let visiblePage = state.page
   const title = element('h1', 'widget-title')
-  const list = element('section', 'widget issue-widget', title, fetchControls, rows, more)
-  const filterBar = element('div', 'filters', element('div', 'filter-toolbar', filter.form, toggleFilters, fields), filters.selection, filters.body)
-  main.append(projectHeader, viewBar, filterBar, list)
+  const problem = element('p', 'error')
+  problem.setAttribute('role', 'alert')
+  const list = element('section', 'widget issue-widget', element('div', 'issue-heading', title), problem, rows)
+  const toolbar = element('div', 'filter-top', viewBar, element('div', 'filter-toolbar', filter.form, toggleFilters, fields))
+  const filterBar = element('div', 'filters', toolbar, filters.selection, filters.body)
+  main.append(projectHeader, filterBar, list, pager.bar)
   let displayedProject = state.project?.id
   return () => {
     if (displayedProject !== state.project?.id) {
@@ -531,54 +768,51 @@ function taskTable() {
       picker.update()
       if (!wasOpen) picker.input.focus({ preventScroll: true })
     } else if (restoreFocus) chooser.focus({ preventScroll: true })
-    viewBar.hidden = filterBar.hidden = list.hidden = !state.project
+    pager.bar.hidden = viewBar.hidden = filterBar.hidden = list.hidden = !state.project
     if (!state.project) return
-    title.textContent = t(state.tab === 'mine' ? 'Assigned to Me' : 'Viewing Issues')
-    mine.disabled = all.disabled = more.disabled = state.busy
-    mine.setAttribute('aria-pressed', String(state.tab === 'mine'))
-    all.setAttribute('aria-pressed', String(state.tab === 'all'))
+    const { count, mine: assigned } = filters.update()
+    const saved = !!state.filters.savedFilterId
+    mine.disabled = all.disabled = fields.disabled = state.busy
+    mine.setAttribute('aria-pressed', String(assigned))
+    all.setAttribute('aria-pressed', String(!saved && !state.filters.handlerIds))
+    filter.form.hidden = saved
     if (filter.input.value !== state.query) filter.input.value = state.query
-    fetchControls.hidden = state.tab !== 'all'
-    fetchAll.hidden = state.fetchingAll
-    fetchAll.disabled = state.busy || !state.next
-    stop.hidden = !state.fetchingAll
-    progress.textContent = state.fetchingAll ? t('Fetched {count} pages', { count: state.fetchPages })
-      : !state.busy && !state.next && !state.problem ? t('All issues loaded') : ''
-    const selectedFilters = filterKeys.filter(key => state.filters[key]?.length)
-    const selectionCount = selectedFilters.reduce((total, key) => total + state.filters[key]!.length, 0)
-    toggleFilters.textContent = selectionCount ? `${t('Filters')} (${selectionCount})` : t('Filters')
+    const toggleLabel = t(state.filtersOpen ? 'Collapse filters' : 'Filters')
+    toggleFilters.textContent = count ? `${toggleLabel} (${count})` : toggleLabel
     toggleFilters.setAttribute('aria-expanded', String(state.filtersOpen))
-    fields.disabled = state.busy || !state.project
-    more.hidden = state.busy || !state.paginationFailed || !state.next || state.tab !== 'all' || !state.issues.length
-    const words = state.query.toLowerCase().trim().split(/\s+/).filter(Boolean)
-    const filtered = !!(words.length || selectedFilters.length)
-    const groups = new Map<string, Issue[]>()
-    let matches = 0
-    for (const issue of state.issues) {
-      const text = [issue.id, issueNumber(issue.id), issue.title, issue.assignee, issue.section, issue.category].join(' ').toLowerCase()
-      if (!words.every(word => text.includes(word)) || !selectedFilters.every(key => state.filters[key]!.includes(filterValue(issue, key)))) continue
-      matches++
-      const section = issue.section || issue.status || ''
-      if (!groups.has(section)) groups.set(section, [])
-      groups.get(section)!.push(issue)
-    }
-    filters.update(matches, selectionCount)
-    if (state.busy && !state.issues.length) rows.replaceChildren(skeleton('tasks', 5))
-    else if (!groups.size) {
-      rows.replaceChildren(...(state.problem ? [] : [element('p', 'empty', t(filtered ? 'No issues match this filter.' : 'No issues found.'))]))
+    pager.update()
+    problem.hidden = !state.listProblem && !state.countProblem
+    problem.textContent = translateError(state.listProblem || state.countProblem, locale)
+    title.textContent = t(assigned ? 'Assigned to Me' : 'Viewing Issues')
+    if (state.listLoading && !state.issues.length) rows.replaceChildren(skeleton('tasks', 5))
+    else if (!state.issues.length) {
+      rows.replaceChildren(...(state.listProblem || state.next ? [] : [element('p', 'empty', t('No issues match this filter.'))]))
+    } else if (state.filters.sort || saved) {
+      rows.replaceChildren(element('ul', 'task-list', ...state.issues.map(issue => element('li', '', taskRow(issue, true)))))
     } else {
+      const groups = new Map<string, Issue[]>()
+      for (const issue of state.issues) {
+        const section = issue.section || issue.status || ''
+        const group = groups.get(section)
+        if (group) group.push(issue)
+        else groups.set(section, [issue])
+      }
       rows.replaceChildren(...Array.from(groups, ([section, issues]) => {
-        const expanded = filtered || !state.collapsedSections.has(section)
-        const caption = [icon(expanded ? 'down' : 'right'), statusSwatch(issues[0]), element('span', '', section || t('No section')), element('span', 'section-count', String(issues.length))]
-        const toggle = button('section-toggle', () => model.toggleSection(section), ...caption)
+        const expanded = !state.collapsedSections.has(section)
+        const toggle = button('section-toggle', () => model.toggleSection(section), icon(expanded ? 'down' : 'right'),
+          statusSwatch(issues[0]), element('span', '', section || t('No section')), element('span', 'section-count', String(issues.length)))
         toggle.dataset.focus = `section-${section}`
         toggle.setAttribute('aria-expanded', String(expanded))
-        const heading = element('h2', 'section-title', filtered ? element('span', 'section-toggle', ...caption) : toggle)
         const list = element('ul', 'task-list', ...(expanded ? issues.map(issue => element('li', '', taskRow(issue, true))) : []))
-        return element('section', 'task-section', heading, list)
+        return element('section', 'task-section', element('h2', 'section-title', toggle), list)
       }))
     }
-    if (state.busy && state.issues.length) rows.append(element('div', 'pagination-loading', skeleton('tasks')))
+    if (!state.listLoading && visiblePage !== state.page) {
+      visiblePage = state.page
+      if (visiblePage > 1 || list.getBoundingClientRect().top < main.getBoundingClientRect().top) {
+        list.scrollIntoView({ block: 'start' })
+      }
+    }
   }
 }
 
@@ -716,6 +950,22 @@ function issueImages(issueId: string, images: NonNullable<IssueDetail['attachmen
   return element('section', 'widget image-widget', element('h2', 'widget-title', t('Images')), list, dialog)
 }
 
+function fieldFinder(rows: HTMLElement, includeValues = false) {
+  const empty = element('p', 'muted', t('No matching fields.'))
+  const search = searchField(t(includeValues ? 'Find a field or value' : 'Find a field'), update)
+  const container = element('div', 'field-finder', search.form, empty)
+  function update() {
+    const term = search.input.value.trim().toLocaleLowerCase(locale)
+    let found = false
+    for (const row of Array.from(rows.querySelectorAll<HTMLElement>(':scope > *'))) {
+      row.hidden = !!term && !row.textContent?.toLocaleLowerCase(locale).includes(term)
+      if (!row.hidden) found = true
+    }
+    empty.hidden = found || !term
+  }
+  return { container, update }
+}
+
 function details(entry: IssueDetail, loadingRelationships: boolean) {
   const content = element('article', 'detail-content')
   const meta = element('dl', 'metadata')
@@ -731,6 +981,11 @@ function details(entry: IssueDetail, loadingRelationships: boolean) {
     } else {
       meta.append(element('div', 'detail-field', label, cell))
     }
+  }
+  if (meta.childElementCount > 8) {
+    const finder = fieldFinder(meta, true)
+    content.append(finder.container)
+    finder.update()
   }
   content.append(meta, element('section', 'description', element('h2', '', t('Description')),
     element('p', entry.description ? 'body-copy' : 'muted', entry.description || t('No description.'))))
@@ -1062,10 +1317,12 @@ function fieldEditor() {
   const draft: FieldLayout = { ...state.fieldLayout }
   let dirty = false
   const rows = element('ul', 'field-rows')
+  const finder = fieldFinder(rows)
   const save = button('view-button', () => model.saveFields(draft), t('Save fields'))
   const back = iconButton('back', t('Back'), model.closeFields)
   const retry = button('view-button', model.openFields, t('Retry'))
   const project = element('p', 'field-project', state.project?.name || '')
+  const help = element('p', 'field-help', t('Save a list layout or enable Full fields in Filters to load due dates and custom values.'))
   const priorityColors = priorityColorSettings(draft, () => { dirty = true; scheduleRender() })
   const tabs = (['list', 'detail'] as const).map(key => {
     const tab = button('view-button', () => { surface = key; scheduleRender() }, t(key === 'list' ? 'List fields' : 'Issue details'))
@@ -1078,10 +1335,11 @@ function fieldEditor() {
   }, t('Restore default fields'))
   main.append(element('section', 'widget',
     element('div', 'widget-title', back, element('h1', '', t('Field display'))), project,
-    element('nav', 'view-bar', ...tabs.map(({ tab }) => tab)), priorityColors.panel, rows,
+    element('nav', 'view-bar', ...tabs.map(({ tab }) => tab)), help, priorityColors.panel, finder.container, rows,
     element('div', 'field-actions', retry, reset, save)))
   return () => {
     for (const { key, tab } of tabs) tab.setAttribute('aria-pressed', String(key === surface))
+    help.hidden = surface !== 'list'
     back.disabled = state.busy
     retry.hidden = !!state.fieldCatalog || state.busy
     reset.disabled = !draft[surface] || state.busy
@@ -1154,6 +1412,7 @@ function fieldEditor() {
       })
       return row
     }))
+    finder.update()
   }
 }
 
@@ -1324,7 +1583,6 @@ function render() {
       detailPane.querySelector<HTMLElement>('.task-title')?.focus({ preventScroll: true })
     }
   }
-  checkPagination()
 }
 
 const workspace = frame.on('workspace.changed', ({ context }) => {
@@ -1345,7 +1603,7 @@ document.addEventListener('click', event => {
   }
 })
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || main.querySelector('dialog[open]') || inspector.querySelector('dialog[open]')) return
+  if (event.key !== 'Escape' || main.querySelector(':popover-open, dialog[open]') || inspector.querySelector('dialog[open]')) return
   if (screen === 'tasks' && state.picker) {
     event.preventDefault()
     model.closeProjectPicker()
@@ -1370,10 +1628,10 @@ window.addEventListener('pagehide', () => {
   issueSelection.dispose()
   workspace.dispose()
   model.dispose()
-  paginationResize.disconnect()
 }, { once: true })
 if (editorDocument) {
-  void editorDocument.get().then(({ content }) => {
+  void Promise.all([editorDocument.get(), frame.storage.get(pageSizeKey).catch(() => null)]).then(([{ content }, size]) => {
+    if (typeof size === 'number' && pageSizes.includes(size)) state.pageSize = size
     linkedIssue = content.kind === 'text' ? readEditorIssue(content.text) : undefined
     return model.reload(linkedIssue)
   }).catch(() => {
