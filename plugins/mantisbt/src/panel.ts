@@ -1080,9 +1080,12 @@ function taskTable() {
     if (!state.project) return
     const { count, mine: assigned } = filters.update()
     const saved = !!state.filters.savedFilterId
-    mine.disabled = all.disabled = fields.disabled = state.busy
-    mine.setAttribute('aria-pressed', String(assigned))
-    all.setAttribute('aria-pressed', String(!saved && !state.filters.handlerIds))
+    fields.disabled = state.busy
+    for (const tab of [mine, all]) {
+      const selected = tab === (state.tab === 'mine' ? mine : all)
+      tab.disabled = state.busy || selected
+      tab.setAttribute('aria-pressed', String(selected))
+    }
     filter.form.hidden = saved
     if (filter.input.value !== state.query) filter.input.value = state.query
     const toggleLabel = t(state.filtersOpen ? 'Collapse filters' : 'Filters')

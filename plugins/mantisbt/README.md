@@ -42,6 +42,10 @@ opens connection settings on first use.
 - **Mine** starts with open issues assigned to your account. **All** includes resolved
   issues. The project setting `bug_resolved_status_threshold` determines which
   statuses count as resolved. Choose a scope or select specific statuses.
+- **Mine** and **All** remember their filters, search text, grouping and sort
+  separately for each workspace, server and project in Orca. Reopening the list
+  restores the active view on page one. **Reset filters** clears only that view.
+  Restoring grouping or custom sorting reads all matching issues in batches.
 - The filter grid opens above the issue list. Click the value below a field name
   to choose its options. Long labels and selections wrap within their column.
   In the option search box, press Down or Up to focus the first or last match.

@@ -4,6 +4,7 @@ import { isAbsolute, join } from 'node:path'
 import type { HostMethods } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { validIssueId, type ConnectionState, type EditorIssue, type FieldOption, type Issue, type IssueDetail, type Page, type Project } from './protocol'
+import { readView } from './view-preferences.ts'
 import { storageKey } from './storage-key.ts'
 import { record } from './json.ts'
 import { parseBindings } from './schema.ts'
@@ -113,7 +114,14 @@ export function createWorker(
     const issues = requestCache<Page<Issue>>(maxAge, 24)
     const details = requestCache<IssueDetail>(maxAge)
     const subtasks = requestCache<Issue[]>(maxAge)
-    const selectionWrites = new Map<string, Promise<unknown>>()
+    const storageWrites = new Map<string, Promise<unknown>>()
+    async function queueWrite(key: string, action: () => Promise<void>) {
+      const previous = storageWrites.get(key) ?? Promise.resolve()
+      const write = previous.catch(() => {}).then(action)
+      storageWrites.set(key, write)
+      try { await write }
+      finally { if (storageWrites.get(key) === write) storageWrites.delete(key) }
+    }
     let active: { config: ReturnType<typeof connection>; client: MantisClient; expires: number } | undefined
     function clientFor(config: ReturnType<typeof connection>) {
       if (!active || active.config.url !== config.url || active.config.token !== config.token || active.expires <= Date.now()) {
@@ -273,6 +281,25 @@ export function createWorker(
         return project
       } finally { saving = false }
     })
+    function viewKey({ scope, project, tab }: { scope: string; project: string; tab: string }) {
+      if (!scope || !validIssueId(project) || !['mine', 'all'].includes(tab)) throw Error('Invalid MantisBT view.')
+      return storageKey('issue-view', scope, project, tab)
+    }
+    orca.panels.handle('view.read', async input => {
+      const key = viewKey(input)
+      await storageWrites.get(key)?.catch(() => {})
+      const { value } = await orca.host.call('storage.get', { key })
+      return readView(value) ?? null
+    })
+    orca.panels.handle('view.remember', async input => {
+      const key = viewKey(input)
+      const value = readView(input.view)
+      if (!value) throw Error('Invalid MantisBT view.')
+      await queueWrite(key, async () => {
+        await orca.host.call('storage.set', { key, value })
+      })
+      return { ok: true as const }
+    })
     orca.panels.handle('view.save', async input => {
       if (!['mine', 'all'].includes(input.tab)) throw Error('Invalid MantisBT view.')
       await orca.host.call('storage.set', { key: 'tab', value: input.tab }); return { ok: true as const }
@@ -292,7 +319,7 @@ export function createWorker(
     })
     async function readSelection(input: { scope: string; project: string }) {
       const key = storageKey('issue-selection', input.scope, input.project)
-      await selectionWrites.get(key)?.catch(() => {})
+      await storageWrites.get(key)?.catch(() => {})
       const { value } = await orca.host.call('storage.get', { key })
       return readIssueSelection(value)
     }
@@ -305,8 +332,7 @@ export function createWorker(
         || (expectedRevision !== undefined && !validRevision(expectedRevision))) throw Error('Invalid MantisBT ID.')
       // Use the originating panel's scope even if the workspace has just changed.
       const key = storageKey('issue-selection', scope, project)
-      const previous = selectionWrites.get(key) ?? Promise.resolve()
-      const write = previous.catch(() => {}).then(async () => {
+      await queueWrite(key, async () => {
         if (expectedId !== undefined) {
           const current = readIssueSelection((await orca.host.call('storage.get', { key })).value)
           if (current.id !== expectedId || current.revision !== expectedRevision) return
@@ -315,9 +341,6 @@ export function createWorker(
         const value = id && revision ? { id, revision } : id
         await orca.host.call('storage.set', { key, value })
       })
-      selectionWrites.set(key, write)
-      try { await write }
-      finally { if (selectionWrites.get(key) === write) selectionWrites.delete(key) }
       return { ok: true as const }
     }
     orca.panels.handle('issues.selection.save', raw => saveIssueSelection(raw))

@@ -233,6 +233,22 @@ test('macOS MCP matches a physical cwd to the local workspace alias', async () =
   }
 })
 
+test('issue filters keep the latest write separately for each scope, project and tab', async () => {
+  const host = mockHost({ capabilities })
+  const worker = await mountWorker({ default: createWorker(() => fake) }, { host })
+  const key = { scope: 'repo-a', project: '12', tab: 'all' as const }
+  const view = { filters: { statusIds: [50, 80], categories: ['Login'], groupBy: 'status' as const }, query: 'editor' }
+  await Promise.all([
+    worker.request('view.remember', { ...key, view: { filters: { scope: 'all' }, query: '' } }),
+    worker.request('view.remember', { ...key, view }),
+  ])
+  assert.deepEqual(await worker.request('view.read', key), view)
+  assert.equal(await worker.request('view.read', { ...key, tab: 'mine' }), null)
+  assert.equal(await worker.request('view.read', { ...key, project: '13' }), null)
+  assert.equal(await worker.request('view.read', { ...key, scope: 'repo-b' }), null)
+  await worker.deactivate()
+})
+
 test('issue selection is scoped to workspace, server and project and latest navigation wins', async () => {
   const host = mockHost({ capabilities, secrets: { 'connection.v1': JSON.stringify(input) } })
   const worker = await mountWorker({ default: createWorker(() => fake, async () => 'repo-a') }, { host })

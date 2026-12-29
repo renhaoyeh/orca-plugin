@@ -15,6 +15,7 @@ export const catalog: SearchCatalog = {
 export const requests = {
   'data.refresh': () => ({ ok: true as const }),
   'fields.read': () => ({}), 'fields.catalog': () => detail.customFields,
+  'view.read': () => null, 'view.remember': () => ({ ok: true as const }),
   'issues.selection.read': () => ({ id: null }), 'issues.selection.save': () => ({ ok: true as const }),
   'connection.read': () => connected, 'projects.list': () => projects, 'issues.search': () => issues,
   'issues.catalog': () => catalog, 'issues.count': () => issues.items.length, 'issues.detail': () => detail,

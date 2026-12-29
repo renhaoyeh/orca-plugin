@@ -554,6 +554,37 @@ test('default list loads PM Priority and due dates without a manual full-fields 
   model.dispose()
 })
 
+test('filters survive reopening and tab changes, and Reset clears only the current view', async () => {
+  const views = new Map<string, { filters: Filters; query: string }>()
+  const handlers: MockRequests = {
+    'connection.read': () => bound,
+    'view.remember': ({ tab, view }) => {
+      views.set(tab, view)
+      return { ok: true }
+    },
+    'view.read': ({ tab }) => views.get(tab) ?? null,
+  }
+  const model = createModel(handlers)
+  await model.reload()
+  await model.setQuery('login')
+  const mine: Filters = { handlerIds: [-1], statusIds: [50], groupBy: 'status', sort: 'id', direction: 'DESC' }
+  await model.applyFilters(mine)
+  await model.selectTab('all')
+  await model.applyFilters({ savedFilterId: '11' })
+  model.dispose()
+  const reopened = createModel(handlers)
+  await reopened.reload()
+  assert.deepEqual(reopened.state.filters, mine)
+  assert.equal(reopened.state.query, 'login')
+  await reopened.clearFilters()
+  await reopened.selectTab('all')
+  assert.deepEqual(reopened.state.filters, { savedFilterId: '11' })
+  await reopened.selectTab('mine')
+  assert.equal(reopened.state.query, '')
+  assert.deepEqual(reopened.state.filters, { handlerIds: [-1], scope: 'open' })
+  reopened.dispose()
+})
+
 test('Mine and All send server presets and keep the keyword on tab changes', async () => {
   const model = createModel({
     'connection.read': () => bound,

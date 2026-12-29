@@ -14,6 +14,8 @@ export type FieldPreference = { id: string; visible: boolean }
 export type PriorityColor = { value: string; color: string }
 export type FieldLayout = Partial<Record<FieldSurface, FieldPreference[]>> & { priorityColors?: PriorityColor[] }
 type FieldProject = { project: string; url: string }
+type ViewKey = IssueSelection & { tab: 'mine' | 'all' }
+type IssueView = { filters: import('./panel-state').Filters; query: string }
 type IssueSelection = { project: string; scope: string }
 export type SidebarIssue = IssueSelection & { id: string; workspaceId: string }
 export type EditorIssue = { id: string; project: string; source: string }
@@ -35,6 +37,8 @@ declare module 'orca' {
     'connection.remove': { output: ConnectionState }
     'data.refresh': { output: { ok: true } }
     'project.bind': { input: { scope: string; id: string }; output: Project }
+    'view.read': { input: ViewKey; output: IssueView | null }
+    'view.remember': { input: ViewKey & { view: IssueView }; output: { ok: true } }
     'view.save': { input: { tab: 'mine' | 'all' }; output: { ok: true } }
     'projects.list': { input: { cursor: string | null; query?: string }; output: Page<Project> }
     'fields.read': { input: FieldProject; output: FieldLayout }

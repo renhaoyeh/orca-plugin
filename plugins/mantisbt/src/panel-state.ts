@@ -315,9 +315,30 @@ export function createPanelState(request: Request, changed: () => void, { editor
     }
   }
 
+  function rememberView() {
+    const context = selectionContext()
+    if (!editor || !context) return
+    const { tab, filters, query } = state
+    void request('view.remember', { ...context, tab, view: { filters, query } })
+      .catch(error => console.warn('Could not save MantisBT view', error))
+  }
+
+  async function restoreView(tab: typeof state.tab, current: () => boolean) {
+    const context = selectionContext()
+    if (!editor || !context) return
+    const { filters, query } = state
+    const view = await request('view.read', { ...context, tab }).catch(error => {
+      console.warn('Could not restore MantisBT view', error)
+      return null
+    })
+    if (!current() || filters !== state.filters || query !== state.query) return
+    patch({ tab, filters: view?.filters ?? preset(tab), query: view?.query ?? query })
+  }
+
   function setQuery(query: string, defer = false) {
     if (state.filters.savedFilterId) return
     patch({ query })
+    rememberView()
     if (!defer) return loadIssues()
     clearList()
     patch({ listLoading: true })
@@ -328,6 +349,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
     const wasCustom = state.filters.customSortId || state.filters.groupBy
     if (filters.savedFilterId) patch({ query: '', filters: { savedFilterId: filters.savedFilterId } })
     else patch({ filters })
+    rememberView()
     if ((wasCustom || filters.customSortId || filters.groupBy) && cache && JSON.stringify(cache.query) === JSON.stringify(currentQuery())) {
       return navigate(1)
     }
@@ -380,6 +402,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
 
   async function restoreProject(current: () => boolean, issueId?: string) {
     const context = selectionContext()
+    if (editor && !issueId) await restoreView(state.tab, current)
     const selection = !editor && context ? await request('issues.selection.read', context) : { id: null }
     if (!current()) return
     const id = issueId ?? selection.id
@@ -463,10 +486,13 @@ export function createPanelState(request: Request, changed: () => void, { editor
 
   function selectTab(tab: typeof state.tab) {
     return run(async current => {
-      if (state.tab !== tab) await request('view.save', { tab })
+      if (state.tab === tab) return
+      await request('view.save', { tab })
       if (!current()) return
-      patch({ tab })
-      await applyFilters(preset(tab))
+      await restoreView(tab, current)
+      if (!current()) return
+      if (state.tab !== tab) patch({ tab, filters: preset(tab) })
+      await loadIssues()
     })
   }
 
