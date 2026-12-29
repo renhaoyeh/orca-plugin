@@ -1,6 +1,7 @@
 import { isRecord, record } from './json.ts'
 import type { FieldLayout, FieldOption, FieldPreference, FieldSurface, PriorityColor } from './protocol'
 
+const fieldSurfaces = ['list', 'detail'] as const
 const standardFields: FieldOption[] = [
   { id: 'status', name: 'Status' }, { id: 'projectName', name: 'Project' },
   { id: 'assignee', name: 'Assignee' }, { id: 'due', name: 'Due date' },
@@ -67,10 +68,22 @@ export function fieldOptions(surface: FieldSurface, custom: FieldOption[], saved
   })
 }
 
+export function resetFieldTab(layout: FieldLayout, tab: FieldSurface | 'custom'): FieldLayout {
+  const result = { ...layout }
+  const keepCustom = tab !== 'custom'
+  for (const surface of fieldSurfaces) {
+    if (tab !== 'custom' && tab !== surface) continue
+    const remaining = layout[surface]?.filter(({ id }) => id.startsWith('custom:') === keepCustom)
+    if (remaining?.length) result[surface] = remaining
+    else delete result[surface]
+  }
+  return result
+}
+
 export function normalizeLayout(value: unknown): FieldLayout {
   const result: FieldLayout = {}
   if (!isRecord(value)) return result
-  for (const surface of ['list', 'detail'] as const) {
+  for (const surface of fieldSurfaces) {
     const entries = value[surface]
     if (!Array.isArray(entries)) continue
     const unique = new Map<string, FieldPreference>()

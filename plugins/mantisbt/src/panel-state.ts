@@ -9,7 +9,9 @@ function preset(tab: 'mine' | 'all'): Filters {
 }
 
 export function needsFullList(layout: FieldLayout) {
-  return !!layout.list?.some(({ id, visible }) => visible &&
+  // The default layout shows PM Priority and due dates, which SOAP headers omit.
+  if (!layout.list) return true
+  return layout.list.some(({ id, visible }) => visible &&
     (id.startsWith('custom:') || ['due', 'createdAt', 'reproducibility', 'tags', 'subtasks',
       'version', 'targetVersion', 'fixedVersion'].includes(id)))
 }
@@ -36,7 +38,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
     history: [] as { detail: IssueDetail; children: Issue[] }[],
     collapsedSections: new Set<string>(),
     filters: preset('mine'), filtersOpen: editor, catalog: null as SearchCatalog | null, catalogProblem: '',
-    listLoading: false, listProblem: '', full: false,
+    listLoading: false, listProblem: '',
     page: 1, pageSize,
     total: null as number | null, counting: false, countProblem: '',
     fieldEditor: false, fieldLayout: {} as FieldLayout, fieldCatalog: null as FieldOption[] | null,
@@ -123,7 +125,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
     catalogVersion++
     catalogPending = false
     patch({
-      tab, filters: preset(tab), query: '', full: false, filtersOpen: editor, catalog: null, catalogProblem: '',
+      tab, filters: preset(tab), query: '', filtersOpen: editor, catalog: null, catalogProblem: '',
       collapsedSections: new Set(),
     })
   }
@@ -148,7 +150,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
   function currentQuery() {
     const query: SearchQuery = { ...state.filters }
     if (state.query.trim()) query.search = state.query.trim()
-    if (state.full || needsFullList(state.fieldLayout)) query.full = true
+    if (needsFullList(state.fieldLayout)) query.full = true
     return query
   }
 
@@ -564,10 +566,6 @@ export function createPanelState(request: Request, changed: () => void, { editor
     clearFilters() {
       patch({ query: '' })
       return applyFilters(preset(state.tab))
-    },
-    setFull(full: boolean) {
-      patch({ full })
-      return loadIssues()
     },
     openFields,
     closeFields: () => patch({ fieldEditor: false, problem: '' }),

@@ -1,10 +1,10 @@
 import type {} from 'orca/frame'
 import { readEditorIssue, type EditorIssue } from './protocol'
-import type { FieldLayout, FieldSurface, Issue, IssueDetail, SidebarIssue } from './protocol'
-import { fieldOptions, isPmPriority, pmPriorityOptions, priorityColor, priorityKey, priorityLabel } from './fields'
+import type { FieldLayout, FieldOption, FieldSurface, Issue, IssueDetail, SidebarIssue } from './protocol'
+import { resetFieldTab, fieldOptions, isPmPriority, pmPriorityOptions, priorityColor, priorityKey, priorityLabel } from './fields'
 import { localeOf, translate, translateError } from './i18n'
 import { statusColor, issueNumber, priorityTone, fieldTone, dueTone, dateLabel } from './presentation'
-import { createPanelState, needsFullList } from './panel-state'
+import { createPanelState } from './panel-state'
 import { monthDays, shiftDays, shiftMonths, today } from './calendar'
 import { dates, searchFields, sorts } from './search-panel'
 
@@ -531,11 +531,6 @@ function issueFilters() {
   const direction = button('view-button sort-direction', () =>
     model.applyFilters({ ...state.filters, direction: state.filters.direction === 'ASC' ? 'DESC' : 'ASC' }))
   const order = element('div', 'filter-order', sort, direction)
-  const full = element('input')
-  full.type = 'checkbox'
-  full.onchange = () => void model.setFull(full.checked)
-  const extra = element('label', 'filter-full', full, t('Full fields'))
-  extra.title = t('Load due dates and custom fields. This can take longer.')
 
   const saved = dropdown('Saved filters')
   saved.onchange = () => {
@@ -644,7 +639,7 @@ function issueFilters() {
   const customLabel = element('span')
   const customGroup = element('details', 'filter-custom', element('summary', '', customLabel), custom)
   customGroup.open = true
-  const pickers = element('div', 'filter-pickers', find.form, saved, extra)
+  const pickers = element('div', 'filter-pickers', find.form, saved)
   const popupTitle = element('strong')
   const dismiss = iconButton('close', t('Close'), () => popup.hidePopover())
   const popup = element('div', 'filter-popup', element('div', 'filter-popup-heading', popupTitle, dismiss),
@@ -706,11 +701,13 @@ function issueFilters() {
     const matches = (label: string) => label.toLocaleLowerCase(locale).includes(term)
     const standard: HTMLElement[] = []
     const listed: HTMLElement[] = []
-    const others: HTMLElement[] = []
-    const displayed = new Set(state.fieldLayout.list?.filter(field => field.visible).map(field => field.id))
+    const layout = state.fieldLayout.list
+    const displayed = layout && new Set(layout.filter(field => field.visible).map(field => field.id))
     for (const entry of fields) {
       if (!matches(entry.label)) continue
-      const bucket = !entry.key.startsWith('custom:') ? standard : displayed.has(entry.key) ? listed : others
+      const isCustom = entry.key.startsWith('custom:')
+      if (isCustom && displayed && !displayed.has(entry.key)) continue
+      const bucket = isCustom ? listed : standard
       const fallback = entry.key === 'statusIds' ? t(scopes[state.filters.scope ?? 'all']) : t('Any')
       const names = entry.selected.map(id => optionName(entry, id)).join(', ')
       bucket.push(filterCell(entry.key, entry.label, names, () => model.applyFilters(entry.change([])), fallback))
@@ -724,7 +721,7 @@ function issueFilters() {
       }))
     }
     basic.replaceChildren(...standard)
-    custom.replaceChildren(...listed, ...others)
+    custom.replaceChildren(...listed)
     customLabel.textContent = t('Custom fields') + ' (' + custom.childElementCount + ')'
     basic.hidden = !standard.length
     customGroup.hidden = !custom.childElementCount
@@ -741,6 +738,7 @@ function issueFilters() {
 
   let lastCatalog: typeof state.catalog
   let lastFilters: typeof state.filters | undefined
+  let lastListLayout: FieldLayout['list']
   function update() {
     const { filters, catalog, catalogProblem } = state
     const mine = filters.handlerIds?.length === 1 && filters.handlerIds[0] === -1
@@ -752,8 +750,6 @@ function issueFilters() {
     direction.title = t(filters.direction === 'ASC' ? 'Ascending' : 'Descending')
     direction.setAttribute('aria-label', direction.title)
     direction.replaceChildren(icon(filters.direction === 'ASC' ? 'up' : 'down'))
-    full.disabled = needsFullList(state.fieldLayout)
-    full.checked = state.full || full.disabled
     body.hidden = !state.filtersOpen
     loadingFields.hidden = !!catalog || !!catalogProblem
     message.hidden = !catalogProblem && !standalone
@@ -762,7 +758,8 @@ function issueFilters() {
     retry.hidden = !catalogProblem
     pickers.hidden = !catalog
     find.form.hidden = standalone
-    if (catalog !== lastCatalog || filters !== lastFilters) {
+    if (catalog !== lastCatalog || filters !== lastFilters || state.fieldLayout.list !== lastListLayout) {
+      lastListLayout = state.fieldLayout.list
       if (catalog !== lastCatalog || standalone) {
         find.input.value = ''
         activeKey = ''
@@ -1127,59 +1124,26 @@ function fieldFinder(rows: HTMLElement, includeValues = false) {
     search.input.value = ''
     update()
   }
-  const builtIn = button('field-tab', () => select(false))
-  const custom = button(includeValues ? 'view-button' : 'field-tab', () => select(!includeValues || !customOnly))
+  const custom = button('view-button', () => select(!customOnly))
   const container = element('div', 'field-finder', search.form, empty)
-  const tabs = element('div', 'field-tabs')
-  if (includeValues) {
-    search.form.after(custom)
-  } else {
-    tabs.setAttribute('role', 'tablist')
-    tabs.setAttribute('aria-label', t('Field type'))
-    rows.id = 'field-choices'
-    rows.setAttribute('role', 'tabpanel')
-    for (const tab of [builtIn, custom]) {
-      tab.id = tab === builtIn ? 'fields-built-in' : 'fields-custom'
-      tab.setAttribute('role', 'tab')
-      tab.setAttribute('aria-controls', rows.id)
-      tabs.append(tab)
-    }
-    tabs.onkeydown = event => {
-      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-      event.preventDefault()
-      select(event.key === 'End' || (event.key !== 'Home' && !customOnly))
-      const active = customOnly ? custom : builtIn
-      active.focus()
-    }
-  }
+  if (includeValues) search.form.after(custom)
   function update() {
     const term = search.input.value.trim().toLocaleLowerCase(locale)
     const category = [t('Custom fields'), 'Custom fields'].some(label => label.toLocaleLowerCase(locale) === term)
-    if (category && !includeValues) customOnly = true
     const count = rows.querySelectorAll(':scope > [data-custom]').length
     custom.textContent = t('Custom fields') + ' (' + count + ')'
-    if (includeValues) {
-      custom.hidden = !count
-      custom.setAttribute('aria-pressed', String(customOnly))
-    } else {
-      builtIn.textContent = t('Built-in fields') + ' (' + (rows.childElementCount - count) + ')'
-      const active = customOnly ? custom : builtIn
-      rows.setAttribute('aria-labelledby', active.id)
-      for (const tab of [builtIn, custom]) {
-        tab.setAttribute('aria-selected', String(tab === active))
-        tab.tabIndex = tab === active ? 0 : -1
-      }
-    }
+    custom.hidden = !count
+    custom.setAttribute('aria-pressed', String(customOnly))
     let found = false
     for (const row of Array.from(rows.querySelectorAll<HTMLElement>(':scope > *'))) {
       const isCustom = row.hasAttribute('data-custom')
-      const inScope = includeValues ? isCustom || !(customOnly || category) : isCustom === customOnly
+      const inScope = isCustom || !(customOnly || category)
       row.hidden = !inScope || (!!term && !category && !row.textContent?.toLocaleLowerCase(locale).includes(term))
       if (!row.hidden) found = true
     }
-    empty.hidden = found || (!term && !customOnly)
+    empty.hidden = found
   }
-  return { container, tabs, update }
+  return { container, search: search.input, update }
 }
 
 function details(entry: IssueDetail, loadingRelationships: boolean) {
@@ -1528,7 +1492,9 @@ function priorityColorSettings(draft: FieldLayout, changed: () => void) {
 }
 
 function fieldEditor() {
-  let surface: FieldSurface = fieldSurface
+  const surfaces = ['list', 'detail'] as const
+  let active: FieldSurface | 'custom' = fieldSurface
+  let orderBy = fieldSurface
   const draft: FieldLayout = { ...state.fieldLayout }
   let dirty = false
   const rows = element('ul', 'field-rows')
@@ -1538,60 +1504,123 @@ function fieldEditor() {
   const back = iconButton('back', t('Back'), model.closeFields)
   const retry = button('view-button', model.openFields, t('Retry'))
   const project = element('p', 'field-project', state.project?.name || '')
-  const help = element('p', 'field-help', t('Save a list layout or enable Full fields in Filters to load due dates and custom values.'))
+  const help = element('p', 'field-help', t('The default list shows PM Priority and due dates when available.'))
   const priorityColors = priorityColorSettings(draft, () => { dirty = true; scheduleRender() })
-  const tabs = (['list', 'detail'] as const).map(key => {
-    const tab = button('view-button', () => { surface = key; scheduleRender() }, t(key === 'list' ? 'List fields' : 'Issue details'))
+  const names = { list: 'List fields', detail: 'Issue details', custom: 'Custom fields' }
+  const tabs = ([...surfaces, 'custom'] as const).map(key => {
+    const tab = button('field-tab', () => {
+      active = key
+      finder.search.value = ''
+      scheduleRender()
+    }, t(names[key]))
+    tab.id = 'fields-' + key
+    tab.setAttribute('role', 'tab')
+    tab.setAttribute('aria-controls', 'field-choices')
     return { key, tab }
   })
+  const nav = element('nav', 'field-tabs', ...tabs.map(({ tab }) => tab))
+  nav.setAttribute('role', 'tablist')
+  nav.setAttribute('aria-label', t('Field display'))
+  nav.onkeydown = event => {
+    const index = tabs.findIndex(item => item.key === active)
+    const next = event.key === 'ArrowLeft' ? (index + 2) % 3 : event.key === 'ArrowRight' ? (index + 1) % 3
+      : event.key === 'Home' ? 0 : event.key === 'End' ? 2 : -1
+    if (next < 0) return
+    event.preventDefault()
+    tabs[next].tab.click()
+    tabs[next].tab.focus()
+  }
+  const columns = surfaces.map(key => {
+    const control = button('field-order', () => { orderBy = key; scheduleRender() }, t(names[key]))
+    control.title = t('Sort by') + ' · ' + t(names[key])
+    return { key, control }
+  })
+  const header = element('div', 'custom-columns', element('span', '', t('Custom fields')), ...columns.map(item => item.control))
+  let custom: FieldOption[] = []
   const reset = button('view-button', () => {
-    delete draft[surface]
+    const restored = resetFieldTab(draft, active)
+    for (const key of surfaces) {
+      if (active !== 'custom' && active !== key) continue
+      const retained = restored[key]
+      if (!retained) {
+        delete draft[key]
+        continue
+      }
+      // Persist the restored defaults so the filter grid and full-record query
+      // see the same selections as the checkboxes.
+      const defaults = fieldOptions(key, custom)
+        .filter(field => field.id.startsWith('custom:') === (active === 'custom'))
+        .map(({ id, visible }) => ({ id, visible }))
+      draft[key] = [...retained, ...defaults]
+    }
     dirty = true
     scheduleRender()
   }, t('Restore default fields'))
+  const panel = element('div', 'field-choices', finder.container, help, priorityColors.panel, loading, header, rows)
+  panel.id = 'field-choices'
+  panel.setAttribute('role', 'tabpanel')
   main.append(element('section', 'widget',
     element('div', 'widget-title', back, element('h1', '', t('Field display'))), project,
-    element('nav', 'view-bar', ...tabs.map(({ tab }) => tab)), finder.tabs, finder.container, help, priorityColors.panel, loading, rows,
-    element('div', 'field-actions', retry, reset, save)))
+    nav, panel, element('div', 'field-actions', retry, reset, save)))
   return () => {
-    for (const { key, tab } of tabs) tab.setAttribute('aria-pressed', String(key === surface))
-    help.hidden = surface !== 'list'
+    for (const { key, tab } of tabs) {
+      tab.setAttribute('aria-selected', String(key === active))
+      tab.tabIndex = key === active ? 0 : -1
+      if (key === active) panel.setAttribute('aria-labelledby', tab.id)
+    }
+    const isCustom = active === 'custom'
+    const surface = active === 'custom' ? orderBy : active
+    for (const { key, control } of columns) control.setAttribute('aria-pressed', String(key === orderBy))
+    help.hidden = active !== 'list'
     back.disabled = state.busy
     retry.hidden = !!state.fieldCatalog || state.busy
-    reset.disabled = !draft[surface] || state.busy
+    reset.disabled = state.busy || !surfaces.some(key => (isCustom || key === active) &&
+      draft[key]?.some(field => field.id.startsWith('custom:') === isCustom))
     save.disabled = !dirty || state.busy
     loading.hidden = !!state.fieldCatalog || !state.busy
-    rows.hidden = finder.tabs.hidden = finder.container.hidden = !loading.hidden
+    rows.hidden = finder.container.hidden = !loading.hidden
+    header.hidden = !isCustom || !loading.hidden
     if (!loading.hidden) return
     const definitions = new Map((state.fieldCatalog ?? []).map(field => [field.id, field]))
     for (const field of state.catalog?.customFields ?? []) {
       if (!definitions.has(field.id)) definitions.set(field.id, field)
     }
-    const custom = definitions.size ? [...definitions.values()] : Array.from(new Map(
+    custom = definitions.size ? [...definitions.values()] : Array.from(new Map(
       [...state.issues, ...(state.detail ? [state.detail] : [])].flatMap(issue => issue.customFields ?? []).map(field => [field.id, field]),
     ).values())
-    priorityColors.update(custom.find(isPmPriority),
+    priorityColors.update(isCustom ? custom.find(isPmPriority) : undefined,
       state.detail ? [state.detail, ...state.issues] : state.issues)
-    const options = fieldOptions(surface, custom, draft[surface])
+    const choices = {
+      list: fieldOptions('list', custom, draft.list),
+      detail: fieldOptions('detail', custom, draft.detail),
+    }
+    const options = choices[surface].filter(field => field.id.startsWith('custom:') === isCustom)
+    const byId = {
+      list: new Map(choices.list.map(field => [field.id, field])),
+      detail: new Map(choices.detail.map(field => [field.id, field])),
+    }
     let draggedIndex: number | undefined
     function clearDropTarget() {
       rows.querySelector('.drop-before, .drop-after')?.classList.remove('drop-before', 'drop-after')
     }
-    function change() {
-      const known = new Set(options.map(field => field.id))
-      const missing = (draft[surface] ?? []).filter(field => !known.has(field.id))
-      draft[surface] = [...options.map(({ id, visible }) => ({ id, visible })), ...missing]
+    function change(key: FieldSurface) {
+      const missing = (draft[key] ?? []).filter(field => !byId[key].has(field.id))
+      draft[key] = [...choices[key].map(({ id, visible }) => ({ id, visible })), ...missing]
       dirty = true
       scheduleRender()
     }
-    rows.replaceChildren(...options.map((field, index) => {
-      const name = field.id.startsWith('custom:') ? field.name : t(field.name)
+    function checkbox(key: FieldSurface, field: typeof options[number]) {
       const check = element('input')
       check.type = 'checkbox'
       check.checked = field.visible
       check.disabled = state.busy
-      check.dataset.focus = `field-check-${field.id}`
-      check.addEventListener('change', () => { field.visible = check.checked; change() })
+      check.dataset.focus = 'field-check-' + (isCustom ? key + '-' : '') + field.id
+      if (isCustom) check.setAttribute('aria-label', field.name + ' · ' + t(names[key]))
+      check.onchange = () => { field.visible = check.checked; change(key) }
+      return check
+    }
+    rows.replaceChildren(...options.map((field, index) => {
+      const name = isCustom ? field.name : t(field.name)
       const grip = element('span', 'field-grip', '⠿')
       grip.draggable = !state.busy
       grip.setAttribute('aria-hidden', 'true')
@@ -1608,8 +1637,15 @@ function fieldEditor() {
         draggedIndex = undefined
         clearDropTarget()
       })
-      const row = element('li', 'field-row', grip, element('label', '', check, name))
-      row.toggleAttribute('data-custom', field.id.startsWith('custom:'))
+      const row = element('li', 'field-row', grip)
+      if (isCustom) {
+        row.setAttribute('data-custom', '')
+        row.append(element('span', '', name))
+        for (const key of surfaces) {
+          const option = byId[key].get(field.id)
+          if (option) row.append(element('label', '', checkbox(key, option)))
+        }
+      } else row.append(element('label', '', checkbox(surface, field), name))
       const isAfter = (event: DragEvent) => {
         const bounds = row.getBoundingClientRect()
         return event.clientY >= bounds.top + bounds.height / 2
@@ -1632,7 +1668,10 @@ function fieldEditor() {
         if (from === to) return
         const [moved] = options.splice(from, 1)
         options.splice(to, 0, moved)
-        change()
+        let indexInTab = 0
+        choices[surface] = choices[surface].map(item =>
+          item.id.startsWith('custom:') === isCustom ? options[indexInTab++] : item)
+        change(surface)
       })
       return row
     }))
@@ -1776,7 +1815,7 @@ function render() {
   if (next !== previous) {
     main.scrollTop = next === 'tasks' ? listScroll : 0
     if (splitEditor && next === 'fields') {
-      main.querySelector<HTMLElement>('nav [aria-pressed="true"]')?.focus({ preventScroll: true })
+      main.querySelector<HTMLElement>('nav [aria-selected="true"]')?.focus({ preventScroll: true })
     } else if (previous === 'fields' && (next === 'tasks' || next === 'detail')) {
       const fieldsPane = showInspector && (fieldSurface === 'detail' || !main.offsetWidth) ? inspector : main
       fieldsPane.querySelector<HTMLElement>('[data-focus="open-fields"]')?.focus({ preventScroll: true })

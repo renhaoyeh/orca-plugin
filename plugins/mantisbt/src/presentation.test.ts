@@ -1,7 +1,44 @@
 import { assert, test } from 'orca/testing'
 import { statusTone, priorityTone, dueTone } from './presentation'
 import type { Issue } from './protocol'
-import { fieldOptions } from './fields'
+import { fieldOptions, normalizeLayout, resetFieldTab } from './fields'
+
+test('list and detail resets restore only their own built-in fields', () => {
+  const custom = [{ id: 'custom:5', visible: true }, { id: 'custom:2', visible: false }]
+  const list = [{ id: 'due', visible: false }, ...custom]
+  const detail = [{ id: 'status', visible: false }, ...custom]
+  const priorityColors = [{ value: '02', color: '#123456' }]
+  const layout = { list, detail, priorityColors }
+  const listReset = normalizeLayout(resetFieldTab(layout, 'list'))
+  assert.deepEqual(listReset, { list: custom, detail, priorityColors })
+  assert.equal(fieldOptions('list', [], listReset.list).find(field => field.id === 'due')?.visible, true)
+  const detailReset = normalizeLayout(resetFieldTab(layout, 'detail'))
+  assert.deepEqual(detailReset, { list, detail: custom, priorityColors })
+  assert.equal(fieldOptions('detail', [], detailReset.detail).find(field => field.id === 'status')?.visible, true)
+})
+
+test('custom reset restores custom defaults on both views and keeps built-ins and colors', () => {
+  const custom = [{ id: '5', name: 'Estimate' }, { id: '2', name: 'PM Priority for CC4 & IC8' }]
+  const list = [{ id: 'severity', visible: true }, { id: 'due', visible: false }]
+  const detail = [{ id: 'status', visible: false }]
+  const priorityColors = [{ value: '02', color: '#123456' }]
+  const reset = normalizeLayout(resetFieldTab({
+    list: [...list, { id: 'custom:5', visible: true }, { id: 'custom:2', visible: false }],
+    detail: [{ id: 'custom:5', visible: false }, ...detail],
+    priorityColors,
+  }, 'custom'))
+  assert.deepEqual(reset, { list, detail, priorityColors })
+  assert.deepEqual(fieldOptions('list', custom, reset.list).filter(field => field.visible).map(field => field.id),
+    ['severity', 'id', 'custom:2', 'status', 'assignee'])
+  assert.equal(fieldOptions('detail', custom, reset.detail).find(field => field.id === 'custom:5')?.visible, true)
+})
+
+test('reset removes empty preference keys and leaves the original layout intact', () => {
+  const layout = { list: [{ id: 'due', visible: false }], detail: [{ id: 'custom:5', visible: false }] }
+  assert.deepEqual(resetFieldTab(resetFieldTab(layout, 'list'), 'custom'), {})
+  assert.deepEqual(layout, { list: [{ id: 'due', visible: false }], detail: [{ id: 'custom:5', visible: false }] })
+})
+
 test('version fields follow list and detail visibility defaults and saved preferences', () => {
   for (const [id, name] of Object.entries({ version: 'Version', targetVersion: 'Target version', fixedVersion: 'Fixed in version' })) {
     assert.deepEqual(fieldOptions('list', []).find(field => field.id === id), { id, name, visible: false })

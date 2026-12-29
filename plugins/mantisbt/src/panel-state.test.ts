@@ -378,8 +378,29 @@ test('project search keeps issue errors and ignores a response after the dropdow
   model.dispose()
 })
 
+test('default list loads PM Priority and due dates without a manual full-fields toggle', async () => {
+  const priority = { id: '57', name: 'PM Priority for CC4 & IC8', type: 'enum', displayValue: '03. High' }
+  const model = createModel({
+    'connection.read': () => bound,
+    'fields.save': ({ layout }) => layout,
+    'issues.search': ({ query }) => ({
+      items: [{ ...detail, customFields: query.full ? [priority] : [] }], next: null,
+    }),
+  })
+  await model.reload()
+  assert.deepEqual(model.state.issues[0].customFields, [priority])
+  await model.saveFields({ list: [{ id: 'custom:57', visible: false }, { id: 'due', visible: false }] })
+  assert.deepEqual(model.state.issues[0].customFields, [])
+  await model.saveFields({})
+  assert.deepEqual(model.state.issues[0].customFields, [priority])
+  model.dispose()
+})
+
 test('Mine and All send server presets and keep the keyword on tab changes', async () => {
-  const model = createModel({ 'connection.read': () => bound })
+  const model = createModel({
+    'connection.read': () => bound,
+    'fields.read': () => ({ list: [{ id: 'status', visible: true }, { id: 'due', visible: false }] }),
+  })
   await model.reload()
   await model.setQuery('login')
   await model.selectTab('all')

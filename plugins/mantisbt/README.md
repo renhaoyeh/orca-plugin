@@ -49,8 +49,10 @@ opens connection settings on first use.
   Click a filter chip to remove one value or the × beside a field name to
   clear that field without changing the other filters.
   Search by field name or collapse the custom fields section to make room for issues.
-  Custom fields selected for display in the list appear first. Field display and
-  issue details also have a field search. The details search includes values.
+  The grid shows all project custom fields until you save a list layout.
+  After that, it shows only the custom fields checked under **List fields**.
+  Hiding a field leaves its active filter chips available for removal.
+  The field search in issue details also matches values.
 - Search and filters run on the server across the selected project, including
   issues you have yet to load. Select multiple values for a field and combine
   fields such as assignee, reporter, category, severity, priority, resolution,
@@ -62,25 +64,27 @@ opens connection settings on first use.
 - The bottom bar shows the visible range and counts matches in the background.
   Choose 25, 50 (default), or 100 issues per page. The editor remembers the size.
   Use the page buttons, or enter a page number and press Enter for lists over
-  seven pages. The editor displays one page at a time. Enable **Full fields**
-  or add list fields that need them to see due dates and custom values.
+  seven pages. The editor displays one page at a time. It requests full
+  records automatically for the default layout and for saved layouts that
+  include due dates, custom values or other fields missing from issue headers.
   MantisBT 2.18 can ignore a custom choice of `0` or a string of equals signs.
   The plugin checks those choices against full records, so searches and counts
   can take longer. The editor combines partial batches into complete pages.
   Full records take more data per page. Open an issue to read its description
   and activity.
 - Field display saves visibility and order separately for list fields and issue
-  details for each Mantis server and project. With full records, the default list
-  can also show the due date and the `PM Priority for CC4 & IC8` custom field
-  beside the issue number. Under Field display → PM Priority colors,
+  details for each Mantis server and project. The default list shows the due
+  date and the `PM Priority for CC4 & IC8` custom field beside the issue number
+  when available. Under Field display → Custom fields → PM Priority colors,
   set or reset colors for the numbered levels 00–12 and any additional project values.
   Both views support project custom fields, version, target version, fixed
   version, note count and subtask count. Selecting a version column loads full
   records. Saved layouts show a dash for empty fields and preserve zero counts.
-  In **Field display**, choose **List fields** or **Issue details**. Each
-  field appears in one tab, either **Built-in fields** or **Custom fields**.
-  Search within a tab, check the fields to display, then
-  click **Save fields**. The list and detail tabs keep separate selections.
+  In **Field display**, use **List fields** and **Issue details** for built-in
+  fields. The **Custom fields** tab lists each project field once. Check either
+  or both columns to show the field in the list or details. Select a column
+  heading before dragging to change the order for that view. **Save fields**
+  saves all three tabs. **Restore default fields** resets only the current tab.
 - Internal details include status, priority, severity, category, resolution, reproducibility,
   reporter, visibility, project, dates, tags, attachment count and custom fields. Original
   project field definitions type custom values and convert timestamp date fields.
