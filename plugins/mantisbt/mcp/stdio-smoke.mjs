@@ -12,7 +12,7 @@ import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { mantisClient } from '../src/client.ts'
 import { startMcpBridge } from './bridge.mjs'
 
-test('Orca launch command reads live sidebar state and manages issue comments through the MCP bridge', { timeout: 15_000 }, async t => {
+test('Orca launch command reads sidebar state and manages issue status and comments through the MCP bridge', { timeout: 15_000 }, async t => {
   const token = 'local-fixture-token'
   const issue = { id: 42, summary: 'Login redirect', project: { id: 12, name: 'Demo' },
     status: { id: 80, name: 'resolved' }, description: 'Redirect target is wrong.',
@@ -20,23 +20,30 @@ test('Orca launch command reads live sidebar state and manages issue comments th
   const requests = []
   const comments = []
   const edits = []
+  const statuses = [{ id: 10, name: 'new', label: 'New' }, { id: 80, name: 'resolved', label: 'Resolved' }]
   const issueEtag = '"issue-42"'
   const fixture = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost')
     requests.push({ method: request.method, path: url.pathname, query: url.searchParams, auth: request.headers.authorization })
     response.setHeader('content-type', 'application/json')
     const postingNote = request.method === 'POST' && /^\/api\/rest\/issues\/(42|43)\/notes$/.test(url.pathname)
-    const editingNote = request.method === 'PATCH' && url.pathname === '/api/rest/issues/42'
-    if (postingNote || editingNote) {
+    const editingIssue = request.method === 'PATCH' && url.pathname === '/api/rest/issues/42'
+    if (postingNote || editingIssue) {
       const chunks = []
       for await (const chunk of request) chunks.push(chunk)
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-      if (editingNote) {
+      if (editingIssue) {
         edits.push({ body, ifMatch: request.headers['if-match'] })
-        const [edit] = body.notes
-        const note = issue.notes.find(note => note.id === edit.id)
-        if (!note) return response.writeHead(404).end()
-        Object.assign(note, edit)
+        if (body.status) {
+          const status = statuses.find(status => status.id === body.status.id)
+          if (!status) return response.writeHead(400).end()
+          issue.status = status
+        } else {
+          const [edit] = body.notes
+          const note = issue.notes.find(note => note.id === edit.id)
+          if (!note) return response.writeHead(404).end()
+          Object.assign(note, edit)
+        }
         response.writeHead(200).end(JSON.stringify({ issues: [issue] }))
         return
       }
@@ -58,7 +65,9 @@ test('Orca launch command reads live sidebar state and manages issue comments th
     }
     const fixtures = {
       '/api/rest/projects': { projects: [{ id: 12, name: 'Demo', subprojects: [{ id: 13, name: 'Product' }] }] },
-      '/api/rest/config': { configs: [{ option: 'bug_resolved_status_threshold', value: 80 }] },
+      '/api/rest/config': { configs: [url.searchParams.get('option') === 'status_enum_string'
+        ? { option: 'status_enum_string', value: statuses }
+        : { option: 'bug_resolved_status_threshold', value: 80 }] },
       '/api/rest/issues': { issues: Array.from({ length: 20 }, (_, i) => ({ ...issue, id: i + 40 })) },
       '/api/rest/issues/42': { issues: [issue] },
     }
@@ -103,19 +112,19 @@ test('Orca launch command reads live sidebar state and manages issue comments th
   client.setRequestHandler(ElicitRequestSchema, ({ params }) => {
     assert.equal(params.mode, 'form')
     assert.equal(params.requestedSchema.properties.confirm.default, false)
-    assert.deepEqual(params.requestedSchema.required, ['confirm'])
+    assert.deepEqual(params.requestedSchema.required, params.requestedSchema.properties.status ? ['status', 'confirm'] : ['confirm'])
     prompts.push(params.message)
-    return respond()
+    return respond(params)
   })
   t.after(() => client.close())
   await client.connect(makeTransport())
   const { tools } = await client.listTools()
   assert.deepEqual(tools.map(tool => tool.name), [
-    'get_current_issue', 'list_projects', 'list_issues', 'get_issue',
-    'add_issue_comment', 'edit_issue_comment', 'delete_issue_comment',
+    'get_current_issue', 'list_projects', 'list_issues', 'get_issue', 'list_issue_statuses',
+    'update_issue', 'add_issue_comment', 'edit_issue_comment', 'delete_issue_comment',
   ])
-  assert.ok(tools.slice(0, 4).every(tool => tool.annotations.readOnlyHint))
-  for (const tool of tools.slice(4)) {
+  assert.ok(tools.slice(0, 5).every(tool => tool.annotations.readOnlyHint))
+  for (const tool of tools.slice(5)) {
     assert.equal(tool.annotations.readOnlyHint, false)
     assert.equal(tool.annotations.destructiveHint, tool.name !== 'add_issue_comment')
     assert.equal(tool.annotations.idempotentHint, false)
@@ -194,6 +203,60 @@ test('Orca launch command reads live sidebar state and manages issue comments th
   assert.deepEqual(requests.filter(request => request.method === 'DELETE').map(request => request.path),
     ['/api/rest/issues/42/notes/2'])
   assert.deepEqual((await callTool('get_issue', { issue_id: 42 })).comments, detail.comments)
+
+  prompts.length = 0
+  edits.length = 0
+  const update = { issue_id: 42, status_id: 10 }
+  assert.deepEqual(await callTool('list_issue_statuses', { issue_id: '42' }), {
+    issue_id: '42', project_id: '12', title: 'Login redirect', current: { id: 80, name: 'resolved', label: 'Resolved' },
+    statuses: [{ id: 10, name: 'new', label: 'New' }, { id: 80, name: 'resolved', label: 'Resolved' }],
+  })
+  assert.ok(requests.some(({ query }) => query.get('option') === 'status_enum_string' && query.get('project_id') === '12'))
+  assert.equal((await unsupported.callTool({ name: 'update_issue', arguments: update })).isError, true)
+  for (const status_id of [80, 999]) {
+    assert.equal((await client.callTool({ name: 'update_issue', arguments: { issue_id: 42, status_id } })).isError, true)
+  }
+  assert.equal(prompts.length, 0)
+  for (const reply of [{ action: 'cancel' }, { action: 'decline' }, { action: 'accept', content: { confirm: false } },
+    { action: 'accept', content: { confirm: 'true' } }]) {
+    respond = () => reply
+    assert.deepEqual(await callTool('update_issue', update), { issue_id: '42', updated: false })
+  }
+  for (const choice of [
+    { status: '999' },
+    { status: '80' },
+    { status: 'other', status_other: 'New' },
+  ]) {
+    respond = () => ({ action: 'accept', content: { confirm: true, ...choice } })
+    assert.equal((await client.callTool({ name: 'update_issue', arguments: { issue_id: 42 } })).isError, true)
+  }
+  assert.deepEqual(edits, [])
+  respond = ({ message, requestedSchema }) => {
+    assert.match(message, /#42.*Login redirect.*\n目前狀態：Resolved$/)
+    const { status } = requestedSchema.properties
+    assert.equal(status.type, 'string')
+    assert.equal(status.default, undefined)
+    assert.deepEqual(status.oneOf, [{ const: '10', title: 'New' }])
+    assert.deepEqual(Object.keys(requestedSchema.properties).sort(), ['confirm', 'status'])
+    assert.deepEqual(requestedSchema.properties.confirm, { type: 'boolean', title: '確認更新狀態', default: false })
+    return { action: 'accept', content: { confirm: true, status: '10' } }
+  }
+  assert.deepEqual(await callTool('update_issue', { issue_id: 42 }), { issue_id: '42', status_id: 10, status: 'updated' })
+  respond = ({ message, requestedSchema }) => {
+    assert.match(message, /\n目前狀態：New\n新狀態：Resolved$/)
+    assert.deepEqual(requestedSchema.required, ['confirm'])
+    return { action: 'accept', content: { confirm: true } }
+  }
+  assert.deepEqual(await callTool('update_issue', { issue_id: 42, status_id: 80 }),
+    { issue_id: '42', status_id: 80, status: 'updated' })
+  statuses[0].label = '新建'
+  respond = ({ requestedSchema }) => {
+    assert.deepEqual(requestedSchema.properties.status.oneOf, [{ const: '10', title: '新建' }])
+    return { action: 'cancel' }
+  }
+  assert.deepEqual(await callTool('update_issue', { issue_id: 42 }), { issue_id: '42', updated: false })
+  assert.deepEqual(edits, [10, 80].map(id => ({ body: { status: { id } }, ifMatch: issueEtag })))
+
   selected = { ...detail, url: 'https://another-mantis.example/view.php?id=42' }
   const wrongServer = await client.callTool({ name: 'add_issue_comment', arguments: { text: 'Wrong server' } })
   assert.equal(wrongServer.isError, true)
@@ -219,6 +282,12 @@ test('Orca launch command reads live sidebar state and manages issue comments th
   const invalid = await client.callTool({ name: 'get_issue', arguments: { issue_id: '../42' } })
   assert.equal(invalid.isError, true)
   for (const [name, args] of [
+    ['list_issue_statuses', {}],
+    ['list_issue_statuses', { issue_id: 42, status_id: 10 }],
+    ['update_issue', { status_id: 10 }],
+    ['update_issue', { issue_id: 42, confirm: true }],
+    ['update_issue', { issue_id: 42, status_id: '10' }],
+    ['update_issue', { issue_id: 42, status_id: 0 }],
     ['edit_issue_comment', { note_id: 1, text: 'Missing issue ID' }],
     ['edit_issue_comment', { issue_id: 42, text: 'Missing note ID' }],
     ['edit_issue_comment', { issue_id: 42, note_id: 1 }],

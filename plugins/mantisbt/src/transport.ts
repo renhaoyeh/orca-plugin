@@ -7,12 +7,38 @@ type Query = Record<string, string | number | boolean | null | undefined>
 type Operation =
   | { method: 'GET' }
   | { method: 'POST'; body: { text: string }; uncertain: string }
-  | { method: 'PATCH'; body: { notes: [{ id: number; text: string; view_state: { id: 10 | 50 } }] }; etag: string | null; uncertain: string }
+  | { method: 'PATCH'; body: PatchBody; etag: string | null; uncertain: string; signal?: AbortSignal }
   | { method: 'DELETE'; uncertain: string; signal?: AbortSignal }
 type CommentTarget = { issueId: string; noteId: string }
+type PatchBody =
+  | { notes: [{ id: number; text: string; view_state: { id: 10 | 50 } }] }
+  | { status: { id: number } }
+type StatusChange = {
+  issueId: string
+  projectId: string
+  previousStatusId: number
+  statusId: number
+  signal: AbortSignal
+}
 export type Connection = { token: string; url: string }
 
 const mebibyte = 1024 * 1024
+function parseStatuses(value: unknown) {
+  const entries: unknown[] = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value : []
+  if (!entries.length) throw Error('MantisBT did not provide the project status list.')
+  return entries.map(entry => {
+    const match = typeof entry === 'string' ? /^\s*([1-9]\d*)\s*:(.+)$/.exec(entry) : null
+    const item = match ? { id: match[1], name: match[2] } : record(entry)
+    const id = Number(item.id)
+    if (!Number.isSafeInteger(id) || id <= 0 || typeof item.name !== 'string' || !item.name.trim()) {
+      throw Error('Invalid MantisBT status list.')
+    }
+    const name = item.name.trim()
+    const label = 'label' in item && typeof item.label === 'string' ? item.label.trim() : ''
+    return { id, name, label: label || name }
+  })
+}
+
 export const isNotFound = (error: unknown) => error instanceof Error && 'status' in error && error.status === 404
 export function normalizeServer(value: unknown) {
   try {
@@ -37,7 +63,7 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
     const { method } = operation
     const body = 'body' in operation ? JSON.stringify(operation.body) : undefined
     async function send() {
-      const cancellation = operation.method === 'DELETE' ? operation.signal : undefined
+      const cancellation = 'signal' in operation ? operation.signal : undefined
       cancellation?.throwIfAborted()
       const deadline = AbortSignal.timeout(12000)
       const signal = cancellation ? AbortSignal.any([cancellation, deadline]) : deadline
@@ -62,14 +88,48 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
       if (response.status === 404) throw Object.assign(Error(method === 'DELETE' ? 'Issue or comment not found.' : 'Issue or project not found.'), { status: 404 })
       if ([401, 403].includes(response.status)) throw Object.assign(Error('API token rejected or access denied. Check the token and account permissions.'), { unauthorized: true })
       if (response.status === 429) throw Error('API rate limit reached. Wait before refreshing.')
-      if (response.status === 412 && method === 'PATCH') throw Error('The issue changed while editing the comment. Read it before trying again.')
+      if (response.status === 412 && method === 'PATCH') throw Error('The issue changed. Read it before trying again.')
       if (response.status >= 300 && response.status < 400) throw Error('The API redirected the request. Enter the final server URL; tokens are never forwarded to redirects.')
       if ('uncertain' in operation && response.status >= 500) throw Error(operation.uncertain)
       throw Error(`API request failed (${response.status}).`)
     }
     return response
   }
+  async function statusSnapshot(issueId: string) {
+    const response = await request(`/issues/${id(issueId)}`, {})
+    const issue = parseIssues(await readJson(response, 4)).issues?.find(item => String(item.id) === issueId)
+    if (!issue?.status?.id) throw Error('Could not read the current MantisBT status.')
+    const projectId = String(issue.project.id)
+    const option = 'status_enum_string'
+    const settings = await request('/config', { option, project_id: projectId })
+    const value = parseConfig(await readJson(settings, 4)).configs?.find(item => item.option === option)?.value
+    const statuses = parseStatuses(value)
+    const statusId = issue.status.id
+    const current = statuses.find(status => status.id === statusId)
+    if (!current || new Set(statuses.map(status => status.id)).size !== statuses.length) throw Error('Inconsistent MantisBT status list.')
+    const preview = { issue_id: issueId, project_id: projectId, title: issue.summary ?? '', current, statuses }
+    return { preview, etag: response.headers.get('etag') }
+  }
   return {
+    async issueStatuses(issueId: string) {
+      return (await statusSnapshot(issueId)).preview
+    },
+    async updateIssueStatus({ issueId, projectId, previousStatusId, statusId, signal }: StatusChange) {
+      signal.throwIfAborted()
+      const { preview, etag } = await statusSnapshot(issueId)
+      if (preview.project_id !== projectId || preview.current.id !== previousStatusId ||
+          !preview.statuses.some(status => status.id === statusId)) {
+        throw Error('The project or status changed. Review the issue again.')
+      }
+      if (statusId === previousStatusId) throw Error('The issue already has this status.')
+      const uncertain = 'Could not verify the status change. Read the issue before trying again.'
+      const response = await request(`/issues/${id(issueId)}`, {}, {
+        method: 'PATCH', body: { status: { id: statusId } }, etag, signal, uncertain,
+      })
+      const updated = parseIssues(await readJson(response, 4).catch(() => null)).issues?.find(item => String(item.id) === issueId)
+      if (updated?.status?.id !== statusId) throw Error(uncertain)
+      return { issue_id: issueId, status_id: statusId, status: 'updated' }
+    },
     read: async (resource: string, query: Query = {}) => {
       // MantisBT returns the entire accessible project tree with metadata in one response.
       const isIssueFile = /^\/issues\/\d+\/files\/\d+$/.test(resource)

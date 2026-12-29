@@ -4,10 +4,8 @@ import { ElicitResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 
 const id = z.union([z.string().regex(/^[1-9]\d{0,15}$/), z.number().int().positive()])
-const commentTarget = {
-  issue_id: id.refine(value => Number.isSafeInteger(Number(value))),
-  note_id: id.refine(value => Number.isSafeInteger(Number(value))),
-}
+const safeId = id.refine(value => Number.isSafeInteger(Number(value)))
+const commentTarget = { issue_id: safeId, note_id: safeId }
 const page = z.number().int().min(1).max(2_147_483_647).default(1)
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: true }
 const destructiveWrite = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
@@ -26,6 +24,34 @@ export function createMcpServer(api, currentIssue) {
         return { isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : 'MantisBT request failed.' }] }
       }
     })
+  }
+
+  function requireForm(signal) {
+    signal.throwIfAborted()
+    const capabilities = server.server.getClientCapabilities()
+    if (!getSupportedElicitationModes(capabilities?.elicitation).supportsFormMode) {
+      throw Error('This client does not support MCP form confirmation. No changes were made.')
+    }
+  }
+
+  async function confirmChange(extra, message, title, fields = {}) {
+    const { signal } = extra
+    signal.throwIfAborted()
+    const properties = { ...fields, confirm: { type: 'boolean', title, default: false } }
+    let reply
+    try {
+      reply = await extra.sendRequest({
+        method: 'elicitation/create',
+        params: {
+          mode: 'form', message,
+          requestedSchema: { type: 'object', properties, required: Object.keys(properties) },
+        },
+      }, ElicitResultSchema, { signal, timeout: 40_000 })
+    } catch {
+      throw Error('MCP confirmation unavailable or expired. No changes were made.')
+    }
+    signal.throwIfAborted()
+    return reply.action === 'accept' && reply.content?.confirm === true ? reply.content : null
   }
 
   register('get_current_issue', 'Read the issue currently selected in the MantisBT sidebar for this Orca workspace. Call again after the selection changes.', {
@@ -66,6 +92,40 @@ export function createMcpServer(api, currentIssue) {
     comment_limit: commentLimit,
   }, async ({ issue_id, comment_limit }) =>
     issueResult(await (await api()).detail(String(issue_id), { includeResolved: true }), comment_limit))
+  register('list_issue_statuses', 'Read the current status and configured project statuses for an issue.', z.strictObject({
+    issue_id: safeId,
+  }), async ({ issue_id }) => (await api()).issueStatuses(String(issue_id)))
+  register('update_issue', 'Change only the status of an issue when the user explicitly asks. Omit status_id to let the user choose in the required confirmation form. Never retry automatically.', z.strictObject({
+    issue_id: safeId,
+    status_id: z.number().int().positive().optional(),
+  }), async ({ issue_id, status_id }, extra) => {
+    requireForm(extra.signal)
+    const issueId = String(issue_id)
+    const mantis = await api()
+    const preview = await mantis.issueStatuses(issueId)
+    const choices = preview.statuses.filter(status => status.id !== preview.current.id)
+    const target = choices.find(status => status.id === status_id)
+    if (!choices.length || (status_id !== undefined && !target)) {
+      throw Error('Choose a configured status different from the current status.')
+    }
+    const label = status => formText(status.label)
+    const message = `更新 MantisBT 問題 #${issueId}「${formText(preview.title)}」的狀態？\n目前狀態：${label(preview.current)}`
+    const reply = target
+      ? await confirmChange(extra, `${message}\n新狀態：${label(target)}`, '確認更新狀態')
+      : await confirmChange(extra, message, '確認更新狀態', {
+          status: {
+            type: 'string', title: '新狀態',
+            oneOf: choices.map(status => ({ const: String(status.id), title: label(status) })),
+          },
+        })
+    if (!reply) return { issue_id: issueId, updated: false }
+    const selected = target ?? choices.find(status => String(status.id) === reply.status)
+    if (!selected) throw Error('Select a status offered in the confirmation form.')
+    return mantis.updateIssueStatus({
+      issueId, projectId: preview.project_id, previousStatusId: preview.current.id,
+      statusId: selected.id, signal: extra.signal,
+    })
+  }, destructiveWrite)
   register('add_issue_comment', 'Post a comment when the user asks to do so. Omit issue_id to use the current issue in this Orca workspace. Supply issue_id to target a specific issue.', {
     issue_id: id.optional(),
     text: commentText,
@@ -90,11 +150,7 @@ export function createMcpServer(api, currentIssue) {
     const noteId = String(note_id)
     const target = { issue_id: issueId, note_id: noteId }
     const { signal } = extra
-    const capabilities = server.server.getClientCapabilities()
-    if (!getSupportedElicitationModes(capabilities?.elicitation).supportsFormMode) {
-      throw Error('This client does not support MCP form confirmation. Nothing was deleted.')
-    }
-    signal.throwIfAborted()
+    requireForm(signal)
     const mantis = await api()
     async function readNote() {
       signal.throwIfAborted()
@@ -106,28 +162,10 @@ export function createMcpServer(api, currentIssue) {
     }
     const note = await readNote()
     const snapshot = JSON.stringify(note)
-    const text = note.text.replace(/\s+/gu, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim()
-    const excerpt = (text.length > 240 ? text.slice(0, 240) + '…' : text)
-      .replace(/[\\`*_~<>\[\]&]/g, '\\$&') || '(no comment text)'
-    let reply
-    try {
-      reply = await extra.sendRequest({
-        method: 'elicitation/create',
-        params: {
-          mode: 'form',
-          message: `Permanently delete MantisBT comment #${noteId} on issue #${issueId}?\n\nComment excerpt: “${excerpt}”`,
-          requestedSchema: {
-            type: 'object',
-            properties: { confirm: { type: 'boolean', title: '確認刪除', default: false } },
-            required: ['confirm'],
-          },
-        },
-      }, ElicitResultSchema, { signal, timeout: 40_000 })
-    } catch {
-      throw Error('MCP confirmation unavailable or expired. Nothing was deleted.')
-    }
-    signal.throwIfAborted()
-    if (reply.action !== 'accept' || reply.content?.confirm !== true) return { ...target, deleted: false }
+    const excerpt = formText(note.text) || '(no comment text)'
+    const reply = await confirmChange(extra,
+      `Permanently delete MantisBT comment #${noteId} on issue #${issueId}?\n\nComment excerpt: “${excerpt}”`, '確認刪除')
+    if (!reply) return { ...target, deleted: false }
     if (JSON.stringify(await readNote()) !== snapshot) {
       throw Error('The comment changed while awaiting confirmation. Nothing was deleted.')
     }
@@ -136,6 +174,11 @@ export function createMcpServer(api, currentIssue) {
     return { ...target, ...result }
   }, destructiveWrite)
   return server
+}
+
+function formText(value) {
+  const text = value.replace(/\s+/gu, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim()
+  return (text.length > 240 ? text.slice(0, 240) + '…' : text).replace(/[\\`*_~<>\[\]&]/g, '\\$&')
 }
 
 const commentLimit = z.number().int().min(0).max(10).default(5)

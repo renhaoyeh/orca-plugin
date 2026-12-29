@@ -11,6 +11,8 @@ import { readEditorIssue, type IssueDetail } from './protocol'
 import { record } from './json'
 const unexpectedComment = async () => { throw Error('Unexpected comment request') }
 const fake = { addIssueComment: unexpectedComment, editIssueComment: unexpectedComment, deleteIssueComment: unexpectedComment,
+  issueStatuses: async () => { throw Error('Unexpected status lookup') },
+  updateIssueStatus: async () => { throw Error('Unexpected status update') },
   image: async () => { throw Error('Unexpected image request') }, issuesPage: async () => ({ items: [], next: null }), subtasks: async () => [], projects: async () => ({ items: [], next: null }), issues: async () => ({ items: [], next: null }), detail: async () => detail, projectInfo: async (id: string) => ({ id, name: 'MantisBT project', workspaceId: id }), projectFields: async () => detail.customFields }
 const input = { url: 'https://mantis.example.test', token: 'test-only-token' }
 const capabilities = ['secrets:own', 'storage:own', 'workspace:read']

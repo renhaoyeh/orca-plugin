@@ -27,6 +27,7 @@ function issue(item: IssueRow) {
     parent: parent ? { id: parent.gid, title: parent.name } : null }
 }
 export function mantisClient(config: Connection, request: Fetch = fetch) {
+  const transport = api.client(config, request)
   function validateCursor(cursor: string | null) {
     if (cursor !== null && (!/^\d+$/.test(String(cursor)) || !Number.isSafeInteger(Number(cursor)) || Number(cursor) < 1)) throw Error('Invalid issues cursor.')
   }
@@ -42,18 +43,16 @@ export function mantisClient(config: Connection, request: Fetch = fetch) {
     return item
   }
   return {
+    issueStatuses: (issueId: string) => transport.issueStatuses(id(issueId)),
+    updateIssueStatus: transport.updateIssueStatus,
     async addIssueComment({ issueId, text, expectedIssueUrl }: { issueId: string; text: string; expectedIssueUrl?: string }) {
       if (expectedIssueUrl !== undefined && expectedIssueUrl !== source.issueUrl(config, issueId)) {
         throw Error('The MantisBT connection changed. Resolve the selected issue again before posting.')
       }
-      return api.client(config, request).addIssueComment(id(issueId), text)
+      return transport.addIssueComment(id(issueId), text)
     },
-    editIssueComment(input: Parameters<ReturnType<typeof api.client>['editIssueComment']>[0]) {
-      return api.client(config, request).editIssueComment(input)
-    },
-    deleteIssueComment(input: Parameters<ReturnType<typeof api.client>['deleteIssueComment']>[0]) {
-      return api.client(config, request).deleteIssueComment(input)
-    },
+    editIssueComment: transport.editIssueComment,
+    deleteIssueComment: transport.deleteIssueComment,
     async image(issueId: string, fileId: string) {
       issueId = id(issueId)
       fileId = id(fileId)

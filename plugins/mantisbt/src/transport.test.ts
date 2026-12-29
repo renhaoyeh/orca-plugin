@@ -3,6 +3,25 @@ import assert from 'node:assert/strict'
 import { client, connection, normalizeServer } from './transport.ts'
 const saved = { url: 'https://mantis.example.test', token: 'test-only-token' }
 const response = (body: unknown) => new Response(JSON.stringify(body))
+test('status changes reject stale previews and verify the status returned by MantisBT', async () => {
+  const changes: RequestInit[] = []
+  const issue = { id: 42, project: { id: 12 }, status: { id: 10 } }
+  const api = client(saved, async (url, request) => {
+    if (new URL(url).pathname.endsWith('/config')) {
+      assert.equal(new URL(url).searchParams.get('project_id'), '12')
+      return response({ configs: [{ option: 'status_enum_string', value: '10:new,80:resolved' }] })
+    }
+    if (request.method === 'PATCH') changes.push(request)
+    return response({ issues: [issue] })
+  })
+  const input = { issueId: '42', projectId: '12', previousStatusId: 10, statusId: 80, signal: new AbortController().signal }
+  await assert.rejects(api.updateIssueStatus({ ...input, previousStatusId: 20 }), /changed/)
+  await assert.rejects(api.updateIssueStatus({ ...input, projectId: '13' }), /changed/)
+  await assert.rejects(api.updateIssueStatus({ ...input, statusId: 999 }), /changed/)
+  assert.equal(changes.length, 0)
+  await assert.rejects(api.updateIssueStatus(input), /Could not verify/)
+  assert.equal(changes.length, 1)
+})
 test('normalizes Mantis API roots and rejects credential URLs, query secrets and invalid tokens', () => {
   assert.equal(normalizeServer('https://mantis.example.test/path/api/rest/index.php/'), 'https://mantis.example.test/path')
   for (const url of ['file:///secret', 'https://user:pass@example.test', 'https://example.test?token=secret']) assert.throws(() => normalizeServer(url))

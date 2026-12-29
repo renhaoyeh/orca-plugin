@@ -118,6 +118,17 @@ worker. The worker passes only tool results back to the Agent.
   `next_page` when present, even if the page contains no issues.
 - `get_issue` reads an issue by ID, including a resolved issue, with its description,
   reproduction steps, recent comments and attachment names.
+- `list_issue_statuses` takes `issue_id` and returns the current status and the
+  project's configured statuses. Each status includes its ID, name, and display
+  label. MantisBT determines which changes your account can make.
+- `update_issue` changes only the status of the issue you specify with `issue_id`.
+  Omit `status_id` to choose a new status by its display label in the MCP form.
+  The form lists only the project's other statuses and has no default selection.
+  If you supply a numeric `status_id`, the form shows the current and proposed
+  status labels for review.
+  Select **確認更新狀態** and submit within 40 seconds to confirm. The tool requires
+  a client that supports MCP forms. It returns `updated: false` if you decline or
+  cancel, or the issue ID and status ID with `status: "updated"` on success.
 - `add_issue_comment` posts `text` as the connected MantisBT account. Omit `issue_id` to
   use the selected issue in the Agent's workspace, or provide it to target a specific issue.
   MantisBT applies the account's permissions and the server's default comment visibility.
@@ -133,7 +144,7 @@ worker. The worker passes only tool results back to the Agent.
   with status `deleted` on success or `deleted: false` if you decline or cancel the form.
 
 Use the comment's `id` from `get_issue` as `note_id`. The MCP integration test
-exercises posting, editing, and deleting comments against a local HTTP fixture.
+exercises status changes and comment operations against a local HTTP fixture.
 
 For a development folder, install the dependencies on the Orca host with Node.js
 22+ from the repository root:

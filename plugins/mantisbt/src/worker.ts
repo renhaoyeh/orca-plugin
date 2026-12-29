@@ -77,7 +77,8 @@ async function workspaceSnapshot(orca: OrcaWorkerApi, row: Workspace) {
   const scope = JSON.stringify([project?.hostId || row.hostId || 'local', workspacePath(project?.path || row.path)])
   return { workspaceId: row.id, scope }
 }
-export type MantisClient = Pick<ReturnType<typeof mantisClient>, 'addIssueComment' | 'editIssueComment' | 'deleteIssueComment'> & {
+export type MantisClient = Pick<ReturnType<typeof mantisClient>,
+  'addIssueComment' | 'editIssueComment' | 'deleteIssueComment' | 'issueStatuses' | 'updateIssueStatus'> & {
   image(issueId: string, fileId: string): Promise<string>
   issuesPage: ReturnType<typeof mantisClient>['issuesPage']
   projects(cursor: null, query: string): Promise<Page<Project>>
@@ -342,15 +343,22 @@ export function createWorker(
         const config = await saved()
         if (!config) throw Error('Connect an API token first.')
         const mantis = makeClient(config)
+        async function checkConnection() {
+          const current = await saved()
+          if (current?.url !== config?.url || current?.token !== config?.token) {
+            throw Error('The MantisBT connection changed. No changes were sent.')
+          }
+        }
         return {
           ...mantis,
+          async updateIssueStatus(input) {
+            await checkConnection()
+            return mantis.updateIssueStatus(input).finally(clearRequests)
+          },
           addIssueComment: input => mantis.addIssueComment(input).finally(clearRequests),
           editIssueComment: input => mantis.editIssueComment(input).finally(clearRequests),
           async deleteIssueComment(input) {
-            const current = await saved()
-            if (current?.url !== config.url || current.token !== config.token) {
-              throw Error('The MantisBT connection changed. Nothing was deleted.')
-            }
+            await checkConnection()
             input.signal?.throwIfAborted()
             return mantis.deleteIssueComment(input).finally(clearRequests)
           },
