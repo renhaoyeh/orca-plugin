@@ -14,8 +14,8 @@ import { cycleSort, dates, searchFields, displayChoices, groupFields, withoutSor
 const icons = {
   ascending: 'M10 17V3m-6 6 6-6 6 6',
   descending: 'M10 3v14m-6-6 6 6 6-6',
-  yearBack: 'm10 5-5 5 5 5m5-10-5 5 5 5',
-  yearForward: 'm5 5 5 5-5 5m5-10 5 5-5 5',
+  doubleLeft: 'm10 5-5 5 5 5m5-10-5 5 5 5',
+  doubleRight: 'm5 5 5 5-5 5m5-10 5 5-5 5',
   clearFilters: 'M2 4h16l-7 8v4l-3 1v-5L2 4Zm12 9 4 4m0-4-4 4',
   columns: 'M3 4h14v12H3zM8 4v12m4-12v12',
   refresh: 'M16 7a6 6 0 1 0 .5 5M16 3v4h-4',
@@ -433,8 +433,8 @@ function datePicker(values: DateValues, range: boolean, apply: (result: DateValu
     return control
   }
   const header = element('div', 'calendar-header',
-    monthButton('yearBack', 'Previous year', -12), monthButton('left', 'Previous month', -1), heading,
-    monthButton('right', 'Next month', 1), monthButton('yearForward', 'Next year', 12))
+    monthButton('doubleLeft', 'Previous year', -12), monthButton('left', 'Previous month', -1), heading,
+    monthButton('right', 'Next month', 1), monthButton('doubleRight', 'Next year', 12))
   const clear = button('calendar-action', () => {
     delete draft[key]
     render()
@@ -992,25 +992,25 @@ function issuePager() {
     jump.max = String(end ?? page)
     if (document.activeElement !== jump) jump.value = String(page)
     const controls: HTMLElement[] = []
-    function link(target: number, text: string, label: string, unavailable = false) {
-      const node = button('page-link', () => model.goToPage(target), text)
+    function link(target: number, content: number | keyof typeof icons, label: string, unavailable = false) {
+      const node = button('page-link', () => model.goToPage(target), typeof content === 'number' ? String(content) : icon(content))
       node.title = label
       node.setAttribute('aria-label', label)
-      node.dataset.focus = 'page-' + text
+      node.dataset.focus = 'page-' + content
       node.disabled = disabled || unavailable
       controls.push(node)
       return node
     }
     if (!pages.hidden) {
-      link(1, '«', t('First page'), page === 1)
-      link(page - 1, '‹', t('Previous page'), page === 1)
+      link(1, 'doubleLeft', t('First page'), page === 1)
+      link(page - 1, 'left', t('Previous page'), page === 1)
       const start = Math.max(1, Math.min(page - 2, (end ?? page) - 4))
       for (let n = start; n <= Math.min(start + 4, end ?? page); n++) {
-        const node = link(n, String(n), t('Page {page}', { page: n }), n === page)
+        const node = link(n, n, t('Page {page}', { page: n }), n === page)
         if (n === page) node.setAttribute('aria-current', 'page')
       }
-      link(page + 1, '›', t('Next page'), !state.next || page === end)
-      link(end ?? page, '»', t('Last page'), end === null || page >= end)
+      link(page + 1, 'right', t('Next page'), !state.next || page === end)
+      link(end ?? page, 'doubleRight', t('Last page'), end === null || page >= end)
     }
     pages.replaceChildren(...controls)
   }

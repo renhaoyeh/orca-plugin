@@ -398,7 +398,7 @@ main[data-screen="tasks"] > * { flex: none; }
 }
 .page-range { margin-right: auto; }
 .page-links, .page-size { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
-.page-link { min-width: 26px; min-height: 28px; padding: 2px 5px; text-align: center; border-radius: var(--control-radius); color: var(--accent); }
+.page-link { display: grid; place-items: center; min-width: 26px; min-height: 28px; padding: 2px 5px; text-align: center; border-radius: var(--control-radius); color: var(--accent); }
 .page-link:hover:not(:disabled) { background: var(--hover); }
 .page-link:disabled { color: var(--muted); }
 .page-link[aria-current] { background: var(--accent); color: white; font-weight: 600; }
