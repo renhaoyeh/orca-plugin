@@ -6,6 +6,7 @@ import { sectionTone, fieldTone, dueTone, dateLabel, activityDateLabel, validTim
 import { createPanelState } from './panel-state'
 import { renderPreview, type Libraries } from './preview'
 import { readFileChunks } from './file-transfer'
+import { createGifPreview } from './gif-preview'
 import { taskRowsWithSubtasks, type TaskRowNode } from './task-list'
 
 const icons = {
@@ -23,6 +24,7 @@ const icons = {
   task: 'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM6.8 10l2 2 4.4-4.1',
   project: 'M7 5h9M7 10h9M7 15h9M4 5h.01M4 10h.01M4 15h.01',
   play: 'M6 3.5v13l10-6.5-10-6.5Z',
+  pause: 'M7 4v12m6-12v12',
   subtasks: 'M5 3v11a2 2 0 0 0 2 2h3M5 8h5m1-2h5v4h-5zm0 8h5v4h-5z',
   calendar: 'M3 6h14v11H3zm0 3.5h14M7 3v4m6-4v4',
   person: 'M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM4 16a6 6 0 0 1 12 0',
@@ -660,31 +662,50 @@ const previewTextLimit = 256 * 1024
 async function openAttachment(file: AttachmentLink) {
   if (!file.hosted) return openInBrowser(file.url)
   const dialog = element('dialog', 'attachment-viewer')
+  const playback = new AbortController()
   const save = button('attachment-viewer-action', () => {}, t('Save…'))
   save.disabled = true
   const body = element('div', 'attachment-viewer-body', previewSkeleton(file.name))
   const actions = element('span', 'attachment-viewer-actions', save, button('attachment-viewer-action', () => openInBrowser(file.url), t('Open in browser')), iconButton('close', t('Close'), () => dialog.close()))
   dialog.append(element('header', 'attachment-viewer-header', element('strong', '', file.name), actions), body)
-  dialog.addEventListener('close', () => dialog.remove())
+  dialog.addEventListener('close', () => {
+    playback.abort()
+    dialog.remove()
+  }, { once: true })
   dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close() })
   document.body.append(dialog)
   dialog.showModal()
   try {
     const { name, mime, data } = await readFileChunks(offset =>
       frame.plugin.request('attachments.download', { id: file.id, offset }, { timeoutMs: 90_000 }))
+    if (!dialog.open) return
     const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0))
     if (frame.files) {
       const { files } = frame
       save.disabled = false
       save.onclick = () => void files.saveAs({ suggestedName: name, mimeType: mime, data: bytes }).catch(console.warn)
     }
-    const text = new TextDecoder().decode(bytes.subarray(0, previewTextLimit))
+    if (mime.toLowerCase() === 'image/gif') {
+      const gif = await createGifPreview({
+        bytes, name, signal: playback.signal,
+        labels: { play: t('Play'), pause: t('Pause'), position: t('GIF playback position') },
+        icons: { play: icon('play'), pause: icon('pause') },
+      })
+      if (!dialog.open) return
+      if (gif) {
+        body.replaceChildren(gif)
+        return
+      }
+    }
     if (mime.startsWith('image/')) {
       const image = element('img', 'attachment-full')
       image.alt = name
       image.src = `data:${mime};base64,${data}`
       body.replaceChildren(image)
-    } else if (!text.includes('\0')) {
+      return
+    }
+    const text = new TextDecoder().decode(bytes.subarray(0, previewTextLimit))
+    if (!text.includes('\0')) {
       const preview = renderPreview(name, text, { markdownit, hljs })
       const view = preview.kind === 'text' ? element('pre', 'attachment-viewer-text', preview.text) : element('div', `attachment-viewer-${preview.kind}`)
       if (preview.kind !== 'text') view.innerHTML = preview.html
