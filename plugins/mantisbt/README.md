@@ -4,6 +4,13 @@ Read-only MantisBT browser in Orca's right sidebar and editor area. Its light pa
 widget headers, issue table, and activities use herdr-zed's MantisBT styling
 adapted for the sidebar width. Requires Orca 1.4.276+.
 
+The plugin supports **MantisBT 2.18.0** for browsing issues, managing comments
+and updating issue status. Keep these workflows compatible with 2.18.0.
+
+MantisBT 2.18.0 lacks the project user list endpoints that the plugin uses
+for assignment. On this version, `list_issue_assignees` and assignee changes
+through `update_issue` are unavailable.
+
 Click **MantisBT** in the status bar to open the issue list in the editor. Selecting
 an issue opens Orca's right sidebar with its fields and activity. If the sidebar
 is unavailable, the editor shows the details in its own resizable pane, or in

@@ -85,6 +85,10 @@ const messages: Record<string, [string, string]> = {
   'Idle': ['閒置', '空闲'],
   'Testing…': ['測試中…', '测试中…'],
   'Other MCP servers': ['其他 MCP 伺服器', '其他 MCP 服务器'],
+  'MantisBT 2.18.0 supports issue browsing, comments and status changes. The plugin cannot assign issues on this version.': [
+    '支援 MantisBT 2.18.0 的問題瀏覽、留言管理及狀態更新。外掛在此版本無法指派人員。',
+    '支持 MantisBT 2.18.0 的问题浏览、评论管理及状态更新。插件在此版本无法指派人员。',
+  ],
   'Could not read instructions.': ['無法讀取指令。', '无法读取指令。'],
   'Could not save instructions.': ['無法儲存指令。', '无法保存指令。'],
   'A newer version of Agent Setup is available.': ['Agent Setup 有新版本。', 'Agent Setup 有新版本。'],

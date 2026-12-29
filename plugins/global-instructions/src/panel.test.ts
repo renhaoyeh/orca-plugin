@@ -186,6 +186,7 @@ test('shows how Orca offers each server and tests the connection on demand', asy
       { name: 'rl-devtools', plugin: 'Agent Setup', pluginStatus: 'running', state: 'on', agentsOff: [] },
       { name: 'visual-studio', plugin: 'Agent Setup', pluginStatus: 'running', state: 'partial', agentsOff: ['codex'] },
       { name: 'asana', plugin: 'Asana', pluginStatus: 'idle', state: 'on', agentsOff: [] },
+      { name: 'mantisbt', plugin: 'MantisBT', pluginStatus: 'running', state: 'on', agentsOff: [] },
     ],
     'tools.test': ({ toolId }) => {
       tested.push(toolId)
@@ -195,6 +196,7 @@ test('shows how Orca offers each server and tests the connection on demand', asy
     },
   }, async (panel, html) => {
     assert.match(html(), /Other MCP servers/)
+    assert.match(html(), /MantisBT 2\.18\.0 supports issue browsing/)
     assert.match(html(), /item-title">Asana</)
     assert.match(html(), /<code>asana<\/code>/)
     assert.match(html(), /badge ">Idle</)

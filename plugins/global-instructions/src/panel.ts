@@ -237,7 +237,11 @@ export function createInstructionsPanel({
             <svg class="chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="${othersOpen ? 'M3 10l5-5 5 5' : 'M3 6l5 5 5-5'}"/></svg>
           </button>
           ${othersOpen ? `<div class="sub">${otherServers().map(server => `<div class="item-main">
-            <div class="item-text"><span class="item-title">${escapeHtml(server.plugin ?? server.name)}</span><span class="item-desc"><code>${escapeHtml(server.name)}</code>${offNote(server)}</span></div>
+            <div class="item-text">
+              <span class="item-title">${escapeHtml(server.plugin ?? server.name)}</span>
+              <span class="item-desc"><code>${escapeHtml(server.name)}</code>${offNote(server)}</span>
+              ${server.name === 'mantisbt' ? `<span class="item-desc">${t('MantisBT 2.18.0 supports issue browsing, comments and status changes. The plugin cannot assign issues on this version.')}</span>` : ''}
+            </div>
             ${serverBadge(server)}
           </div>`).join('')}</div>` : ''}
         </div>` : ''}
