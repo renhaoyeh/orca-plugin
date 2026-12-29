@@ -701,12 +701,12 @@ function issueFilters() {
     const matches = (label: string) => label.toLocaleLowerCase(locale).includes(term)
     const standard: HTMLElement[] = []
     const listed: HTMLElement[] = []
-    const layout = state.fieldLayout.list
-    const displayed = layout && new Set(layout.filter(field => field.visible).map(field => field.id))
+    const displayed = new Set(fieldOptions('list', state.catalog?.customFields ?? [], state.fieldLayout.list)
+      .filter(field => field.visible).map(field => field.id))
     for (const entry of fields) {
       if (!matches(entry.label)) continue
       const isCustom = entry.key.startsWith('custom:')
-      if (isCustom && displayed && !displayed.has(entry.key)) continue
+      if (isCustom && !displayed.has(entry.key)) continue
       const bucket = isCustom ? listed : standard
       const fallback = entry.key === 'statusIds' ? t(scopes[state.filters.scope ?? 'all']) : t('Any')
       const names = entry.selected.map(id => optionName(entry, id)).join(', ')

@@ -30,7 +30,19 @@ test('custom reset restores custom defaults on both views and keeps built-ins an
   assert.deepEqual(reset, { list, detail, priorityColors })
   assert.deepEqual(fieldOptions('list', custom, reset.list).filter(field => field.visible).map(field => field.id),
     ['severity', 'id', 'custom:2', 'status', 'assignee'])
-  assert.equal(fieldOptions('detail', custom, reset.detail).find(field => field.id === 'custom:5')?.visible, true)
+  assert.deepEqual(fieldOptions('detail', custom, reset.detail)
+    .filter(field => field.visible && field.id.startsWith('custom:')).map(field => field.id), ['custom:2'])
+})
+
+test('only PM Priority is selected by default and explicit custom choices take precedence', () => {
+  const custom = [{ id: '1', name: 'Iteration' }, { id: '2', name: 'PM Priority for CC4 & IC8' }]
+  for (const surface of ['list', 'detail'] as const) {
+    const defaults = fieldOptions(surface, custom).filter(field => field.id.startsWith('custom:'))
+    assert.deepEqual(defaults.map(field => [field.id, field.visible]), [['custom:2', true], ['custom:1', false]])
+    const saved = [{ id: 'custom:1', visible: true }, { id: 'custom:2', visible: false }]
+    assert.deepEqual(fieldOptions(surface, custom, saved)
+      .filter(field => field.visible && field.id.startsWith('custom:')).map(field => field.id), ['custom:1'])
+  }
 })
 
 test('reset removes empty preference keys and leaves the original layout intact', () => {

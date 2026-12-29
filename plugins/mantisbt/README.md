@@ -49,8 +49,9 @@ opens connection settings on first use.
   Click a filter chip to remove one value or the × beside a field name to
   clear that field without changing the other filters.
   Search by field name or collapse the custom fields section to make room for issues.
-  The grid shows all project custom fields until you save a list layout.
-  After that, it shows only the custom fields checked under **List fields**.
+  The grid follows the **List fields** column in the **Custom fields** tab.
+  By default, the list and issue details show only one custom field,
+  `PM Priority for CC4 & IC8`, when the project has it.
   Hiding a field leaves its active filter chips available for removal.
   The field search in issue details also matches values.
 - Search and filters run on the server across the selected project, including
