@@ -923,7 +923,7 @@ const pageSizes = [25, 50, 100]
 function issuePager() {
   const range = element('span', 'page-range')
   range.setAttribute('role', 'status')
-  const size = element('select')
+  const size = dropdown('Per page')
   for (const value of pageSizes) size.add(new Option(String(value), String(value)))
   size.onchange = () => {
     const value = Number(size.value)
@@ -1348,7 +1348,7 @@ function agentHandoff() {
   dialog.setAttribute('aria-labelledby', title.id)
   dialog.setAttribute('aria-describedby', source.id)
 
-  const agent = element('select', 'handoff-select')
+  const agent = dropdown('Agent')
   const context = element('fieldset', 'handoff-context', element('legend', '', t('Include in Agent prompt')))
   const choiceList = element('div', 'handoff-choices')
   const choices = [
@@ -1363,7 +1363,7 @@ function agentHandoff() {
     choiceList.append(element('label', 'handoff-choice', input, t(label)))
     return input
   })
-  const instructions = element('textarea', 'handoff-select handoff-instructions')
+  const instructions = element('textarea', 'handoff-instructions')
   instructions.rows = 3
   instructions.placeholder = t('What should the Agent do?')
   instructions.maxLength = 2000
@@ -1991,7 +1991,7 @@ document.addEventListener('click', event => {
   }
 })
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || main.querySelector(':popover-open, dialog[open]') || inspector.querySelector('dialog[open]')) return
+  if (event.key !== 'Escape' || main.querySelector(':is(select:open, :popover-open, dialog[open])') || inspector.querySelector('dialog[open]')) return
   if (screen === 'tasks' && state.picker) {
     event.preventDefault()
     model.closeProjectPicker()
