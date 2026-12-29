@@ -158,11 +158,15 @@ svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColo
 .view-button[aria-pressed="true"]:disabled { cursor: default; }
 .view-button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 650; }
 .filters { padding: 7px 8px; background: #f5f5f5; border-block: 1px solid var(--rule); }
-.filter-toolbar, .filter-selection, .field-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.filter-toolbar .search-field { flex: 1 1 145px; min-width: 0; }
+.filter-toolbar, .filter-actions, .field-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.filter-toolbar .search-field { flex: 100 1 130px; min-width: 0; }
 .filter-toolbar button[aria-expanded="true"] { background: var(--breadcrumb); border-color: var(--accent); }
-.filter-selection { margin-top: 7px; }
-.filter-chips { display: flex; flex-wrap: wrap; gap: 5px; flex: 1; min-width: 0; }
+.filter-actions { flex: 1 1 auto; min-width: 0; }
+.filter-actions .view-button { flex: 1 1 auto; text-align: center; }
+@container issue-list (width < 360px) {
+  .filter-actions .view-button { padding-inline: 4px; }
+}
+.filter-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
 .filter-chip { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; max-width: 100%; min-height: 25px; padding: 3px 24px 3px 6px; border: 1px solid #a4bdd0; border-radius: var(--control-radius); background: var(--breadcrumb); color: var(--text); overflow-wrap: anywhere; }
 .filter-chip:hover { border-color: var(--accent); background: var(--hover); }
 .filter-chip-field { color: var(--muted); }
@@ -225,9 +229,9 @@ svg { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColo
 .field-finder .search-field { flex: 1 1 160px; max-width: 100%; }
 .field-finder p { flex-basis: 100%; padding-block: 6px; }
 .filter-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.issue-views { flex: 1 1 410px; flex-wrap: wrap; align-items: center; background: transparent; padding: 0; }
-.filter-toolbar { flex: 2 1 390px; min-width: 0; }
-.filter-toolbar .view-button:first-of-type { margin-left: auto; }
+.issue-views { flex: 1 1 270px; flex-wrap: wrap; align-items: center; background: transparent; padding: 0; }
+.filter-toolbar { flex: 2 1 420px; min-width: 0; }
+.issue-views:has(.filter-select[hidden]), .filter-toolbar:has(.search-field[hidden]) { flex: 0 1 auto; }
 input.filter-select { min-width: 0; min-height: 30px; max-width: 100%; border: 1px solid var(--rule); border-radius: var(--control-radius); padding: 3px 5px; font: inherit; color: var(--text); background: var(--background); }
 select {
   appearance: none;
@@ -280,7 +284,8 @@ select option:disabled { display: none; }
 .handoff-field select { width: 100%; }
 .issue-views > .filter-select { flex: 1 1 148px; }
 :lang(zh) .issue-views > .filter-select { flex-basis: 119px; }
-:lang(zh) .filter-toolbar .search-field { flex-basis: 115px; }
+:lang(zh) .filter-toolbar { flex-basis: 350px; }
+:lang(zh) .filter-toolbar .search-field { flex-basis: 96px; }
 :lang(zh) .filter-pickers .search-field { flex-basis: 120px; }
 :lang(zh) .filter-pickers select { min-width: min(125px, 100%); }
 .filter-pickers select { flex: 1 1 0; }

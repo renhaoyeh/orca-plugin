@@ -755,7 +755,6 @@ function issueFilters() {
   const reset = button('view-button', model.clearFilters, t('Reset filters'))
   reset.dataset.focus = 'reset-filters'
   const chips = element('div', 'filter-chips')
-  const selection = element('div', 'filter-selection', chips, reset)
   const message = element('p', 'muted')
   message.setAttribute('role', 'status')
   const loadingFields = skeleton('filters', 12)
@@ -924,10 +923,11 @@ function issueFilters() {
     const defaultView = Object.keys(filters).every(key => key === 'scope' || key === 'handlerIds') &&
       (state.tab === 'mine' ? mine && filters.scope === 'open' : !filters.handlerIds && filters.scope === 'all')
     const count = chips.childElementCount
-    selection.hidden = !count && !state.query && defaultView
+    chips.hidden = !count
+    reset.hidden = !count && !state.query && defaultView
     return { count, mine }
   }
-  return { scope, order: order.bar, selection, body, update }
+  return { scope, order: order.bar, reset, chips, body, update }
 }
 
 const pageSizeKey = 'editor.issuePageSize.v1'
@@ -1043,8 +1043,9 @@ function taskTable() {
   const problem = element('p', 'error')
   problem.setAttribute('role', 'alert')
   const list = element('section', 'widget issue-widget', element('div', 'issue-heading', title, filters.order), problem, rows)
-  const toolbar = element('div', 'filter-top', viewBar, element('div', 'filter-toolbar', filter.form, toggleFilters, fields))
-  const filterBar = element('div', 'filters', toolbar, filters.selection, filters.body)
+  const actions = element('div', 'filter-actions', toggleFilters, fields, filters.reset)
+  const toolbar = element('div', 'filter-top', viewBar, element('div', 'filter-toolbar', filter.form, actions))
+  const filterBar = element('div', 'filters', toolbar, filters.chips, filters.body)
   main.append(projectHeader, filterBar, list, pager.bar)
   let displayedProject = state.project?.id
   return () => {
