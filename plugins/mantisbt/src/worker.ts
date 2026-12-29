@@ -3,7 +3,8 @@ import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import type { HostMethods } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { validIssueId, type ConnectionState, type EditorIssue, type FieldOption, type Issue, type IssueDetail, type Page, type Project } from './protocol'
+import { validIssueId, type ConnectionState, type EditorIssue, type FieldOption, type Issue, type IssueChange, type IssueDetail, type IssueTarget, type Page, type Project } from './protocol'
+import { issueUrl } from './source.ts'
 import { readView } from './view-preferences.ts'
 import { storageKey } from './storage-key.ts'
 import { record } from './json.ts'
@@ -15,6 +16,27 @@ import { mantisClient } from './client.ts'
 import { connection, normalizeServer } from './transport.ts'
 import { registerEditorSidebar } from './editor-sidebar.ts'
 export type McpCaller = { cwd: string; workspaceId?: string }
+function positiveId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+}
+function readChange(raw: unknown): IssueChange {
+  const { kind, previousId, targetId, text } = record(raw)
+  if (kind === 'comment' && typeof text === 'string') {
+    const comment = text.trim()
+    if (comment && comment.length <= 16000) return { kind, text: comment }
+  }
+  if (kind === 'status' && positiveId(previousId) && positiveId(targetId) && previousId !== targetId) {
+    return { kind, previousId, targetId }
+  }
+  if (kind === 'assignee' && (previousId === null || positiveId(previousId))
+    && (targetId === null || positiveId(targetId)) && previousId !== targetId) {
+    return { kind, previousId, targetId }
+  }
+  throw Error('Invalid MantisBT issue change.')
+}
+function accountLabel(user: { name: string; real_name: string }) {
+  return user.real_name && user.real_name !== user.name ? `${user.real_name} (${user.name})` : user.name
+}
 function validRevision(value: unknown): value is string { return typeof value === 'string' && /^[\w-]{1,64}$/.test(value) }
 function serverFingerprint(url: string) { return createHash('sha256').update(url).digest('hex') }
 function readIssueSelection(value: unknown): { id: string | null; revision?: string } {
@@ -345,6 +367,58 @@ export function createWorker(
     }
     orca.panels.handle('issues.selection.save', raw => saveIssueSelection(raw))
     registerEditorSidebar(orca, runCli, state, saveIssueSelection)
+    async function actionContext(target: IssueTarget) {
+      if (!validIssueId(target.id) || !validIssueId(target.project)) throw Error('Invalid MantisBT ID.')
+      const [{ config, scope }, bindings] = await Promise.all([connectionContext(), readBindings()])
+      if (saving || !config || !scope || scope !== target.scope || bindings[scope]?.id !== target.project
+        || issueUrl(config, target.id) !== target.url) {
+        throw Error('Workspace or project changed. Reopen the issue.')
+      }
+      return config
+    }
+    async function statusPreview(client: MantisClient, target: IssueTarget) {
+      const preview = await client.issueStatuses(target.id)
+      if (preview.issue_id !== target.id || preview.project_id !== target.project) {
+        throw Error('The issue belongs to another MantisBT server or project.')
+      }
+      return preview
+    }
+    orca.panels.handle('issues.actionOptions', async target => {
+      const client = clientFor(await actionContext(target))
+      if (target.kind === 'status') {
+        const { current, statuses } = await statusPreview(client, target)
+        return { currentId: current.id, currentLabel: current.label, choices: statuses.map(({ id, label }) => ({ id, label })) }
+      }
+      if (target.kind !== 'assignee') throw Error('Invalid MantisBT issue action.')
+      const { projectId, current, users, me } = await client.issueAssignees(target.id)
+      if (projectId !== target.project) throw Error('The issue belongs to another MantisBT server or project.')
+      return {
+        currentId: current ? Number(current.id) : null, currentLabel: current ? accountLabel(current) : '',
+        choices: users.map(user => ({ id: Number(user.id), label: accountLabel(user) })), meId: Number(me.id),
+      }
+    })
+    orca.panels.handle('issues.change', async (target, { signal }) => {
+      const change = readChange(target.change)
+      const config = await actionContext(target)
+      const client = clientFor(config)
+      const { id: issueId, project: projectId } = target
+      signal.throwIfAborted()
+      // PATCH rechecks the issue, project and previous value in the transport. POST only checks the URL.
+      if (change.kind === 'comment') {
+        await statusPreview(client, target)
+        if ((await actionContext(target)).token !== config.token) throw Error('The MantisBT connection changed. No changes were sent.')
+        signal.throwIfAborted()
+        const { status } = await client.addIssueComment({ issueId, text: change.text, expectedIssueUrl: target.url }).finally(clearRequests)
+        return { status }
+      }
+      if (change.kind === 'status') {
+        await client.updateIssueStatus({ issueId, projectId, previousStatusId: change.previousId, statusId: change.targetId, signal }).finally(clearRequests)
+      } else {
+        await client.updateAssignee({ issueId, projectId, previousId: change.previousId?.toString() ?? null,
+          targetId: change.targetId?.toString() ?? null, signal }).finally(clearRequests)
+      }
+      return { status: 'updated' as const }
+    })
     orca.panels.handle('issues.subtasks', ({ id, source }) => subtasks.load(JSON.stringify([id, source]), async () => (await api(source)).subtasks(id)))
     orca.panels.handle('issues.detail', ({ id, source }) => details.load(JSON.stringify([id, source]), async () => (await api(source)).detail(id, { includeResolved: true }), detail => !detail.commentsError))
     orca.panels.handle('images.preview', async ({ issueId, fileId, source }) => (await api(source)).image(issueId, fileId))

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createWorker } from './worker'
+import { mantisClient } from './client.ts'
 import type { MantisClient } from './worker'
 import { catalog, detail } from './fixtures'
 import { pmPriorityOptions, priorityColor, priorityLabel } from './fields'
@@ -21,6 +22,99 @@ const fake = { addIssueComment: unexpectedComment, editIssueComment: unexpectedC
   detail: async () => detail, projectInfo: async (id: string) => ({ id, name: 'MantisBT project', workspaceId: id }), projectFields: async () => detail.customFields }
 const input = { url: 'https://mantis.example.test', token: 'test-only-token' }
 const capabilities = ['secrets:own', 'storage:own', 'workspace:read']
+
+async function actionWorker(overrides: Partial<MantisClient>, scopeFor = async () => 'repo-a') {
+  const host = mockHost({ capabilities, secrets: { 'connection.v1': JSON.stringify(input) } })
+  const worker = await mountWorker({ default: createWorker(() => ({ ...fake, ...overrides }), scopeFor) }, { host })
+  const { scope } = await worker.request('connection.read')
+  assert.ok(scope)
+  await worker.request('project.bind', { id: '12', scope })
+  return { worker, target: { id: detail.id, project: '12', scope, url: detail.url } }
+}
+
+test('status changes check server state and refresh cached issue data after a write', async () => {
+  const writes: unknown[] = []
+  let status = 10
+  const api = mantisClient(input, async (url, init) => {
+    if (new URL(url).pathname.endsWith('/config')) {
+      return Response.json({ configs: [{ option: 'status_enum_string', value: '10:New,50:Assigned' }] })
+    }
+    assert.equal(url, input.url + '/api/rest/issues/42')
+    if (init.method === 'PATCH') {
+      writes.push(JSON.parse(String(init.body)))
+      status = 50
+    }
+    return Response.json({ issues: [{ id: 42, project: { id: 12 }, status: { id: status } }] })
+  })
+  const { worker, target } = await actionWorker({
+    issueStatuses: api.issueStatuses, updateIssueStatus: api.updateIssueStatus,
+    detail: async () => ({ ...detail, statusId: status }),
+  })
+  try {
+    assert.equal((await worker.request('issues.detail', target)).statusId, 10)
+    assert.deepEqual(await worker.request('issues.actionOptions', { ...target, kind: 'status' }), {
+      currentId: 10, currentLabel: 'New', choices: [{ id: 10, label: 'New' }, { id: 50, label: 'Assigned' }],
+    })
+    const change = { kind: 'status', previousId: 10, targetId: 50 } as const
+    assert.deepEqual(await worker.request('issues.change', { ...target, change }), { status: 'updated' })
+    assert.equal((await worker.request('issues.detail', target)).statusId, 50)
+    await assert.rejects(worker.request('issues.change', { ...target, change }), /project or status changed/)
+    assert.deepEqual(writes, [{ status: { id: 50 } }])
+  } finally { await worker.deactivate() }
+})
+
+test('assignee options expose numeric IDs and send the original assignment when unassigning', async () => {
+  const me = { id: '7', name: 'demo', real_name: 'Demo User' }
+  const assignments: unknown[] = []
+  const { worker, target } = await actionWorker({
+    issueAssignees: async () => ({ projectId: '12', title: detail.title, current: me, users: [me], me, etag: null }),
+    updateAssignee: async ({ issueId, projectId, previousId, targetId }) => {
+      assignments.push({ issueId, projectId, previousId, targetId })
+      return { issue_id: issueId, assignee_id: targetId, status: 'updated' }
+    },
+  })
+  try {
+    assert.deepEqual(await worker.request('issues.actionOptions', { ...target, kind: 'assignee' }), {
+      currentId: 7, currentLabel: 'Demo User (demo)', choices: [{ id: 7, label: 'Demo User (demo)' }], meId: 7,
+    })
+    assert.deepEqual(await worker.request('issues.change', {
+      ...target, change: { kind: 'assignee', previousId: 7, targetId: null },
+    }), { status: 'updated' })
+    assert.deepEqual(assignments, [{ issueId: '42', projectId: '12', previousId: '7', targetId: null }])
+  } finally { await worker.deactivate() }
+})
+
+test('comments require the original workspace, project and issue URL through submission', async () => {
+  let workspace = 'repo-a'
+  let project = '12'
+  let switchWorkspace = false
+  const posts: unknown[] = []
+  const { worker, target } = await actionWorker({
+    issueStatuses: async issueId => {
+      if (switchWorkspace) workspace = 'repo-b'
+      const current = { id: 10, name: 'new', label: 'New' }
+      return { issue_id: issueId, project_id: project, title: detail.title, current, statuses: [current] }
+    },
+    addIssueComment: async comment => {
+      posts.push(comment)
+      return { status: 'pending_moderation' }
+    },
+  }, async () => workspace)
+  try {
+    const change = { kind: 'comment', text: '  Ready  ' } as const
+    for (const invalid of [{ scope: 'old' }, { project: '13' }, { id: '43' }, { url: 'https://other.example.test/view.php?id=42' }]) {
+      await assert.rejects(worker.request('issues.change', { ...target, ...invalid, change }), /Workspace or project changed/)
+    }
+    await assert.rejects(worker.request('issues.change', { ...target, change: { kind: 'comment', text: ' ' } }), /Invalid/)
+    project = '13'
+    await assert.rejects(worker.request('issues.change', { ...target, change }), /another MantisBT server or project/)
+    project = '12'
+    assert.deepEqual(await worker.request('issues.change', { ...target, change }), { status: 'pending_moderation' })
+    switchWorkspace = true
+    await assert.rejects(worker.request('issues.change', { ...target, change }), /Workspace or project changed/)
+    assert.deepEqual(posts, [{ issueId: '42', text: 'Ready', expectedIssueUrl: detail.url }])
+  } finally { await worker.deactivate() }
+})
 
 test('opens the MantisBT home tab with valid JSON and reuses earlier launchers', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'mantis-home-editor-'))
