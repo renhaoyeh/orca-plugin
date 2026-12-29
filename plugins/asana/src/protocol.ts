@@ -46,6 +46,7 @@ declare module 'orca' {
     'issues.detail': { input: { id: string; project?: string }; output: IssueDetail }
     'images.preview': { input: FileRead; output: FileChunk }
     'attachments.download': { input: FileRead; output: FileChunk & { name: string; mime: string } }
+    'attachments.play': { input: { id: string; workspaceId: string }; output: { opened: true } }
     'issues.list': { input: { project: string; cursor: string | null; tab?: 'mine' | 'all' }; output: Page<Issue> }
     'agent.options': { output: { workspaceId: string; agents: { id: string; name: string; default: boolean }[] } }
     'agent.launch': { input: { workspaceId: string; agent: string; prompt: string }; output: { started: true } }

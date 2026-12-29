@@ -637,6 +637,7 @@ function imageAttachments(images: NonNullable<IssueDetail['images']>, inline = f
 }
 
 const imageName = /\.(png|jpe?g|gif|webp|avif|bmp)$/i
+const videoName = /\.(mp4|m4v|mov|webm|ogv)$/i
 // While the file loads: a picture-shaped block for images, text-like lines for everything else.
 // The dialog keeps its size when the real content replaces it.
 function previewSkeleton(name: string) {
@@ -657,16 +658,37 @@ const openInBrowser = (url: string) => void frame.host.call('shell.openExternal'
 declare const markdownit: Libraries['markdownit']
 declare const hljs: Libraries['hljs']
 const previewTextLimit = 256 * 1024
-// Asana-hosted files preview in a dialog (text, code, images) and are saved only on request;
-// linked documents open in the browser. The bytes stay in memory, so Save needs no wait.
 async function openAttachment(file: AttachmentLink) {
   if (!file.hosted) return openInBrowser(file.url)
+  const video = videoName.test(file.name)
+  const workspaceId = state.config?.workspaceId
+  async function openVideo(signal?: AbortSignal) {
+    if (!workspaceId) throw Error('Workspace unavailable.')
+    await frame.plugin.request('attachments.play', { id: file.id, workspaceId }, { signal, timeoutMs: 65_000 })
+  }
+  if (video) {
+    try { await openVideo(); return } catch { /* Show the attachment actions when the player cannot open. */ }
+  }
   const dialog = element('dialog', 'attachment-viewer')
   const playback = new AbortController()
   const save = button('attachment-viewer-action', () => {}, t('Save…'))
   save.disabled = true
-  const body = element('div', 'attachment-viewer-body', previewSkeleton(file.name))
-  const actions = element('span', 'attachment-viewer-actions', save, button('attachment-viewer-action', () => openInBrowser(file.url), t('Open in browser')), iconButton('close', t('Close'), () => dialog.close()))
+  const play = video ? button('attachment-viewer-action', () => { void retryVideo() }, t('Play in Orca')) : null
+  const body = element('div', 'attachment-viewer-body', ...(play
+    ? [element('p', 'muted', t('Could not open the video in Orca.')), play]
+    : [previewSkeleton(file.name)]))
+  async function retryVideo() {
+    if (!play || play.disabled || !dialog.open) return
+    play.disabled = true
+    try {
+      await openVideo(playback.signal)
+      dialog.close()
+    } catch { /* Leave the retry button and the save and browser actions available. */ }
+    finally { play.disabled = false }
+  }
+  const actions = element('span', 'attachment-viewer-actions', save,
+    button('attachment-viewer-action', () => openInBrowser(file.url), t('Open in browser')),
+    iconButton('close', t('Close'), () => dialog.close()))
   dialog.append(element('header', 'attachment-viewer-header', element('strong', '', file.name), actions), body)
   dialog.addEventListener('close', () => {
     playback.abort()
@@ -685,6 +707,7 @@ async function openAttachment(file: AttachmentLink) {
       save.disabled = false
       save.onclick = () => void files.saveAs({ suggestedName: name, mimeType: mime, data: bytes }).catch(console.warn)
     }
+    if (video) return
     if (mime.toLowerCase() === 'image/gif') {
       const gif = await createGifPreview({
         bytes, name, signal: playback.signal,
@@ -719,14 +742,29 @@ async function openAttachment(file: AttachmentLink) {
     } else {
       body.replaceChildren(element('p', 'muted', t('No preview for this file type. Save it to open.')))
     }
-  } catch { body.replaceChildren(element('p', 'muted', t('Attachment unavailable. Close and try again.'))) }
+  } catch {
+    if (!dialog.open) return
+    const error = element('p', 'muted', t('Attachment unavailable. Close and try again.'))
+    if (play) body.append(error)
+    else body.replaceChildren(error)
+  }
 }
 
 function attachmentCards(files: AttachmentLink[]) {
   return element('ul', 'attachment-cards', ...files.map(file => {
-    const card = button('attachment-card', () => { void openAttachment(file) },
-      element('span', 'attachment-card-icon', icon('file')),
-      element('span', 'attachment-card-text', element('strong', '', file.name), element('span', 'muted', t(file.hosted ? 'Attachment · Preview' : 'Link · Open'))))
+    const video = file.hosted && videoName.test(file.name)
+    const action = video ? 'Play in Orca' : file.hosted ? 'Attachment · Preview' : 'Link · Open'
+    let opening = false
+    const card = button('attachment-card', async () => {
+      if (!video) return openAttachment(file)
+      if (opening) return
+      opening = true
+      card.setAttribute('aria-busy', 'true')
+      try { await openAttachment(file) }
+      finally { opening = false; card.removeAttribute('aria-busy') }
+    },
+      element('span', 'attachment-card-icon', icon(video ? 'play' : 'file')),
+      element('span', 'attachment-card-text', element('strong', '', file.name), element('span', 'muted', t(action))))
     card.title = file.name
     return element('li', '', card)
   }))

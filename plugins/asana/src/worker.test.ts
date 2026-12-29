@@ -612,6 +612,33 @@ test('legacy workspace context resolves to the stable worktree for sidebar and A
   await worker.deactivate()
 })
 
+test('Asana video playback opens the asset in the focused workspace and rejects invalid requests', async () => {
+  const workspace = { id: 'identity:wt2:local:video', path: 'C:/Code/repo', projectId: 'repo', kind: 'worktree' as const, hostId: 'local', name: 'Repo', branch: 'main' }
+  const context = { workspaceId: 'repo::C:/Code/repo', branch: 'main', displayName: 'Repo', terminals: [] }
+  const host = mockHost({ capabilities, results: {
+    'workspace.readContext': context,
+    'workspace.list': { workspaces: [workspace], truncated: false },
+    'project.list': { projects: [{ id: 'repo', name: 'Repo', path: workspace.path, hostId: 'local', kind: 'git' }], truncated: false },
+  } })
+  const calls: string[][] = []
+  const worker = await mountWorker({ default: createWorker(() => fake, undefined, async (args, signal) => {
+    assert.ok(signal instanceof AbortSignal)
+    calls.push(args)
+    return {}
+  }) }, { host })
+  const request = { id: '123456', workspaceId: workspace.id }
+  assert.deepEqual(await worker.request('attachments.play', request), { opened: true })
+  await assert.rejects(worker.request('attachments.play', { ...request, id: '123&redirect=example.com' }), /Invalid Asana attachment ID/)
+  host.respond('workspace.readContext', { ...context, workspaceId: 'ws-other' })
+  await assert.rejects(worker.request('attachments.play', request), /Workspace changed/)
+  assert.deepEqual(calls, [[
+    'tab', 'create', '--worktree', workspace.id, '--url',
+    'https://app.asana.com/app/asana/-/get_asset?asset_id=123456', '--focus', '--json',
+  ]])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
 test('Agent handoff discovers available CLIs and only launches in the still-focused workspace', async () => {
   const host = mockHost({ capabilities: [...capabilities, 'workspace:read', 'agent:launch'], results: {
     'workspace.readContext': { workspaceId: 'ws-1', branch: 'main', displayName: 'Workspace', terminals: [] },

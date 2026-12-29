@@ -71,6 +71,8 @@ const messages = new Map([
   ['Attachment · Preview', { 'zh-TW': '附件 · 預覽', 'zh-CN': '附件 · 预览' }],
   ['Save…', { 'zh-TW': '儲存…', 'zh-CN': '保存…' }],
   ['Open in browser', { 'zh-TW': '用瀏覽器開啟', 'zh-CN': '用浏览器打开' }],
+  ['Play in Orca', { 'zh-TW': '在 Orca 播放', 'zh-CN': '在 Orca 播放' }],
+  ['Could not open the video in Orca.', { 'zh-TW': '無法在 Orca 開啟影片。', 'zh-CN': '无法在 Orca 打开视频。' }],
   ['Play', { 'zh-TW': '播放', 'zh-CN': '播放' }],
   ['Pause', { 'zh-TW': '暫停', 'zh-CN': '暂停' }],
   ['GIF playback position', { 'zh-TW': 'GIF 播放進度', 'zh-CN': 'GIF 播放进度' }],

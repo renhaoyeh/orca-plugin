@@ -38,6 +38,11 @@ export function runOrcaCli(args: string[], signal?: AbortSignal): Promise<unknow
       try { response = record(JSON.parse(stdout)) } catch {}
       if (!error && response.ok === true) return resolve(response.result)
       const code = String(record(response.error).code ?? error?.code ?? 'invalid-response')
+      if (args[0] === 'tab') {
+        console.warn('Orca Browser tab did not open:', /^[\w-]+$/.test(code) ? code : 'unknown')
+        reject(new Error('Could not open the Asana video in Orca Browser.'))
+        return
+      }
       console.warn('Orca Agent action did not complete:', /^[\w-]+$/.test(code) ? code : 'unknown')
       const message = args[1] === 'launch'
         ? 'Launch status is unknown. Check the workspace before trying again.'
@@ -47,7 +52,7 @@ export function runOrcaCli(args: string[], signal?: AbortSignal): Promise<unknow
   })
 }
 
-function workspaceSelector(workspaceId: string) {
+export function workspaceSelector(workspaceId: string) {
   return /^(identity|folder|id):/.test(workspaceId) ? workspaceId : 'id:' + workspaceId
 }
 

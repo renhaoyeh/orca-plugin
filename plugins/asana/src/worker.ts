@@ -7,7 +7,7 @@ import { requestCache } from './request-cache'
 import { deletionMessage } from './confirm-delete.ts'
 import { asanaClient, type DeleteRequest } from './client.ts'
 import { connection, type TaskWrite } from './transport.ts'
-import { installedAgents, launchAgent, runOrcaCli } from './agent-launch.ts'
+import { installedAgents, launchAgent, runOrcaCli, workspaceSelector } from './agent-launch.ts'
 import { record } from './json.ts'
 import { parseBindings } from './schema.ts'
 import { connectEditorSidebar } from './editor-sidebar.ts'
@@ -333,6 +333,16 @@ export function createWorker(
     })
     orca.panels.handle('images.preview', input => fileChunk(input, imageFiles, async (client, id) => ({ data: await client.image(id) })))
     orca.panels.handle('attachments.download', input => fileChunk(input, attachmentFiles, (client, id) => client.attachmentFile(id)))
+    orca.panels.handle('attachments.play', async (raw, { signal }) => {
+      const { id, workspaceId } = record(raw)
+      if (!validId(id)) throw Error('Invalid Asana attachment ID.')
+      const active = await focusedWorkspace(orca, readScope)
+      if (!active.workspaceId || active.workspaceId !== workspaceId) throw Error('Workspace changed. Open the Asana video again.')
+      const url = `https://app.asana.com/app/asana/-/get_asset?asset_id=${id}`
+      signal.throwIfAborted()
+      await runCli(['tab', 'create', '--worktree', workspaceSelector(active.workspaceId), '--url', url, '--focus', '--json'], signal)
+      return { opened: true } satisfies { opened: true }
+    })
     orca.panels.handle('issues.list', input => {
       const { project, cursor = null, tab = 'mine' } = input
       return issues.load(JSON.stringify([project, cursor, tab]), async () => (await api()).issues(project, cursor, tab))
