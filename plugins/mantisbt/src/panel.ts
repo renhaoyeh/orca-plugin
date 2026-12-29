@@ -1289,7 +1289,7 @@ function details(entry: IssueDetail, loadingRelationships: boolean, actions: Iss
     if (!value.length) continue
     const label = element('dt', '', field.id.startsWith('custom:') ? field.name : t(field.name))
     const cell = element('dd')
-    if (field.id === 'status' || field.id === 'assignee') cell.append(actions.control(entry, field.id, ...value, icon('down')))
+    if (field.id === 'assignee') cell.append(actions.control(entry, field.id, ...value, icon('down')))
     else cell.append(...value)
     const divider = cell.firstElementChild?.classList.contains('field-divider')
     if (divider) cell.setAttribute('aria-hidden', 'true')

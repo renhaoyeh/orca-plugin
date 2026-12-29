@@ -2,7 +2,6 @@ const messages = new Map([
   ['Add comment', { 'zh-TW': '新增留言', 'zh-CN': '添加评论' }],
   ['Write a comment…', { 'zh-TW': '輸入留言…', 'zh-CN': '输入评论…' }],
   ['Post comment', { 'zh-TW': '送出留言', 'zh-CN': '发表评论' }],
-  ['Change status', { 'zh-TW': '變更狀態', 'zh-CN': '更改状态' }],
   ['Change assignee', { 'zh-TW': '變更負責人', 'zh-CN': '更改负责人' }],
   ['Assign to me', { 'zh-TW': '指派給我', 'zh-CN': '分配给我' }],
   ['Confirm change', { 'zh-TW': '確認變更', 'zh-CN': '确认更改' }],

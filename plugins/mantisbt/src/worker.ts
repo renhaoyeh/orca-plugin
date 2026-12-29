@@ -5,7 +5,6 @@ import type { HostMethods } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { validIssueId, type ConnectionState, type EditorIssue, type FieldOption, type Issue, type IssueChange, type IssueDetail, type IssueTarget, type Page, type Project } from './protocol'
 import { issueUrl } from './source.ts'
-import { readTransition } from './transition.ts'
 import { readView } from './view-preferences.ts'
 import { storageKey } from './storage-key.ts'
 import { record } from './json.ts'
@@ -25,9 +24,6 @@ function readChange(raw: unknown): IssueChange {
   if (kind === 'comment' && typeof text === 'string') {
     const comment = text.trim()
     if (comment && comment.length <= 16000) return { kind, text: comment }
-  }
-  if (kind === 'status' && positiveId(previousId) && positiveId(targetId) && previousId !== targetId) {
-    return { kind, previousId, targetId, transition: readTransition(record(raw).transition) }
   }
   if (kind === 'assignee' && (previousId === null || positiveId(previousId))
     && (targetId === null || positiveId(targetId)) && previousId !== targetId) {
@@ -390,10 +386,6 @@ export function createWorker(
     }
     orca.panels.handle('issues.actionOptions', async target => {
       const client = clientFor(await actionContext(target))
-      if (target.kind === 'status') {
-        const { current, statuses } = await statusPreview(client, target)
-        return { currentId: current.id, currentLabel: current.label, choices: statuses.map(({ id, label }) => ({ id, label })) }
-      }
       if (target.kind !== 'assignee') throw Error('Invalid MantisBT issue action.')
       const { projectId, current, users, me } = await client.issueAssignees(target.id)
       if (projectId !== target.project) throw Error('The issue belongs to another MantisBT server or project.')
@@ -401,10 +393,6 @@ export function createWorker(
         currentId: current ? Number(current.id) : null, currentLabel: current ? accountLabel(current) : '',
         choices: users.map(user => ({ id: Number(user.id), label: accountLabel(user) })), meId: Number(me.id),
       }
-    })
-    orca.panels.handle('issues.transitionForm', async target => {
-      const client = clientFor(await actionContext(target))
-      return client.transitionForm({ issueId: target.id, projectId: target.project, previousStatusId: target.previousId, statusId: target.targetId })
     })
     orca.panels.handle('issues.change', async (target, { signal }) => {
       const change = readChange(target.change)
@@ -420,13 +408,8 @@ export function createWorker(
         const { status } = await client.addIssueComment({ issueId, text: change.text, expectedIssueUrl: target.url }).finally(clearRequests)
         return { status }
       }
-      if (change.kind === 'status') {
-        await client.updateIssueStatus({ issueId, projectId, previousStatusId: change.previousId, statusId: change.targetId,
-          transition: change.transition, signal }).finally(clearRequests)
-      } else {
-        await client.updateAssignee({ issueId, projectId, previousId: change.previousId?.toString() ?? null,
-          targetId: change.targetId?.toString() ?? null, signal }).finally(clearRequests)
-      }
+      await client.updateAssignee({ issueId, projectId, previousId: change.previousId?.toString() ?? null,
+        targetId: change.targetId?.toString() ?? null, signal }).finally(clearRequests)
       return { status: 'updated' as const }
     })
     orca.panels.handle('issues.subtasks', ({ id, source }) => subtasks.load(JSON.stringify([id, source]), async () => (await api(source)).subtasks(id)))

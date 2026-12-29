@@ -56,7 +56,18 @@ test('large previews fit the Orca reply limit and reuse a single image download'
   } finally { await worker.deactivate() }
 })
 
-test('status changes check server state and refresh cached issue data after a write', async () => {
+test('the detail panel rejects legacy status options and status writes', async () => {
+  const { worker, target } = await actionWorker({})
+  try {
+    // @ts-expect-error Simulate an older panel sending a removed action.
+    await assert.rejects(worker.request('issues.actionOptions', { ...target, kind: 'status' }), /Invalid MantisBT issue action/)
+    const change = { kind: 'status', previousId: 10, targetId: 50, transition: { revision: 'old', values: {} } } as const
+    // @ts-expect-error The worker must also reject this at runtime.
+    await assert.rejects(worker.request('issues.change', { ...target, change }), /Invalid MantisBT issue change/)
+  } finally { await worker.deactivate() }
+})
+
+test('MCP status changes still validate transition fields and verify writes', async () => {
   const writes: unknown[] = []
   let status = 10
   const api = mantisClient(input, async (url, init) => {
@@ -77,35 +88,25 @@ test('status changes check server state and refresh cached issue data after a wr
     return Response.json({ issues: [{ id: 42, project: { id: 12 }, status: { id: status },
       custom_fields: status === 50 ? [{ field: { id: 12 }, value: '0' }] : [] }] })
   })
-  const { worker, target } = await actionWorker({
-    issueStatuses: api.issueStatuses, updateIssueStatus: api.updateIssueStatus, transitionForm: api.transitionForm,
-    detail: async () => ({ ...detail, statusId: status }),
-  })
-  try {
-    assert.equal((await worker.request('issues.detail', target)).statusId, 10)
-    assert.deepEqual(await worker.request('issues.actionOptions', { ...target, kind: 'status' }), {
-      currentId: 10, currentLabel: 'New', choices: [{ id: 10, label: 'New' }, { id: 50, label: 'Assigned' }],
-    })
-    const { revision } = await worker.request('issues.transitionForm', { ...target, previousId: 10, targetId: 50 })
-    const change = { kind: 'status', previousId: 10, targetId: 50, transition: { revision, values: { cf_12: '0' } } } as const
-    const invalid: TransitionInput[] = [{ revision, values: {} }, { revision, values: { cf_12: '2' } },
-      { revision: 'stale', values: change.transition.values }]
-    for (const transition of invalid) {
-      await assert.rejects(worker.request('issues.change', { ...target, change: { ...change, transition } }), /Required|Invalid|changed/)
-    }
-    assert.equal(writes.length, 0)
-    assert.deepEqual(await worker.request('issues.change', { ...target, change }), { status: 'updated' })
-    assert.equal((await worker.request('issues.detail', target)).statusId, 50)
-    await assert.rejects(worker.request('issues.change', { ...target, change }), /project or status changed/)
-    assert.deepEqual(writes, [{ status: { id: 50 }, custom_fields: [{ field: { id: 12 }, value: '0' }] }])
-    // The fixture ignores a second status change and returns the previous issue.
-    const reverse = { previousId: 50, targetId: 10 }
-    const next = await worker.request('issues.transitionForm', { ...target, ...reverse })
-    await assert.rejects(worker.request('issues.change', { ...target, change: {
-      kind: 'status', ...reverse, transition: { revision: next.revision, values: { cf_12: '0' } },
-    } }), /Could not verify/)
-    assert.equal(writes.length, 2)
-  } finally { await worker.deactivate() }
+  const target = { issueId: '42', projectId: '12', previousStatusId: 10, statusId: 50 }
+  const { revision } = await api.transitionForm(target)
+  const signal = new AbortController().signal
+  const change = { ...target, signal, transition: { revision, values: { cf_12: '0' } } }
+  const invalid: TransitionInput[] = [{ revision, values: {} }, { revision, values: { cf_12: '2' } },
+    { revision: 'stale', values: change.transition.values }]
+  for (const transition of invalid) {
+    await assert.rejects(api.updateIssueStatus({ ...change, transition }), /Required|Invalid|changed/)
+  }
+  assert.equal(writes.length, 0)
+  await api.updateIssueStatus(change)
+  await assert.rejects(api.updateIssueStatus(change), /project or status changed/)
+  assert.deepEqual(writes, [{ status: { id: 50 }, custom_fields: [{ field: { id: 12 }, value: '0' }] }])
+  const reverse = { ...target, previousStatusId: 50, statusId: 10 }
+  const next = await api.transitionForm(reverse)
+  await assert.rejects(api.updateIssueStatus({
+    ...reverse, signal, transition: { revision: next.revision, values: { cf_12: '0' } },
+  }), /Could not verify/)
+  assert.equal(writes.length, 2)
 })
 
 test('assignee options expose numeric IDs and send the original assignment when unassigning', async () => {

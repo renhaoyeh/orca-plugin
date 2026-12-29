@@ -3,39 +3,14 @@ import { translate, translateError, type localeOf } from './i18n'
 import { issueNumber } from './presentation'
 import type { createPanelState } from './panel-state'
 import type { IssueChange, IssueDetail } from './protocol'
-import type { TransitionField } from './transition'
 
 type Kind = IssueChange['kind']
 export type IssueActions = ReturnType<typeof issueActions>
 
-function transitionControl(field: TransitionField, t: (source: string) => string) {
-  if (field.kind === 'select') {
-    const select = element('select', 'issue-transition-select')
-    const choices = field.choices ?? []
-    const placeholder = t('Select an option')
-    if (field.key !== 'handler' && !choices.some(choice => choice.value === '')) select.add(new Option(placeholder, ''))
-    for (const choice of choices) {
-      const label = field.key === 'handler' && choice.value === '0' ? t(choice.label) : choice.label
-      select.add(new Option(label || placeholder, choice.value))
-    }
-    return select
-  }
-  const control = field.kind === 'textarea' ? element('textarea', 'handoff-instructions') : element('input', 'filter-select')
-  if (control instanceof HTMLInputElement) {
-    if (field.kind === 'date') {
-      control.placeholder = 'YYYY-MM-DD'
-      control.pattern = '[0-9]{4}-[0-9]{2}-[0-9]{2}'
-    } else control.type = field.kind
-    if (field.kind === 'number') control.step = 'any'
-  }
-  if (field.maxLength !== undefined) control.maxLength = field.maxLength
-  return control
-}
-
 export function issueActions(model: ReturnType<typeof createPanelState>, locale: ReturnType<typeof localeOf>) {
   const { state } = model
   const t = (key: string) => translate(key, locale)
-  const titles = { status: t('Change status'), assignee: t('Change assignee'), comment: t('Add comment') }
+  const titles = { assignee: t('Change assignee'), comment: t('Add comment') }
   const dialog = element('dialog', 'handoff-dialog issue-action-dialog')
   const notice = element('p', 'issue-action-notice')
   notice.setAttribute('role', 'status')
@@ -89,8 +64,7 @@ export function issueActions(model: ReturnType<typeof createPanelState>, locale:
         const uncertain = /timeout|timed out|may have been posted|could not verify/i.test(message)
         problem.textContent = translateError(uncertain ? 'Refresh the issue before trying again. The change may have been saved.' : message, locale)
         cancel.disabled = false
-        const stale = kind === 'status' && /issue or form changed|project or status changed/i.test(message)
-        fields.disabled = submit.disabled = uncertain || stale
+        fields.disabled = submit.disabled = uncertain
         problem.scrollIntoView({ block: 'center' })
         submit.textContent = t(kind === 'comment' ? 'Post comment' : 'Confirm change')
       } finally {
@@ -115,44 +89,6 @@ export function issueActions(model: ReturnType<typeof createPanelState>, locale:
     }
 
     fields.append(element('p', 'muted', t('Loading')))
-    const transition = element('div', 'issue-transition')
-
-    async function loadTransition(previousId: number, targetId: number) {
-      change = undefined
-      submit.disabled = true
-      problem.textContent = ''
-      const loading = element('p', 'muted', t('Loading'))
-      loading.setAttribute('role', 'status')
-      transition.replaceChildren(loading)
-      try {
-        const { revision, fields } = await window.orca.plugin.request('issues.transitionForm',
-          { ...target, previousId, targetId }, { timeoutMs: 70_000 })
-        if (!current() || !loading.isConnected) return
-        const controls = fields.map(field => {
-          const control = transitionControl(field, t)
-          control.required = field.required
-          control.value = field.value
-          const name = field.key.startsWith('cf_') ? field.label : t(field.label)
-          const label = element('label', 'handoff-field', name + (field.required ? ' *' : ''), control)
-          return { key: field.key, control, label }
-        })
-        transition.replaceChildren(...controls.map(item => item.label))
-        const updateChange = () => {
-          const valid = controls.every(({ control }) => control.validity.valid && (!control.required || control.value.trim() !== ''))
-          submit.disabled = !valid
-          const values = Object.fromEntries(controls.map(({ key, control }) => [key, control.value]))
-          change = valid ? { kind: 'status', previousId, targetId, transition: { revision, values } } : undefined
-        }
-        transition.oninput = updateChange
-        transition.onchange = updateChange
-        updateChange()
-      } catch (error) {
-        if (!current() || !loading.isConnected) return
-        problem.textContent = translateError(error instanceof Error ? error.message : 'Could not load the status form.', locale)
-        transition.replaceChildren(button('handoff-button', () => loadTransition(previousId, targetId), t('Retry')))
-      }
-    }
-
     try {
       const result = await window.orca.plugin.request('issues.actionOptions', { ...target, kind }, { timeoutMs: 70_000 })
       if (!current()) return
@@ -166,13 +102,11 @@ export function issueActions(model: ReturnType<typeof createPanelState>, locale:
       search.setAttribute('aria-label', search.placeholder)
       search.hidden = choices.length <= 8
       const options: { id: number | null; label: string }[] = choices.filter(item => item.id !== currentId)
-      if (kind === 'assignee') {
-        if (currentId !== null) options.unshift({ id: null, label: t('Unassigned') })
-        const me = options.findIndex(item => item.id === meId)
-        if (me >= 0) {
-          const [user] = options.splice(me, 1)
-          options.unshift({ id: user.id, label: t('Assign to me') + ' · ' + user.label })
-        }
+      if (currentId !== null) options.unshift({ id: null, label: t('Unassigned') })
+      const me = options.findIndex(item => item.id === meId)
+      if (me >= 0) {
+        const [user] = options.splice(me, 1)
+        options.unshift({ id: user.id, label: t('Assign to me') + ' · ' + user.label })
       }
       const rows = options.map(({ id, label }) => {
         const input = element('input')
@@ -180,11 +114,6 @@ export function issueActions(model: ReturnType<typeof createPanelState>, locale:
         input.name = 'issue-target'
         input.onchange = () => {
           preview.textContent = previous + ' → ' + label
-          if (kind === 'status') {
-            if (currentId === null || id === null) return
-            void loadTransition(currentId, id)
-            return
-          }
           change = { kind, previousId: currentId, targetId: id }
           submit.disabled = false
         }
@@ -199,7 +128,6 @@ export function issueActions(model: ReturnType<typeof createPanelState>, locale:
         empty.hidden = rows.some(row => !row.hidden)
       }
       fields.replaceChildren(preview, search, list)
-      if (kind === 'status') fields.append(transition)
       if (search.hidden) list.querySelector('input')?.focus()
       else search.focus()
     } catch (error) {
