@@ -1,3 +1,5 @@
+import { button, element, type Action } from './dom'
+import { issueActions, type IssueActions } from './issue-actions'
 import type {} from 'orca/frame'
 import { readEditorIssue, type EditorIssue } from './protocol'
 import type { FieldLayout, FieldOption, FieldSurface, Issue, IssueDetail, SidebarIssue } from './protocol'
@@ -41,21 +43,6 @@ function icon(name: keyof typeof icons) {
   path.setAttribute('d', icons[name])
   svg.append(path)
   return svg
-}
-
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', ...children: (Node | string)[]) {
-  const node = document.createElement(tag)
-  if (className) node.className = className
-  node.append(...children)
-  return node
-}
-
-type Action = () => unknown
-function button(className: string, action: Action, ...children: (Node | string)[]) {
-  const node = element('button', className, ...children)
-  node.type = 'button'
-  node.addEventListener('click', action)
-  return node
 }
 
 const frame = window.orca
@@ -1283,7 +1270,7 @@ function fieldFinder(rows: HTMLElement) {
   return { container, search: search.input, update }
 }
 
-function details(entry: IssueDetail, loadingRelationships: boolean) {
+function details(entry: IssueDetail, loadingRelationships: boolean, actions: IssueActions) {
   const content = element('article', 'detail-content')
   const meta = element('dl', 'metadata')
   for (const field of displayFields(entry, 'detail')) {
@@ -1291,7 +1278,9 @@ function details(entry: IssueDetail, loadingRelationships: boolean) {
     if (!value.length && state.fieldLayout.detail) value.push('—')
     if (!value.length) continue
     const label = element('dt', '', field.id.startsWith('custom:') ? field.name : t(field.name))
-    const cell = element('dd', '', ...value)
+    const cell = element('dd')
+    if (field.id === 'status' || field.id === 'assignee') cell.append(actions.control(entry, field.id, ...value, icon('down')))
+    else cell.append(...value)
     const divider = cell.firstElementChild?.classList.contains('field-divider')
     if (divider) cell.setAttribute('aria-hidden', 'true')
     meta.append(element('div', divider ? 'detail-section-divider' : 'detail-field', label, cell))
@@ -1310,7 +1299,7 @@ function details(entry: IssueDetail, loadingRelationships: boolean) {
     const children = state.children.length ? list : loadingRelationships ? skeleton('tasks', 2) : element('p', 'muted', state.problem ? '' : t('No open subtasks.'))
     related.append(children)
   }
-  const comments = element('section', 'widget comments', element('h2', 'widget-title', t('Activities')))
+  const comments = element('section', 'widget comments', element('h2', 'widget-title', t('Activities'), actions.control(entry, 'comment', t('Add comment'))))
   if (entry.commentsError) comments.append(element('p', 'muted', t(entry.commentsError)))
   const uploads = new Map<string, { id: string; author: string; at?: string | null; text: string; attachments: NonNullable<IssueDetail['attachments']>; kind: 'upload' }>()
   for (const file of entry.attachments || []) {
@@ -1546,9 +1535,10 @@ function taskDetail(pane = main) {
   })
   fields.dataset.focus = 'open-fields'
   const handoff = agentHandoff()
+  const actions = issueActions(model, locale)
   const body = element('div', 'detail-body')
   pane.append(element('div', 'detail-toolbar', back, toolbarHeading,
-    element('div', 'actions', handoff.open, list, fields, external)), body, handoff.dialog)
+    element('div', 'actions', handoff.open, list, fields, external)), actions.notice, body, handoff.dialog, actions.dialog)
   let renderedIssueKey = ''
   let renderedContent: {
     detail: typeof state.detail
@@ -1578,9 +1568,10 @@ function taskDetail(pane = main) {
     if (!inInspector || renderedContent?.detail !== detail || renderedContent.children !== children ||
       renderedContent.fieldLayout !== fieldLayout || renderedContent.loading !== loading) {
       renderedContent = { detail, children, fieldLayout, loading }
-      if (detail) body.replaceChildren(...details(detail, loading))
+      if (detail) body.replaceChildren(...details(detail, loading, actions))
       else body.replaceChildren(...(loading ? [skeleton('detail', 5)] : []))
     }
+    actions.update(body)
     const linked = linkedIssue?.id === state.detailId
     const missingContext = linked && (!state.project || !state.config?.scope || !state.config.workspaceId)
     body.querySelectorAll<HTMLButtonElement>('.related :is(.parent-task, .task-row)').forEach(control => {

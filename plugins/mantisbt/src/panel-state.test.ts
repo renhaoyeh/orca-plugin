@@ -418,6 +418,26 @@ test('a mounted sidebar follows the latest editor selection and keeps its stored
   model.dispose()
 })
 
+test('a confirmed issue change reloads the filtered page and detail without resetting the view', async () => {
+  let updated = false
+  const model = createModel({
+    'connection.read': () => bound,
+    'issues.detail': () => ({ ...detail, subtasks: 0, status: updated ? 'Resolved' : 'Assigned' }),
+    'issues.search': () => ({ items: rows(1, updated ? 3 : 4), next: null }),
+  }, { editor: true, pageSize: 2 })
+  await model.reload()
+  await model.applyFilters({ statusIds: [50], sort: 'id', direction: 'ASC' })
+  await model.goToPage(2)
+  await model.openTask(detail.id, { fromList: true })
+  updated = true
+  await model.reloadAfterChange(model.state.detail!)
+  assert.equal(model.state.detail?.status, 'Resolved')
+  assert.equal(model.state.page, 2)
+  assert.equal(model.state.issues.length, 1)
+  assert.deepEqual(model.state.filters, { statusIds: [50], sort: 'id', direction: 'ASC' })
+  model.dispose()
+})
+
 test('retrying the same issue after a failed detail read works without duplicating loaded details', async () => {
   let attempts = 0
   const model = createModel({

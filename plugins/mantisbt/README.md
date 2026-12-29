@@ -111,6 +111,14 @@ opens connection settings on first use.
   detail/list context. Reopening the sidebar restores the issue that was open for
   that workspace, server and project. Returning to the list clears that selection.
   From issue details, the issue number and Open original open the original issue in the browser.
+- In issue details, click the status or assignee to see the current value and
+  choose a replacement. Review the change before confirming. **Assign to me**
+  appears when your account can take the issue. Choose **Unassigned** to clear
+  the assignee. Hidden fields stay hidden until enabled in **Field display**.
+- Use **Add comment** under **Activities** to post as the connected account.
+  MantisBT applies its default visibility and may hold the comment for review.
+  If the result is uncertain, refresh before resubmitting. Use the original
+  issue for changes to descriptions, attachments and custom fields.
 - **Start work** opens the instructions box while Orca looks up Agents for the
   focused workspace. Retry a failed lookup without losing your instructions.
   The title and link, description, reproduction steps and activities are checked

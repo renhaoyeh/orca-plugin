@@ -227,11 +227,11 @@ export function createPanelState(request: Request, changed: () => void, { editor
     }
   }
 
-  function loadIssues() {
+  function loadIssues(page = 1) {
     clearList()
     if (!state.project) return
     cache = issueCache(state.project.id, currentQuery())
-    return navigate(1)
+    return navigate(page)
   }
 
   async function navigate(destination: number, size = state.pageSize) {
@@ -713,6 +713,13 @@ export function createPanelState(request: Request, changed: () => void, { editor
       else return navigate(1, size)
     },
     retry: () => navigate(target.page, target.size),
+    reloadAfterChange: (entry: IssueDetail) => run(async current => {
+      if (state.detail !== entry) return
+      // Re-evaluate membership and ordering when a change moves an issue out of this view.
+      const list = cache ? loadIssues(state.page) : undefined
+      const results = await Promise.allSettled([loadDetail(current, entry.id), list])
+      for (const result of results) if (result.status === 'rejected') throw result.reason
+    }),
     dispose() {
       clearTimeout(issueTimer)
       listVersion++
