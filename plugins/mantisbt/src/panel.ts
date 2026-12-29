@@ -106,7 +106,11 @@ function statusSwatch(issue: Issue) {
 }
 
 function openOriginal(url: string) {
-  void frame.host.call('shell.openExternal', { url }).catch(console.warn)
+  openError.hidden = true
+  void frame.host.call('shell.openExternal', { url }).catch(() => {
+    openError.textContent = t('Could not open the original issue.')
+    openError.hidden = false
+  })
 }
 
 function issueId(issue: Issue) {
@@ -360,6 +364,7 @@ function taskRow(issue: Issue, fromList = false) {
     return navigateIssue(row, issue.id)
   })
   row.dataset.focus = `task-${issue.id}`
+  row.dataset.issue = issue.id
   row.disabled = state.busy
   const selectedIssue = sidebarIssue?.workspaceId === state.config?.workspaceId && sidebarIssue?.scope === state.config?.scope
     && sidebarIssue?.project === state.project?.id ? sidebarIssue?.id : undefined
@@ -426,11 +431,14 @@ function datePicker(values: DateValues, range: boolean, apply: (result: DateValu
     week.append(element('span', '', weekday.format(Date.UTC(2024, 0, 7 + i))))
   }
   const changeMonth = (offset: number) => move(shiftMonths(cursor, offset))
+  function monthButton(name: keyof typeof icons, label: string, offset: number) {
+    const control = iconButton(name, t(label), () => changeMonth(offset))
+    control.dataset.offset = String(offset)
+    return control
+  }
   const header = element('div', 'calendar-header',
-    iconButton('yearBack', t('Previous year'), () => changeMonth(-12)),
-    iconButton('left', t('Previous month'), () => changeMonth(-1)), heading,
-    iconButton('right', t('Next month'), () => changeMonth(1)),
-    iconButton('yearForward', t('Next year'), () => changeMonth(12)))
+    monthButton('yearBack', 'Previous year', -12), monthButton('left', 'Previous month', -1), heading,
+    monthButton('right', 'Next month', 1), monthButton('yearForward', 'Next year', 12))
   const clear = button('calendar-action', () => {
     delete draft[key]
     render()
@@ -475,6 +483,12 @@ function datePicker(values: DateValues, range: boolean, apply: (result: DateValu
       return slot
     }))
     heading.textContent = month.format(new Date(cursor + 'T00:00:00Z'))
+    const limit = key.endsWith('From') ? end : start
+    header.querySelectorAll('button').forEach(control => {
+      const target = shiftMonths(cursor, Number(control.dataset.offset))
+      control.disabled = !!limit && !allowed(target) && limit.slice(0, 7) === cursor.slice(0, 7)
+    })
+    submit.disabled = dateKeys.every(id => draft[id] === values[id])
     clear.disabled = !draft[key]
     todayButton.disabled = !allowed(now)
     grid.replaceChildren(...monthDays(cursor).map(day => {
@@ -686,10 +700,15 @@ function issueFilters() {
   value.setAttribute('aria-label', value.placeholder)
   const submit = element('button', 'view-button', t('Apply'))
   const valueForm = element('form', 'filter-value-form', value, submit)
+  function updateApply() {
+    const active = fields.find(entry => entry.key === activeKey)
+    submit.disabled = !active || value.value.trim() === (active.selected[0] ?? '')
+  }
+  value.oninput = updateApply
   valueForm.onsubmit = event => {
     event.preventDefault()
     const active = fields.find(entry => entry.key === activeKey)
-    if (active) {
+    if (active && !submit.disabled) {
       void model.applyFilters(active.change(value.value.trim() ? [value.value.trim()] : []))
       popup.hidePopover()
     }
@@ -701,7 +720,10 @@ function issueFilters() {
     const range = activeKey === 'dates'
     const textField = active?.key.startsWith('custom:') && !active.options.length && !customDate
     valueForm.hidden = !textField
-    if (textField && active) value.value = active.selected[0] ?? ''
+    if (textField && active) {
+      value.value = active.selected[0] ?? ''
+      updateApply()
+    }
     search.form.hidden = options.hidden = !active || !!textField || !!customDate
     dateGrid.hidden = !range && !customDate
     if (!dateGrid.hidden) {
@@ -793,6 +815,9 @@ function issueFilters() {
       const target = !dateGrid.hidden ? dateGrid.querySelector<HTMLButtonElement>('button[tabindex="0"]') : valueForm.hidden ? search.input : value
       target?.focus({ preventScroll: true })
     }, element('span', '', selected || fallback), icon('down'))
+    const entry = fields.find(field => field.key === key)
+    choice.disabled = !!entry && !key.startsWith('custom:') && !entry.options.length
+    if (choice.disabled) choice.title = t('No values')
     choice.classList.toggle('chosen', !!selected)
     choice.setAttribute('aria-label', label + ' · ' + (selected || fallback))
     choice.dataset.focus = 'grid-' + key
@@ -885,6 +910,7 @@ function issueFilters() {
         saved.replaceChildren(new Option(t('Saved filters'), ''), ...(catalog?.filters ?? []).map(item => new Option(item.name, item.id)))
       }
       saved.value = filters.savedFilterId ?? ''
+      saved.disabled = !filters.savedFilterId && !catalog?.filters.length
       fields = catalog && !standalone ? searchFields(catalog, filters, t) : []
       lastCatalog = catalog
       lastFilters = filters
@@ -1041,6 +1067,7 @@ function taskTable() {
       main.scrollTop = 0
     }
     projectLabel.title = projectLabel.textContent = state.project?.name || t('Choose MantisBT project')
+    chooser.disabled = state.busy && !state.picker
     chooser.setAttribute('aria-expanded', String(state.picker))
     const wasOpen = !picker.panel.hidden
     const restoreFocus = wasOpen && !state.picker && picker.panel.contains(document.activeElement)
@@ -1127,7 +1154,7 @@ function projectPicker() {
         if (project.workspaceName) name.append(element('small', '', project.workspaceName))
         const node = button('project-result', () => model.bindProject(project), element('span', 'project-mark', icon('folder')), name, icon('right'))
         node.dataset.focus = `project-${project.id}`
-        node.setAttribute('aria-disabled', String(state.busy))
+        node.disabled = state.busy || !state.config?.scope
         if (project.id === state.project?.id) node.setAttribute('aria-current', 'true')
         return node
       }))
@@ -1272,7 +1299,7 @@ function details(entry: IssueDetail, loadingRelationships: boolean) {
   if (entry.parent) {
     const { id, title } = entry.parent
     const parent = button('parent-task', () => navigateIssue(parent, id), icon('back'), element('span', 'issue-id', issueNumber(id)), title)
-    parent.disabled = state.busy
+    parent.dataset.issue = id
     related.append(parent)
   }
   if (entry.subtasks) {
@@ -1457,17 +1484,18 @@ function agentHandoff() {
     try {
       const result = await frame.plugin.request('agent.options', undefined, { timeoutMs: 70_000 })
       if (request !== discovery || !dialog.open) return
-      if (!result.agents.length) {
+      const agents = result.agents.filter(item => item.id)
+      if (!result.workspaceId || !agents.length) {
         retry.hidden = false
         status.textContent = t('No Agents are available for this workspace.')
         return
       }
-      for (const item of result.agents) {
+      for (const item of agents) {
         const option = element('option', '', item.default ? `${item.name} (${t('Default')})` : item.name)
         option.value = item.id
         agent.append(option)
       }
-      agent.value = (result.agents.find(item => item.default) ?? result.agents[0]).id
+      agent.value = (agents.find(item => item.default) ?? agents[0]).id
       workspaceId = result.workspaceId
       start.disabled = agent.disabled = false
       status.textContent = ''
@@ -1485,6 +1513,7 @@ function agentHandoff() {
     open, dialog,
     update(entry?: IssueDetail | null) {
       open.hidden = !entry
+      open.disabled = state.busy || state.config?.workspaceId === null
       if (dialog.open && !starting && ticket?.id !== entry?.id) close()
     },
   }
@@ -1549,11 +1578,11 @@ function taskDetail(pane = main) {
       if (detail) body.replaceChildren(...details(detail, loading))
       else body.replaceChildren(...(loading ? [skeleton('detail', 5)] : []))
     }
-    if (inInspector) {
-      body.querySelectorAll<HTMLButtonElement>('.related :is(.parent-task, .task-row)').forEach(control => {
-        control.disabled = state.busy
-      })
-    }
+    const linked = linkedIssue?.id === state.detailId
+    const missingContext = linked && (!state.project || !state.config?.scope || !state.config.workspaceId)
+    body.querySelectorAll<HTMLButtonElement>('.related :is(.parent-task, .task-row)').forEach(control => {
+      control.disabled = state.busy || missingContext || control.dataset.issue === state.detailId
+    })
   }
 }
 
@@ -1598,7 +1627,6 @@ function fieldEditor() {
   let active: FieldSurface | 'custom' = fieldSurface
   let orderBy = fieldSurface
   const draft: FieldLayout = { ...state.fieldLayout }
-  let dirty = false
   const rows = element('ul', 'field-rows')
   const loading = skeleton('detail', 10)
   const finder = fieldFinder(rows)
@@ -1607,7 +1635,7 @@ function fieldEditor() {
   const retry = button('view-button', model.openFields, t('Retry'))
   const project = element('p', 'field-project', state.project?.name || '')
   const help = element('p', 'field-help', t('The default list shows PM Priority and due dates when available.'))
-  const priorityColors = priorityColorSettings(draft, () => { dirty = true; scheduleRender() })
+  const priorityColors = priorityColorSettings(draft, scheduleRender)
   const names = { list: 'List fields', detail: 'Issue details', custom: 'Custom fields' }
   const tabs = ([...surfaces, 'custom'] as const).map(key => {
     const tab = button('field-tab', () => {
@@ -1655,7 +1683,6 @@ function fieldEditor() {
         .map(({ id, visible }) => ({ id, visible }))
       draft[key] = [...retained, ...defaults]
     }
-    dirty = true
     scheduleRender()
   }, t('Restore default fields'))
   const panel = element('div', 'field-choices', finder.container, help, priorityColors.panel, loading, header, rows)
@@ -1672,13 +1699,14 @@ function fieldEditor() {
     }
     const isCustom = active === 'custom'
     const surface = active === 'custom' ? orderBy : active
-    for (const { key, control } of columns) control.setAttribute('aria-pressed', String(key === orderBy))
+    for (const { key, control } of columns) {
+      control.setAttribute('aria-pressed', String(key === orderBy))
+      control.disabled = state.busy || key === orderBy
+    }
     help.hidden = active !== 'list'
     back.disabled = state.busy
     retry.hidden = !!state.fieldCatalog || state.busy
-    reset.disabled = state.busy || !surfaces.some(key => (isCustom || key === active) &&
-      draft[key]?.some(field => field.id.startsWith('custom:') === isCustom))
-    save.disabled = !dirty || state.busy
+    save.disabled = reset.disabled = true
     loading.hidden = !!state.fieldCatalog || !state.busy
     rows.hidden = finder.container.hidden = !loading.hidden
     header.hidden = !isCustom || !loading.hidden
@@ -1696,7 +1724,16 @@ function fieldEditor() {
       list: fieldOptions('list', custom, draft.list),
       detail: fieldOptions('detail', custom, draft.detail),
     }
+    const signature = (fields: typeof choices.list, customOnly?: boolean) => JSON.stringify(fields
+      .filter(field => customOnly === undefined || field.id.startsWith('custom:') === customOnly)
+      .map(field => [field.id, field.visible]))
+    const colors = (layout: FieldLayout) => JSON.stringify((layout.priorityColors ?? []).map(({ value, color }) => [value, color]).sort())
+    const changed = surfaces.some(key => signature(choices[key]) !== signature(fieldOptions(key, custom, state.fieldLayout[key])))
+    save.disabled = state.busy || (!changed && colors(draft) === colors(state.fieldLayout))
+    reset.disabled = state.busy || !surfaces.some(key => (isCustom || key === active) &&
+      signature(choices[key], isCustom) !== signature(fieldOptions(key, custom), isCustom))
     const options = choices[surface].filter(field => field.id.startsWith('custom:') === isCustom)
+    header.hidden = !isCustom || !options.length
     const byId = {
       list: new Map(choices.list.map(field => [field.id, field])),
       detail: new Map(choices.detail.map(field => [field.id, field])),
@@ -1708,7 +1745,6 @@ function fieldEditor() {
     function change(key: FieldSurface) {
       const missing = (draft[key] ?? []).filter(field => !byId[key].has(field.id))
       draft[key] = [...choices[key].map(({ id, visible }) => ({ id, visible })), ...missing]
-      dirty = true
       scheduleRender()
     }
     function checkbox(key: FieldSurface, field: typeof options[number]) {

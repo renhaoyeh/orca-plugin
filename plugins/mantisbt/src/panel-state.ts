@@ -487,7 +487,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
   }
 
   function openTask(id: string, { fromList = false } = {}) {
-    if (id === state.detailId) return
+    if (id === state.detailId && state.detail) return
     return run(async current => {
       closeProjectPicker()
       const { detail, children, history } = state

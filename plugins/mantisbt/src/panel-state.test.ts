@@ -418,6 +418,26 @@ test('a mounted sidebar follows the latest editor selection and keeps its stored
   model.dispose()
 })
 
+test('retrying the same issue after a failed detail read works without duplicating loaded details', async () => {
+  let attempts = 0
+  const model = createModel({
+    'connection.read': () => bound,
+    'issues.detail': () => {
+      if (++attempts === 1) throw Error('Read failed')
+      return detail
+    },
+  })
+  await model.reload()
+  await model.openTask(detail.id, { fromList: true })
+  assert.equal(model.state.problem, 'Read failed')
+  await model.openTask(detail.id, { fromList: true })
+  assert.equal(model.state.detail?.id, detail.id)
+  assert.equal(model.state.problem, '')
+  await model.openTask(detail.id, { fromList: true })
+  assert.equal(attempts, 2)
+  model.dispose()
+})
+
 test('editor list selections start a new issue history and changing projects clears the original selection', async () => {
   const otherProject = { id: '99', name: 'Other project' }
   const model = createModel({
