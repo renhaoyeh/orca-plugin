@@ -53,7 +53,6 @@ opens connection settings on first use.
   By default, the list and issue details show only one custom field,
   `PM Priority for CC4 & IC8`, when the project has it.
   Hiding a field leaves its active filter chips available for removal.
-  The field search in issue details also matches values.
 - Search and filters run on the server across the selected project, including
   issues you have yet to load. Select multiple values for a field and combine
   fields such as assignee, reporter, category, severity, priority, resolution,

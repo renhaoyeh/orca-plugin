@@ -16,7 +16,6 @@ const messages = new Map([
   ['Showing {first}–{last}', { 'zh-TW': '第 {first}–{last} 筆', 'zh-CN': '第 {first}–{last} 条' }],
   ['{first}–{last} of {total}', { 'zh-TW': '第 {first}–{last} 筆，共 {total} 筆', 'zh-CN': '第 {first}–{last} 条，共 {total} 条' }],
   ['Find a field', { 'zh-TW': '搜尋欄位名稱', 'zh-CN': '搜索字段名称' }],
-  ['Find a field or value', { 'zh-TW': '搜尋欄位名稱或內容', 'zh-CN': '搜索字段名称或内容' }],
   ['No matching fields.', { 'zh-TW': '找不到符合的欄位。', 'zh-CN': '找不到匹配的字段。' }],
   ['Custom fields', { 'zh-TW': '自訂欄位', 'zh-CN': '自定义字段' }],
   ['Any', { 'zh-TW': '不限', 'zh-CN': '不限' }],

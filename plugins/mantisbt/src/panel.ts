@@ -1236,30 +1236,16 @@ function issueImages(issueId: string, images: NonNullable<IssueDetail['attachmen
   return element('section', 'widget image-widget', element('h2', 'widget-title', t('Images')), list, dialog)
 }
 
-function fieldFinder(rows: HTMLElement, includeValues = false) {
+function fieldFinder(rows: HTMLElement) {
   const empty = element('p', 'muted', t('No matching fields.'))
-  const search = searchField(t(includeValues ? 'Find a field or value' : 'Find a field'), update)
-  let customOnly = false
-  function select(onlyCustom: boolean) {
-    customOnly = onlyCustom
-    search.input.value = ''
-    update()
-  }
-  const custom = button('view-button', () => select(!customOnly))
+  const search = searchField(t('Find a field'), update)
   const container = element('div', 'field-finder', search.form, empty)
-  if (includeValues) search.form.after(custom)
   function update() {
     const term = search.input.value.trim().toLocaleLowerCase(locale)
     const category = [t('Custom fields'), 'Custom fields'].some(label => label.toLocaleLowerCase(locale) === term)
-    const count = rows.querySelectorAll(':scope > [data-custom]').length
-    custom.textContent = t('Custom fields') + ' (' + count + ')'
-    custom.hidden = !count
-    custom.setAttribute('aria-pressed', String(customOnly))
     let found = false
     for (const row of Array.from(rows.querySelectorAll<HTMLElement>(':scope > *'))) {
-      const isCustom = row.hasAttribute('data-custom')
-      const inScope = isCustom || !(customOnly || category)
-      row.hidden = !inScope || (!!term && !category && !row.textContent?.toLocaleLowerCase(locale).includes(term))
+      row.hidden = category ? !row.hasAttribute('data-custom') : !row.textContent?.toLocaleLowerCase(locale).includes(term)
       if (!row.hidden) found = true
     }
     empty.hidden = found
@@ -1278,14 +1264,7 @@ function details(entry: IssueDetail, loadingRelationships: boolean) {
     const cell = element('dd', '', ...value)
     const divider = cell.firstElementChild?.classList.contains('field-divider')
     if (divider) cell.setAttribute('aria-hidden', 'true')
-    const row = element('div', divider ? 'detail-section-divider' : 'detail-field', label, cell)
-    row.toggleAttribute('data-custom', field.id.startsWith('custom:'))
-    meta.append(row)
-  }
-  if (meta.childElementCount > 8) {
-    const finder = fieldFinder(meta, true)
-    content.append(finder.container)
-    finder.update()
+    meta.append(element('div', divider ? 'detail-section-divider' : 'detail-field', label, cell))
   }
   content.append(meta, element('section', 'description', element('h2', '', t('Description')),
     element('p', entry.description ? 'body-copy' : 'muted', entry.description || t('No description.'))))
