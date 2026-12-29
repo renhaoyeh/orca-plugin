@@ -569,6 +569,8 @@ main[data-screen="tasks"] > * { flex: none; }
 .priority-color-row, .priority-color-row label { display: grid; align-items: center; gap: 6px; overflow-wrap: anywhere; }
 .priority-color-row { grid-template-columns: minmax(0, 1fr) auto; padding: 4px 0; border-top: 1px solid var(--rule); }
 .priority-color-row label { grid-template-columns: 32px minmax(0, 1fr); }
+.priority-color-row .icon-button { color: var(--accent); }
+.priority-color-row .icon-button:enabled:hover { background: var(--hover); }
 .priority-color-input:disabled { opacity: .5; cursor: not-allowed; }
 .priority-color-input { border-radius: var(--control-radius); width: 32px; height: 28px; padding: 2px; cursor: pointer; }
 .field-row { display: flex; justify-content: space-between; align-items: center; gap: 5px; padding: 4px 7px; border-bottom: 1px solid var(--rule); }

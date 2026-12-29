@@ -18,6 +18,7 @@ const icons = {
   doubleRight: 'm5 5 5 5-5 5m5-10 5 5-5 5',
   clearFilters: 'M2 4h16l-7 8v4l-3 1v-5L2 4Zm12 9 4 4m0-4-4 4',
   columns: 'M3 4h14v12H3zM8 4v12m4-12v12',
+  restore: 'M3 4v5h5M3 9a7 7 0 1 1 2 6',
   refresh: 'M16 7a6 6 0 1 0 .5 5M16 3v4h-4',
   editor: 'M3 4h14v12H3zM3 7h14M7 7v9',
   settings: 'M3 5h14M3 10h14M3 15h14M7 3v4m6 1v4m-5 1v4',
@@ -1617,8 +1618,7 @@ function priorityColorSettings(draft: FieldLayout, changed: () => void) {
           changed()
         }
         picker.addEventListener('change', () => set(picker.value))
-        const reset = button('view-button', () => set(), t('Default color'))
-        reset.setAttribute('aria-label', `${t('Default color')} · ${value}`)
+        const reset = iconButton('restore', `${t('Default color')} · ${value}`, () => set())
         reset.disabled = state.busy || !draft.priorityColors?.some(entry => entry.value === key)
         return element('div', 'priority-color-row', element('label', '', picker, value), reset)
       }))
