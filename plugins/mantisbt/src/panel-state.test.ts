@@ -4,7 +4,7 @@ import { createPanelState, needsFullList, type Filters } from './panel-state'
 import { catalog, connected, requests, projects, detail } from './fixtures'
 import { localeOf, translateError } from './i18n'
 import { fieldOptions } from './fields'
-import { searchFields } from './search-panel'
+import { cycleSort, displayChoices, searchFields, withoutSort } from './search-panel'
 
 function createModel(overrides: MockRequests = {}, options: Parameters<typeof createPanelState>[2] = { editor: true }) {
   const handlers: MockRequests = { ...requests, ...overrides }
@@ -18,6 +18,144 @@ function createModel(overrides: MockRequests = {}, options: Parameters<typeof cr
 
 const project = projects.items[0]
 const bound = { ...connected, binding: project }
+
+test('custom sort cycles across pages, keeps missing values last and reuses full rows', async () => {
+  const items = ['', '10', '2.7', '2.14', '2.7'].map((displayValue, i) => ({
+    ...detail, id: String(i + 1), customFields: [{ id: '7', name: 'Hours', type: 'float', displayValue }],
+  }))
+  const model = createModel({
+    'connection.read': () => bound,
+    'issues.search': ({ query, cursor }) => {
+      assert.deepEqual(query, { scope: 'open', handlerIds: [-1], full: true })
+      return cursor ? { items: items.slice(2), next: null } : { items: items.slice(0, 2), next: '2' }
+    },
+    'issues.count': () => items.length,
+  }, { editor: true, pageSize: 2 })
+  await model.reload()
+  const cycle = () => model.applyFilters(cycleSort(model.state.filters, 'custom:7'))
+  const ids = () => model.state.issues.map(item => item.id)
+  await cycle()
+  assert.deepEqual(ids(), ['4', '3'])
+  await model.goToPage(2)
+  assert.deepEqual(ids(), ['5', '2'])
+  await model.goToPage(3)
+  assert.deepEqual(ids(), ['1'])
+  await cycle()
+  assert.deepEqual(ids(), ['2', '3'])
+  await model.goToPage(3)
+  assert.deepEqual(ids(), ['1'])
+  await cycle()
+  assert.deepEqual(ids(), ['1', '2'])
+  assert.equal(model.recorded.filter(call => call.name === 'issues.search').length, 2)
+  model.dispose()
+})
+
+test('display menus use list visibility and field order independently of detail fields', () => {
+  const fields = [{ id: '57', name: 'PM Priority for CC4 & IC8' }, { id: '58', name: 'Iteration' }]
+  const menu = displayChoices(fields, {
+    list: [{ id: 'updatedAt', visible: true }, { id: 'custom:58', visible: true },
+      { id: 'custom:57', visible: false }, { id: 'status', visible: false }],
+    detail: [{ id: 'custom:57', visible: true }],
+  }, key => key)
+  assert.deepEqual(menu.group.map(item => item.key), ['custom:58', 'assignee'])
+  assert.deepEqual(menu.sort.map(item => item.key), ['last_updated', 'custom:58', 'id'])
+})
+
+test('hiding an active grouping field preserves the remaining sort and search criteria', async () => {
+  const model = createModel({
+    'connection.read': () => bound,
+    'fields.save': ({ layout }) => layout,
+  })
+  await model.reload()
+  await model.applyFilters({ scope: 'all', groupBy: 'status', sort: 'id', direction: 'ASC' })
+  await model.saveFields({ list: [{ id: 'status', visible: false }] })
+  assert.deepEqual(model.state.filters, { scope: 'all', sort: 'id', direction: 'ASC' })
+  model.dispose()
+})
+
+test('grouping spans pages, preserves PM order inside each group and keeps UI keys out of search', async () => {
+  const items = ['07', '03', '05', '02', '17', '00', '04'].map((displayValue, i) => ({
+    ...detail, id: String(i + 1), category: i % 2 ? 'B' : 'A',
+    customFields: [{ id: '273', name: 'PM Priority for ActorCore', type: 'enum', displayValue }],
+  }))
+  const model = createModel({
+    'connection.read': () => bound,
+    'issues.search': ({ cursor, query }) => {
+      assert.equal(Object.hasOwn(query, 'groupBy'), false)
+      assert.equal(Object.hasOwn(query, 'customSortId'), false)
+      return cursor ? { items: items.slice(3), next: null } : { items: items.slice(0, 3), next: '2' }
+    },
+    'issues.count': () => items.length,
+  }, { editor: true, pageSize: 3 })
+  await model.reload()
+  const values = () => model.state.issues.map(issue => issue.customFields?.[0].displayValue)
+  await model.applyFilters({ ...model.state.filters, groupBy: 'category', customSortId: '273', direction: 'ASC' })
+  assert.deepEqual(values(), ['04', '05', '17'])
+  assert.equal(model.state.groupCounts.get('A'), 4)
+  assert.equal(model.state.groupCounts.get('B'), 3)
+  await model.goToPage(2)
+  assert.deepEqual(values(), ['07', '02', '03'])
+  await model.applyFilters({ ...model.state.filters, groupBy: 'custom:273', direction: 'DESC' })
+  assert.deepEqual(values(), ['05', '04', '03'])
+  await model.goToPage(2)
+  assert.deepEqual(values(), ['02', '00', '17'])
+  await model.goToPage(3)
+  assert.deepEqual(values(), ['07'])
+  assert.equal(model.recorded.filter(call => call.name === 'issues.search').length, 2)
+  model.dispose()
+})
+
+test('PM Priority sorting across pages reverses only the six active priorities', async () => {
+  const items = [
+    '09. No action', '04. Normal', '', '12. Development', '07. Deferred', '00. Unclassified', '03. High',
+    '11. Localization', '05. Release', '08. FAQ', '02. Urgent', '10. Content', '06. If available', '01. Discussion',
+  ].map((displayValue, i) => ({
+    ...detail, id: String(i + 1),
+    customFields: [{ id: '57', name: 'PM Priority for CC4 & IC8', type: 'enum', displayValue }],
+  }))
+  const model = createModel({
+    'connection.read': () => bound,
+    'issues.search': ({ cursor }) => cursor
+      ? { items: items.slice(7), next: null }
+      : { items: items.slice(0, 7), next: '2' },
+    'issues.count': () => items.length,
+  }, { editor: true, pageSize: 7 })
+  await model.reload()
+  const priorities = () => model.state.issues.map(issue => issue.customFields?.[0].displayValue.slice(0, 2))
+  const cycle = async () => {
+    await model.applyFilters(cycleSort(model.state.filters, 'custom:57'))
+    const first = priorities()
+    await model.goToPage(2)
+    return [...first, ...priorities()]
+  }
+  const tail = ['01', '00', '08', '10', '11', '12', '09', '']
+  assert.deepEqual(await cycle(), ['02', '03', '05', '04', '06', '07', ...tail])
+  assert.deepEqual(await cycle(), ['07', '06', '04', '05', '03', '02', ...tail])
+  model.dispose()
+})
+
+test('clearing an in-flight custom sort leaves the original page intact', async () => {
+  let release = () => {}
+  const model = createModel({
+    'connection.read': () => bound,
+    'issues.count': () => 2,
+    'issues.search': async ({ cursor }) => {
+      if (!cursor) return { items: [detail], next: '2' }
+      await new Promise<void>(resolve => { release = resolve })
+      return { items: [{ ...detail, id: '99' }], next: null }
+    },
+  }, { editor: true, pageSize: 1 })
+  await model.reload()
+  const pending = model.applyFilters(cycleSort(model.state.filters, 'custom:7'))
+  assert.equal(model.state.listLoading, true)
+  await model.applyFilters(withoutSort(model.state.filters))
+  release()
+  await pending
+  assert.equal(model.state.listLoading, false)
+  assert.deepEqual(model.state.issues, [detail])
+  assert.equal(model.state.filters.customSortId, undefined)
+  model.dispose()
+})
 
 test('version columns request full issues only when visible', () => {
   for (const id of ['version', 'targetVersion', 'fixedVersion']) {

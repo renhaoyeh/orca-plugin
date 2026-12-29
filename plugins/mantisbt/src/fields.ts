@@ -30,6 +30,26 @@ export function isPmPriority(field: FieldOption) {
   return field.name.trim().toLowerCase() === defaultPriorityField
 }
 
+// These projects use different codes for Release, deferred work and non-priority categories.
+const priorityOrders = new Map([
+  [defaultPriorityField, { active: [2, 3, 5, 4, 6, 7], tail: [1, 0, 8, 10, 11, 12, 9] }],
+  ['pm priority for actorcore', { active: [2, 3, 4, 5], tail: [1, 0, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 7] }],
+])
+
+export function pmPriorityOrder(name: string) {
+  return priorityOrders.get(name.trim().toLowerCase())
+}
+
+export function pmPriorityRank(name: string, value: string, descending: boolean) {
+  const order = pmPriorityOrder(name)
+  if (!order) return
+  const code = Number(/^(\d{1,2})(?:[.．、]|$)/.exec(value.trim())?.[1])
+  const index = order.active.indexOf(code)
+  if (index >= 0) return descending ? order.active.length - 1 - index : index
+  const tail = order.tail.indexOf(code)
+  return tail < 0 ? Number.MAX_SAFE_INTEGER : order.active.length + tail
+}
+
 export function priorityKey(value: string) {
   const normalized = value.trim().toLowerCase()
   const code = /^(\d{1,2})(?:[.．、]|$)/.exec(normalized)?.[1]

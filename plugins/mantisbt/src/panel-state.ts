@@ -1,8 +1,63 @@
 import type { PluginRequestArgs, PluginRequestOutput, PluginRequests } from 'orca/host'
 import type { ConnectionState, EditorIssue, FieldLayout, FieldOption, Project, Page, Issue, IssueDetail, SidebarIssue } from './protocol'
 import type { SearchCatalog, SearchQuery } from './search-types'
+import { pmPriorityRank } from './fields'
+import { displayChoices, groupFields, withoutSort } from './search-panel'
 
-export type Filters = Omit<SearchQuery, 'search' | 'full'>
+export type GroupKey = keyof typeof groupFields | `custom:${string}`
+
+export function groupValue(issue: Issue, key: GroupKey) {
+  if (key in groupFields) return issue[key as keyof typeof groupFields]?.trim() ?? ''
+  return issue.customFields?.find(field => field.id === key.slice(7))?.displayValue.trim() ?? ''
+}
+
+export type Filters = Omit<SearchQuery, 'search' | 'full'> & { customSortId?: string; groupBy?: GroupKey }
+
+function sortCustom(issues: Issue[], id: string, descending: boolean) {
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+  const keyed = issues.map(issue => {
+    const field = issue.customFields?.find(item => item.id === id)
+    return { issue, value: field?.displayValue.trim() ?? '', type: field?.type, rank: field && pmPriorityRank(field.name, field.displayValue, descending) }
+  })
+  keyed.sort((a, b) => {
+    if (!a.value || !b.value) return Number(!a.value) - Number(!b.value)
+    if (a.rank !== undefined && b.rank !== undefined) return a.rank - b.rank
+    const numeric = a.type === 'float' || a.type === 'numeric' || a.type === 'integer'
+    const diff = numeric ? Number(a.value) - Number(b.value) : NaN
+    const order = Number.isFinite(diff) ? diff : collator.compare(a.value, b.value)
+    return descending ? -order : order
+  })
+  return keyed.map(item => item.issue)
+}
+
+function arrange(rows: Issue[], filters: Filters) {
+  const { customSortId, direction, groupBy } = filters
+  const ordered = customSortId ? sortCustom(rows, customSortId, direction === 'DESC') : rows
+  const counts = new Map<string, number>()
+  if (!groupBy) return { items: ordered, counts }
+  const groups = new Map<string, Issue[]>()
+  for (const issue of ordered) {
+    const value = groupValue(issue, groupBy)
+    const group = groups.get(value)
+    if (group) group.push(issue)
+    else groups.set(value, [issue])
+  }
+  for (const [value, group] of groups) counts.set(value, group.length)
+  // Sort representatives so the order inside each group remains stable.
+  const first = Array.from(groups.values(), group => group[0])
+  const heads = groupBy.startsWith('custom:')
+    ? sortCustom(first, groupBy.slice(7), groupBy === 'custom:' + customSortId && direction === 'DESC')
+    : first.sort((a, b) => {
+      const x = groupValue(a, groupBy), y = groupValue(b, groupBy)
+      if (!x || !y) return Number(!x) - Number(!y)
+      if (groupBy === filters.sort) return 0 // Preserve the server's group order.
+      if (groupBy === 'status' && a.statusId && b.statusId) return a.statusId - b.statusId
+      if (groupBy === 'priority' && a.priorityId && b.priorityId) return b.priorityId - a.priorityId
+      return x.localeCompare(y, undefined, { numeric: true })
+    })
+  const items = heads.flatMap(issue => groups.get(groupValue(issue, groupBy)) ?? [])
+  return { items, counts }
+}
 
 function preset(tab: 'mine' | 'all'): Filters {
   return tab === 'mine' ? { scope: 'open', handlerIds: [-1] } : { scope: 'all' }
@@ -25,6 +80,7 @@ function issueCache(project: string, query: SearchQuery) {
     project, query, rows: new Map<string, Issue>(), visited: new Set<string | null>(),
     cursor: null as string | null, ahead: new Map<string, Page<Issue>>(), ids: new Set<string>(),
     dense: !query.savedFilterId && !query.customFields?.length,
+    sorted: undefined as ReturnType<typeof arrange> & { key: string } | undefined,
   }
 }
 
@@ -36,9 +92,10 @@ export function createPanelState(request: Request, changed: () => void, { editor
     issues: [] as Issue[], next: null as string | null, query: '', tab: 'mine' as 'mine' | 'all',
     detailId: '', detail: null as IssueDetail | null, detailLoading: false, children: [] as Issue[],
     history: [] as { detail: IssueDetail; children: Issue[] }[],
+    groupCounts: new Map<string, number>(),
     collapsedSections: new Set<string>(),
     filters: preset('mine'), filtersOpen: editor, catalog: null as SearchCatalog | null, catalogProblem: '',
-    listLoading: false, listProblem: '',
+    listLoading: false, listProblem: '', sortProgress: 0,
     page: 1, pageSize,
     total: null as number | null, counting: false, countProblem: '',
     fieldEditor: false, fieldLayout: {} as FieldLayout, fieldCatalog: null as FieldOption[] | null,
@@ -116,7 +173,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
     cache = undefined
     patch({
       issues: [], page: 1, next: null, total: null, counting: false, countProblem: '',
-      listLoading: false, listProblem: '',
+      listLoading: false, listProblem: '', sortProgress: 0,
     })
   }
 
@@ -133,7 +190,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
   let catalogPending = false
   async function loadCatalog() {
     const project = state.project?.id
-    if (!project) return
+    if (!project || catalogPending) return
     const version = ++catalogVersion
     catalogPending = true
     patch({ catalogProblem: '' })
@@ -148,10 +205,12 @@ export function createPanelState(request: Request, changed: () => void, { editor
   }
 
   function currentQuery() {
-    const query: SearchQuery = { ...state.filters }
-    if (state.query.trim()) query.search = state.query.trim()
-    if (needsFullList(state.fieldLayout)) query.full = true
-    return query
+    const { customSortId, groupBy, ...query } = state.filters
+    const result: SearchQuery = query
+    if (state.query.trim()) result.search = state.query.trim()
+    if (customSortId) delete result.direction
+    if (customSortId || groupBy || needsFullList(state.fieldLayout)) result.full = true
+    return result
   }
 
   async function countMatches() {
@@ -184,7 +243,9 @@ export function createPanelState(request: Request, changed: () => void, { editor
     const { project, query, rows, visited, ahead, ids } = list
     const end = destination * size
     const start = end - size
-    patch({ listLoading: true, listProblem: '' })
+    const { customSortId, direction, groupBy } = state.filters
+    const collect = customSortId || groupBy
+    patch({ listLoading: true, listProblem: '', sortProgress: rows.size })
 
     const read = async (cursor: string | null) => {
       const saved = cursor && ahead.get(cursor)
@@ -204,7 +265,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
     try {
       // Only unfiltered, full SOAP batches have a predictable offset.
       const total = state.total
-      if (list.dense && list.cursor && total !== null && start < total && start >= rows.size + batchSize) {
+      if (!collect && list.dense && list.cursor && total !== null && start < total && start >= rows.size + batchSize) {
         const items: Issue[] = []
         const offset = Math.floor(start / batchSize) * batchSize
         for (let pos = offset; pos < Math.min(end, total); pos += batchSize) {
@@ -221,7 +282,8 @@ export function createPanelState(request: Request, changed: () => void, { editor
         }
       }
 
-      while ((!visited.size || list.cursor) && rows.size < end) {
+      // Mantis 2.18 can silently ignore custom ordering. Sort all matches before slicing.
+      while ((!visited.size || list.cursor) && (collect || rows.size < end)) {
         const cursor = list.cursor
         const batch = await read(cursor)
         if (!batch || version !== listVersion) return
@@ -229,13 +291,19 @@ export function createPanelState(request: Request, changed: () => void, { editor
         if (cursor) ahead.delete(cursor)
         for (const issue of batch.items) rows.set(issue.id, issue)
         list.cursor = batch.next
+        if (collect) patch({ sortProgress: rows.size })
       }
       const page = Math.min(destination, Math.max(1, Math.ceil(rows.size / size)))
       const last = page * size
-      const issues = [...rows.values()]
+      const key = JSON.stringify([customSortId, direction, groupBy])
+      if (collect && list.sorted?.key !== key) {
+        list.sorted = { key, ...arrange([...rows.values()], state.filters) }
+      }
+      const arranged = collect ? list.sorted : undefined
+      const issues = arranged?.items ?? [...rows.values()]
       const next = rows.size > last ? String(page + 1) : list.cursor
       patch({
-        page, pageSize: size, issues: issues.slice(last - size, last),
+        page, pageSize: size, groupCounts: arranged?.counts ?? new Map(), issues: issues.slice(last - size, last),
         next: state.total !== null && state.total <= last && rows.size <= last ? null : next,
         ...(!list.cursor ? { total: rows.size, counting: false, countProblem: '' } : {}),
       })
@@ -257,8 +325,12 @@ export function createPanelState(request: Request, changed: () => void, { editor
   }
 
   function applyFilters(filters: Filters) {
+    const wasCustom = state.filters.customSortId || state.filters.groupBy
     if (filters.savedFilterId) patch({ query: '', filters: { savedFilterId: filters.savedFilterId } })
     else patch({ filters })
+    if ((wasCustom || filters.customSortId || filters.groupBy) && cache && JSON.stringify(cache.query) === JSON.stringify(currentQuery())) {
+      return navigate(1)
+    }
     return loadIssues()
   }
 
@@ -575,7 +647,17 @@ export function createPanelState(request: Request, changed: () => void, { editor
       const fieldLayout = await request('fields.save', { ...input, layout })
       if (!current()) return
       const reloadList = needsFullList(state.fieldLayout) !== needsFullList(fieldLayout)
+      const choices = displayChoices(state.catalog?.customFields ?? state.fieldCatalog ?? [], fieldLayout, key => key)
+      const { groupBy, customSortId, sort } = state.filters
+      const order = customSortId ? 'custom:' + customSortId : sort
+      const removeSort = order && !choices.sort.some(item => item.key === order)
+      const removeGroup = groupBy && !choices.group.some(item => item.key === groupBy)
       patch({ fieldLayout, fieldEditor: false })
+      if (removeSort || removeGroup) {
+        const next = removeSort ? withoutSort(state.filters) : { ...state.filters }
+        if (removeGroup) delete next.groupBy
+        return applyFilters(next)
+      }
       if (cache && reloadList) await loadIssues()
     }),
     toggleSection(section: string) {

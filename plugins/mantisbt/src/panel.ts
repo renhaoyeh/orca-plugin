@@ -4,11 +4,13 @@ import type { FieldLayout, FieldOption, FieldSurface, Issue, IssueDetail, Sideba
 import { resetFieldTab, fieldOptions, isPmPriority, pmPriorityOptions, priorityColor, priorityKey, priorityLabel } from './fields'
 import { localeOf, translate, translateError } from './i18n'
 import { statusColor, issueNumber, priorityTone, fieldTone, dueTone, dateLabel } from './presentation'
-import { createPanelState } from './panel-state'
+import { createPanelState, groupValue, type GroupKey } from './panel-state'
 import { monthDays, shiftDays, shiftMonths, today } from './calendar'
-import { dates, searchFields, sorts } from './search-panel'
+import { cycleSort, dates, searchFields, displayChoices, groupFields, withoutSort } from './search-panel'
 
 const icons = {
+  ascending: 'M10 17V3m-6 6 6-6 6 6',
+  descending: 'M10 3v14m-6-6 6 6 6-6',
   yearBack: 'm10 5-5 5 5 5m5-10-5 5 5 5',
   yearForward: 'm5 5 5 5-5 5m5-10 5 5-5 5',
   refresh: 'M16 7a6 6 0 1 0 .5 5M16 3v4h-4',
@@ -368,6 +370,7 @@ function taskRow(issue: Issue, fromList = false) {
   const layout = state.fieldLayout.list
   if (!layout) identity.append(...fieldContent(issue, 'id', 'list'))
   for (const field of displayFields(issue, 'list')) {
+    if (fromList && field.id === state.filters.groupBy) continue
     if (!layout && ['id', 'status', 'assignee'].includes(field.id)) continue
     const content = fieldContent(issue, field.id, 'list')
     if (layout && !content.length) content.push('—')
@@ -383,9 +386,10 @@ function taskRow(issue: Issue, fromList = false) {
     }
   }
   if (!layout) {
-    const context = element('span', 'row-context',
-      element('span', 'row-assignee', ...fieldContent(issue, 'assignee', 'list')),
-      element('span', 'row-status', ...fieldContent(issue, 'status', 'list')))
+    const context = element('span', 'row-context')
+    for (const key of ['assignee', 'status']) {
+      if (!fromList || key !== state.filters.groupBy) context.append(element('span', 'row-' + key, ...fieldContent(issue, key, 'list')))
+    }
     row.append(element('span', 'row-topline', identity, context))
   }
   row.append(summary)
@@ -499,6 +503,140 @@ function datePicker(values: DateValues, range: boolean, apply: (result: DateValu
   return root
 }
 
+function issueDisplay() {
+  const more = button('display-trigger', open, icon('settings'), t('Display'), icon('down'))
+  more.setAttribute('aria-haspopup', 'dialog')
+  more.dataset.focus = 'issue-display'
+  const grouping = button('sort-key', () => pick('group'))
+  const sorting = button('sort-key', () => pick('sort'))
+  const direction = button('sort-key sort-direction', () => void model.applyFilters({
+    ...state.filters, direction: state.filters.direction === 'ASC' ? 'DESC' : 'ASC',
+  }))
+  const reset = button('display-reset', () => {
+    const { groupBy, ...rest } = withoutSort(state.filters)
+    void model.applyFilters(rest)
+  }, t('Reset view'))
+  const options = element('div', 'display-options',
+    element('span', '', t('Group by')), grouping, element('span', '', t('Sort by')), sorting, direction, reset)
+  const back = button('sort-key', closePicker)
+  const search = searchField(t('Find a field'), renderChoices, () => choices.querySelector('button')?.click())
+  const choices = element('div', 'sort-choices')
+  const picker = element('div', 'display-picker', back, search.form, choices)
+  const popup = element('div', 'filter-popup sort-popup', options, picker)
+  popup.popover = 'auto'
+  popup.setAttribute('role', 'dialog')
+  popup.setAttribute('aria-label', t('Display'))
+  const bar = element('div', 'issue-sort', more, popup)
+  let available = displayChoices([], {}, t)
+  let current = ''
+  let mode: 'group' | 'sort' = 'group'
+
+  function position() {
+    const box = more.getBoundingClientRect()
+    popup.style.left = Math.max(6, box.right - popup.offsetWidth) + 'px'
+    popup.style.top = Math.max(6, Math.min(box.bottom + 4, innerHeight - popup.offsetHeight - 6)) + 'px'
+  }
+  function open() {
+    if (!state.catalog) void model.loadCatalog()
+    picker.hidden = true
+    options.hidden = false
+    popup.showPopover()
+    position()
+    grouping.focus()
+  }
+  function pick(next: typeof mode) {
+    mode = next
+    back.replaceChildren(icon('left'), t(mode === 'group' ? 'Group by' : 'Sort by'))
+    search.input.value = ''
+    options.hidden = true
+    picker.hidden = false
+    renderChoices()
+    position()
+    if (search.form.hidden) choices.querySelector('button')?.focus()
+    else search.input.focus()
+  }
+  function closePicker() {
+    picker.hidden = true
+    options.hidden = false
+    position()
+    const trigger = mode === 'group' ? grouping : sorting
+    trigger.focus()
+  }
+  popup.onkeydown = event => {
+    if (event.isComposing) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      popup.hidePopover()
+      more.focus()
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const nodes = picker.hidden ? [grouping, sorting, direction, reset].filter(node => !node.hidden)
+        : [...(search.form.hidden ? [] : [search.input]), ...Array.from(choices.querySelectorAll('button'))]
+      const index = nodes.findIndex(node => node === document.activeElement)
+      nodes[(index + (event.key === 'ArrowDown' ? 1 : -1) + nodes.length) % nodes.length].focus()
+    }
+  }
+  function choose(key: string) {
+    closePicker()
+    if (mode === 'sort') {
+      if (key !== current) void model.applyFilters(cycleSort(withoutSort(state.filters), key))
+    } else {
+      const { groupBy, ...rest } = state.filters
+      if (key === (groupBy ?? '')) return
+      if (!key) void model.applyFilters(rest)
+      else if (Object.hasOwn(groupFields, key) || key.startsWith('custom:')) {
+        void model.applyFilters({ ...rest, groupBy: key as GroupKey })
+      }
+    }
+  }
+  function renderChoices() {
+    const term = search.input.value.trim().toLocaleLowerCase(locale)
+    const grouped = mode === 'group'
+    const active = grouped ? state.filters.groupBy ?? '' : current
+    choices.replaceChildren()
+    const items = available[mode]
+    search.form.hidden = items.length <= 7 && !term
+    const first = { key: '', label: t(grouped ? 'No grouping' : 'Default order') }
+    for (const item of [first, ...items]) {
+      if (!item.label.toLocaleLowerCase(locale).includes(term)) continue
+      const control = button('sort-key', () => choose(item.key), item.label)
+      control.dataset.focus = mode + '-' + item.key
+      control.setAttribute('aria-pressed', String(active === item.key))
+      if (active === item.key) control.append(element('span', '', '✓'))
+      choices.append(control)
+    }
+    if (!state.catalog) choices.append(element('p', 'muted', state.catalogProblem ? translateError(state.catalogProblem, locale) : t('Loading')))
+    else if (!choices.childElementCount) choices.append(element('p', 'muted', t('No matching fields.')))
+    choices.scrollTop = 0
+  }
+  function update() {
+    const { filters, catalog } = state
+    bar.hidden = !!filters.savedFilterId
+    if (bar.hidden) return
+    current = filters.customSortId ? 'custom:' + filters.customSortId : filters.sort ?? ''
+    available = displayChoices(catalog?.customFields ?? state.fieldCatalog ?? [], state.fieldLayout, t)
+    const group = available.group.find(item => item.key === filters.groupBy)?.label
+    const sort = available.sort.find(item => item.key === current)?.label
+    grouping.replaceChildren(group ?? t('No grouping'), icon('down'))
+    sorting.replaceChildren(sort ?? t('Default order'), icon('down'))
+    direction.hidden = !current
+    const asc = filters.direction === 'ASC'
+    const order = sort === 'PM Priority' ? (asc ? 'Higher priority first' : 'Lower priority first') : (asc ? 'Ascending' : 'Descending')
+    direction.replaceChildren(icon(asc ? 'ascending' : 'descending'), t(order))
+    reset.hidden = !filters.groupBy && !current
+    const summary = group && sort && group !== sort ? group + ' / ' + sort : group || sort || t('Display')
+    more.replaceChildren(icon('settings'), summary, icon(sort ? (asc ? 'ascending' : 'descending') : 'down'))
+    more.title = [t('Display'), group && t('Group by') + ' · ' + group, sort && t('Sort by') + ' · ' + sort + ' · ' + t(order)].filter(Boolean).join('\n')
+    more.setAttribute('aria-label', more.title)
+    if (popup.matches(':popover-open')) {
+      if (!picker.hidden && !choices.contains(document.activeElement)) renderChoices()
+      position()
+    }
+  }
+  return { bar, update }
+}
+
 function issueFilters() {
   const scope = dropdown('Status scope')
   const scopes = { open: 'Open', all: 'All statuses', resolved: 'Resolved and closed' }
@@ -511,27 +649,7 @@ function issueFilters() {
     if (value === 'all' || value === 'open' || value === 'resolved') void model.applyFilters({ ...filters, scope: value })
   }
 
-  const sort = dropdown('Sort by')
-  sort.append(new Option(t('Default order'), ''), ...Object.entries(sorts).map(([id, label]) => new Option(t(label), id)))
-  sort.onchange = () => {
-    const next = { ...state.filters }
-    const value = sort.value
-    if (isSort(value)) {
-      next.sort = value
-      next.direction ??= 'DESC'
-    } else {
-      delete next.sort
-      delete next.direction
-    }
-    void model.applyFilters(next)
-  }
-  function isSort(value: string): value is keyof typeof sorts {
-    return Object.hasOwn(sorts, value)
-  }
-  const direction = button('view-button sort-direction', () =>
-    model.applyFilters({ ...state.filters, direction: state.filters.direction === 'ASC' ? 'DESC' : 'ASC' }))
-  const order = element('div', 'filter-order', sort, direction)
-
+  const order = issueDisplay()
   const saved = dropdown('Saved filters')
   saved.onchange = () => {
     if (saved.value) void model.applyFilters({ savedFilterId: saved.value })
@@ -743,13 +861,9 @@ function issueFilters() {
     const { filters, catalog, catalogProblem } = state
     const mine = filters.handlerIds?.length === 1 && filters.handlerIds[0] === -1
     const standalone = !!filters.savedFilterId
-    scope.hidden = order.hidden = standalone
+    scope.hidden = standalone
     scope.value = filters.statusIds?.length ? 'exact' : filters.scope ?? 'open'
-    sort.value = filters.sort ?? ''
-    direction.hidden = !filters.sort
-    direction.title = t(filters.direction === 'ASC' ? 'Ascending' : 'Descending')
-    direction.setAttribute('aria-label', direction.title)
-    direction.replaceChildren(icon(filters.direction === 'ASC' ? 'up' : 'down'))
+    order.update()
     body.hidden = !state.filtersOpen
     loadingFields.hidden = !!catalog || !!catalogProblem
     message.hidden = !catalogProblem && !standalone
@@ -796,10 +910,10 @@ function issueFilters() {
     const defaultView = Object.keys(filters).every(key => key === 'scope' || key === 'handlerIds') &&
       (state.tab === 'mine' ? mine && filters.scope === 'open' : !filters.handlerIds && filters.scope === 'all')
     const count = chips.childElementCount
-    selection.hidden = !count && !state.query && !filters.sort && defaultView
+    selection.hidden = !count && !state.query && defaultView
     return { count, mine }
   }
-  return { scope, order, selection, body, update }
+  return { scope, order: order.bar, selection, body, update }
 }
 
 const pageSizeKey = 'editor.issuePageSize.v1'
@@ -839,7 +953,9 @@ function issuePager() {
     const first = (page - 1) * pageSize + 1
     const last = first + issues.length - 1
     const end = total === null ? null : Math.max(1, Math.ceil(total / pageSize))
-    range.textContent = listLoading ? t('Loading')
+    range.textContent = listLoading && state.filters.groupBy ? t('Grouping · {count} loaded', { count: state.sortProgress })
+      : listLoading && state.filters.customSortId ? t('Sorting · {count} loaded', { count: state.sortProgress })
+      : listLoading ? t('Loading')
       : !issues.length ? (state.listProblem ? '' : t('{count} loaded', { count: 0 }))
       : total === null ? t('Showing {first}–{last}', { first, last })
       : t('{first}–{last} of {total}', { first, last, total })
@@ -905,14 +1021,14 @@ function taskTable() {
   })
   const mine = button('view-button', () => model.selectTab('mine'), t('Mine'))
   const all = button('view-button', () => model.selectTab('all'), t('All'))
-  const viewBar = element('nav', 'view-bar issue-views', mine, all, filters.scope, filters.order)
+  const viewBar = element('nav', 'view-bar issue-views', mine, all, filters.scope)
   viewBar.setAttribute('aria-label', t('Issue views'))
   const pager = issuePager()
   let visiblePage = state.page
   const title = element('h1', 'widget-title')
   const problem = element('p', 'error')
   problem.setAttribute('role', 'alert')
-  const list = element('section', 'widget issue-widget', element('div', 'issue-heading', title), problem, rows)
+  const list = element('section', 'widget issue-widget', element('div', 'issue-heading', title, filters.order), problem, rows)
   const toolbar = element('div', 'filter-top', viewBar, element('div', 'filter-toolbar', filter.form, toggleFilters, fields))
   const filterBar = element('div', 'filters', toolbar, filters.selection, filters.body)
   main.append(projectHeader, filterBar, list, pager.bar)
@@ -952,21 +1068,25 @@ function taskTable() {
       if (!rows.querySelector('.skeleton')) rows.replaceChildren(skeleton('tasks', 10))
     } else if (!state.issues.length) {
       rows.replaceChildren(...(state.listProblem || state.next ? [] : [element('p', 'empty', t('No issues match this filter.'))]))
-    } else if (state.filters.sort || saved) {
+    } else if (!state.filters.groupBy) {
       rows.replaceChildren(element('ul', 'task-list', ...state.issues.map(issue => element('li', '', taskRow(issue, true)))))
     } else {
+      const key = state.filters.groupBy
       const groups = new Map<string, Issue[]>()
       for (const issue of state.issues) {
-        const section = issue.section || issue.status || ''
+        const section = groupValue(issue, key)
         const group = groups.get(section)
         if (group) group.push(issue)
         else groups.set(section, [issue])
       }
       rows.replaceChildren(...Array.from(groups, ([section, issues]) => {
-        const expanded = !state.collapsedSections.has(section)
-        const toggle = button('section-toggle', () => model.toggleSection(section), icon(expanded ? 'down' : 'right'),
-          statusSwatch(issues[0]), element('span', '', section || t('No section')), element('span', 'section-count', String(issues.length)))
-        toggle.dataset.focus = `section-${section}`
+        const id = key + ':' + section
+        const expanded = !state.collapsedSections.has(id)
+        const label = section || t(key === 'assignee' ? 'Unassigned' : 'No value')
+        const toggle = button('section-toggle', () => model.toggleSection(id), icon(expanded ? 'down' : 'right'),
+          ...(key === 'status' ? [statusSwatch(issues[0])] : []), element('span', '', label),
+          element('span', 'section-count', String(state.groupCounts.get(section) ?? issues.length)))
+        toggle.dataset.focus = 'section-' + id
         toggle.setAttribute('aria-expanded', String(expanded))
         const list = element('ul', 'task-list', ...(expanded ? issues.map(issue => element('li', '', taskRow(issue, true))) : []))
         return element('section', 'task-section', element('h2', 'section-title', toggle), list)

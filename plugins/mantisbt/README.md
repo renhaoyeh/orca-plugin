@@ -62,6 +62,19 @@ opens connection settings on first use.
   In the calendar, choose a date or a range and click **Apply**. Use arrow
   keys to move by day or week, Page Up or Page Down to change months, and
   Escape to discard changes. **Clear** removes the active date.
+- Open **Display** in the issue list to choose **Group by** and **Sort by**
+  independently. Both menus follow the visible list fields and their order in
+  **Field display**. A grouped field appears only in its heading. For example, group by status and sort by PM Priority within
+  each group. Groups are collapsible and show totals across pages. The list
+  starts ungrouped. Saved MantisBT filters keep their own order.
+- For CC4 & IC8, PM Priority starts with urgent, high, release, normal,
+  time permitting and deferred. ActorCore uses its own codes for important,
+  release, time permitting and deferred. Reversing either order keeps discussion,
+  unclassified, other categories, no action and blank values at the end.
+- Grouping and custom sorting read matches in batches before pagination because
+  MantisBT 2.18 can ignore custom sorting. The footer shows progress. Changing
+  custom sort direction reuses loaded rows. **Reset view** clears grouping
+  and ordering while keeping search criteria.
 - The bottom bar shows the visible range and counts matches in the background.
   Choose 25, 50 (default), or 100 issues per page. The editor remembers the size.
   Use the page buttons, or enter a page number and press Enter for lists over
