@@ -5,6 +5,7 @@ import { localeOf, translate, translateError } from './i18n'
 import { sectionTone, fieldTone, dueTone, dateLabel, activityDateLabel, validTimestamp } from './presentation'
 import { createPanelState } from './panel-state'
 import { renderPreview, type Libraries } from './preview'
+import { readFileChunks } from './file-transfer'
 import { taskRowsWithSubtasks, type TaskRowNode } from './task-list'
 
 const icons = {
@@ -598,7 +599,8 @@ function imageAttachments(images: NonNullable<IssueDetail['images']>, inline = f
   const list = element('span', 'attachment-images')
   for (const image of images) {
     let preview: Promise<string> | undefined
-    const loadPreview = () => preview ??= frame.plugin.request('images.preview', { id: image.id }, { timeoutMs: 25_000 })
+    const loadPreview = () => preview ??= readFileChunks(offset =>
+      frame.plugin.request('images.preview', { id: image.id, offset }, { timeoutMs: 25_000 })).then(file => file.data)
     const thumbnail = element('img')
     const placeholder = element('span', 'attachment-placeholder')
     placeholder.setAttribute('aria-hidden', 'true')
@@ -668,7 +670,8 @@ async function openAttachment(file: AttachmentLink) {
   document.body.append(dialog)
   dialog.showModal()
   try {
-    const { name, mime, data } = await frame.plugin.request('attachments.download', { id: file.id }, { timeoutMs: 90_000 })
+    const { name, mime, data } = await readFileChunks(offset =>
+      frame.plugin.request('attachments.download', { id: file.id, offset }, { timeoutMs: 90_000 }))
     const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0))
     if (frame.files) {
       const { files } = frame

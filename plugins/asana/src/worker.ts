@@ -2,7 +2,7 @@ import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import type { HostMethods } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { validId, type ConnectionState, type EditorTask, type Issue, type IssueDetail, type Page, type Project } from './protocol'
+import { validId, type ConnectionState, type EditorTask, type FileRead, type Issue, type IssueDetail, type Page, type Project } from './protocol'
 import { requestCache } from './request-cache'
 import { deletionMessage } from './confirm-delete.ts'
 import { asanaClient, type DeleteRequest } from './client.ts'
@@ -68,14 +68,13 @@ async function focusedWorkspace(orca: OrcaWorkerApi, readScope?: (orca: OrcaWork
   // Focus can belong to a different host with no listing in this worker.
   return { workspaceId: null, scope: undefined }
 }
-type AsanaClient = Pick<ReturnType<typeof asanaClient>, 'browseProjects' | 'browseTasks' | 'write' | 'deletionPreview' | 'remove'> & {
+type AttachmentFile = Awaited<ReturnType<ReturnType<typeof asanaClient>['attachmentFile']>>
+type AsanaClient = Pick<ReturnType<typeof asanaClient>, 'browseProjects' | 'browseTasks' | 'write' | 'deletionPreview' | 'remove' | 'image' | 'attachmentFile'> & {
   projects(cursor: null, query: string): Promise<Page<Project>>
   projectInfo(id: string): Promise<Project>
   issues(project: string, cursor: string | null, scope: 'mine' | 'all'): Promise<Page<Issue>>
   detail(id: string, project?: string | null, options?: { includeAllComments?: boolean; includeImages?: boolean; includeAuthorPhotos?: boolean }): Promise<IssueDetail>
   subtasks(id: string): Promise<Issue[]>
-  image(id: string): Promise<string>
-  attachmentFile(id: string): Promise<{ name: string; mime: string; data: string }>
 }
 export type McpCaller = { cwd: string; workspaceId?: string }
 type McpRequest =
@@ -143,9 +142,14 @@ export function createWorker(
     const issues = requestCache<Page<Issue>>(maxAge, 24)
     const details = requestCache<IssueDetail>(maxAge)
     const subtasks = requestCache<Issue[]>(maxAge)
+    const imageFiles = requestCache<{ data: string }>(30_000, 4)
+    const attachmentFiles = requestCache<AttachmentFile>(30_000, 4)
+    // Leave room for metadata and the JSON envelope in Orca's 1 MiB reply.
+    const fileChunkSize = 768 * 1024
     const selectionWrites = new Map<string, Promise<unknown>>()
     function clearRequests() {
       projects.clear(); issues.clear(); details.clear(); subtasks.clear()
+      imageFiles.clear(); attachmentFiles.clear()
     }
     async function saved() {
       const { value } = await orca.host.call('secrets.get', { key: 'connection.v1' })
@@ -156,6 +160,26 @@ export function createWorker(
       const config = await saved()
       if (!config) throw Error('Connect an API token first.')
       return makeClient(config)
+    }
+    async function fileChunk<T extends { data: string }>(
+      input: FileRead,
+      cache: ReturnType<typeof requestCache<T>>,
+      download: (client: AsanaClient, id: string) => Promise<T>,
+    ) {
+      const { id, offset } = record(input)
+      if (!validId(id)) throw Error('Invalid Asana attachment ID.')
+      if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 || offset % fileChunkSize !== 0) {
+        throw Error('Invalid attachment offset.')
+      }
+      const config = await saved()
+      if (!config) throw Error('Connect an API token first.')
+      const key = JSON.stringify([config.token, id])
+      const file = await cache.load(key, () => download(makeClient(config), id), file => file.data.length > fileChunkSize)
+      if (offset > 0 && offset >= file.data.length) throw Error('Invalid attachment offset.')
+      const end = offset + fileChunkSize
+      const next = end < file.data.length ? end : null
+      if (next === null && offset > 0) cache.forget(key)
+      return { ...file, data: file.data.slice(offset, end), next }
     }
     async function state(): Promise<ConnectionState> {
       const [config, { workspaceId, scope }] = await Promise.all([saved(), focusedWorkspace(orca, readScope)])
@@ -307,8 +331,8 @@ export function createWorker(
       try { await write } finally { if (selectionWrites.get(queueKey) === write) selectionWrites.delete(queueKey) }
       return { ok: true as const }
     })
-    orca.panels.handle('images.preview', async input => (await api()).image(input.id))
-    orca.panels.handle('attachments.download', async input => (await api()).attachmentFile(input.id))
+    orca.panels.handle('images.preview', input => fileChunk(input, imageFiles, async (client, id) => ({ data: await client.image(id) })))
+    orca.panels.handle('attachments.download', input => fileChunk(input, attachmentFiles, (client, id) => client.attachmentFile(id)))
     orca.panels.handle('issues.list', input => {
       const { project, cursor = null, tab = 'mine' } = input
       return issues.load(JSON.stringify([project, cursor, tab]), async () => (await api()).issues(project, cursor, tab))

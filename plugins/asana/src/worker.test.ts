@@ -7,6 +7,7 @@ import { deletionMessage } from './confirm-delete.ts'
 import { createWorker, type McpHandler } from './worker'
 import { detail as exampleDetail } from './fixtures'
 import { asanaClient } from './client.ts'
+import { readFileChunks } from './file-transfer.ts'
 import { createPanelState } from './panel-state'
 import { readEditorTask } from './protocol'
 import { record } from './json'
@@ -19,6 +20,40 @@ const fake = {
 }
 const input = { url: '', token: 'test-only-token' }
 const capabilities = ['secrets:own', 'storage:own', 'workspace:read']
+
+test('large Asana previews fit the Orca reply limit and reassemble the original file', async () => {
+  const data = Buffer.concat([0xaf, 0xc8, 0x3b].map(value => Buffer.alloc(512 * 1024, value))).toString('base64')
+  const image = `data:image/png;base64,${data}`
+  const file = { name: 'Screenshot.png', mime: 'image/png', data }
+  const host = mockHost({ capabilities, secrets: { 'connection.v1': JSON.stringify(input) } })
+  let imageDownloads = 0
+  let attachmentDownloads = 0
+  const client = {
+    ...fake,
+    image: async () => { imageDownloads++; return image },
+    attachmentFile: async () => { attachmentDownloads++; return file },
+  }
+  const worker = await mountWorker({ default: createWorker(() => client) }, { host })
+  function withinReplyLimit<T>(reply: T) {
+    const size = Buffer.byteLength(JSON.stringify(reply))
+    assert.ok(size < 1024 * 1024, `Panel reply was ${size} bytes`)
+    return reply
+  }
+  try {
+    const id = '42'
+    const [preview, attachment] = await Promise.all([
+      readFileChunks(async offset => withinReplyLimit(await worker.request('images.preview', { id, offset }))),
+      readFileChunks(async offset => withinReplyLimit(await worker.request('attachments.download', { id, offset }))),
+    ])
+    assert.ok(preview.data === image, 'Preview must contain the original image')
+    assert.ok(attachment.data === file.data, 'Attachment must contain the original file')
+    assert.equal(attachment.name, file.name)
+    assert.equal(attachment.mime, file.mime)
+    assert.equal(imageDownloads, 1)
+    assert.equal(attachmentDownloads, 1)
+    await assert.rejects(worker.request('images.preview', { id, offset: -1 }), /Invalid attachment offset/)
+  } finally { await worker.deactivate() }
+})
 
 test('opens the Asana tab with valid JSON and safely reuses old launchers', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'asana-editor-'))
