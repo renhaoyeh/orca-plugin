@@ -62,6 +62,7 @@ export function mantisClient(config: Connection, request: Fetch = fetch) {
     updateAssignee: transport.updateAssignee,
     issueStatuses: (issueId: string) => transport.issueStatuses(id(issueId)),
     updateIssueStatus: transport.updateIssueStatus,
+    transitionForm: transport.transitionForm,
     async addIssueComment({ issueId, text, expectedIssueUrl }: { issueId: string; text: string; expectedIssueUrl?: string }) {
       if (expectedIssueUrl !== undefined && expectedIssueUrl !== source.issueUrl(config, issueId)) {
         throw Error('The MantisBT connection changed. Resolve the selected issue again before posting.')

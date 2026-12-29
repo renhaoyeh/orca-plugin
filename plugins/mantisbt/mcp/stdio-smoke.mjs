@@ -77,7 +77,7 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   const projectUsers = [account]
   const statuses = [{ id: 10, name: 'new', label: 'New' }, { id: 80, name: 'resolved', label: 'Resolved' }]
   const settings = { status_enum_string: statuses, handle_bug_threshold: 40, bug_resolved_status_threshold: 80,
-    priority_enum_string: '30:normal', severity_enum_string: '50:minor', resolution_enum_string: '10:open' }
+    bug_closed_status_threshold: 90, priority_enum_string: '30:normal', severity_enum_string: '50:minor', resolution_enum_string: '10:open' }
   const issueEtag = '"issue-42"'
   const fixture = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost')
@@ -124,11 +124,15 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
           const status = statuses.find(status => status.id === body.status.id)
           if (!status) return response.writeHead(400).end()
           issue.status = status
-        } else if (body.handler) {
+          if (body.custom_fields) issue.custom_fields = body.custom_fields
+          if (body.fixed_in_version) issue.fixed_in_version = body.fixed_in_version
+          if (body.notes) issue.notes.push({ id: 3, ...body.notes[0] })
+        }
+        if (body.handler) {
           if (body.handler.id === 0) delete issue.handler
           else if (body.handler.id === account.id) issue.handler = account
           else return response.writeHead(400).end()
-        } else {
+        } else if (!body.status) {
           const [edit] = body.notes
           const note = issue.notes.find(note => note.id === edit.id)
           if (!note) return response.writeHead(404).end()
@@ -159,8 +163,13 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
       '/api/rest/projects': { projects: [{ id: 12, name: 'Demo', subprojects: [{ id: 13, name: 'Product' }] }] },
       '/api/rest/config': { configs: [{ option, value: settings[option] }] },
       '/api/rest/projects/12': { projects: [{ id: 12, name: 'Demo', categories: [{ name: 'Web' }],
+        versions: [{ version: '2.1' }],
         custom_fields: [{ field: { id: 3, name: 'Release' },
-          possible_values: Array.from({ length: 31 }, (_, i) => 'R' + i).join('|') }] }] },
+          possible_values: Array.from({ length: 31 }, (_, i) => 'R' + i).join('|') },
+          { field: { id: 128, name: '驗證結果' }, type: { name: 'enum' }, require_update: true,
+            possible_values: 'Pass|Fail', default_value: 'Pass' },
+          { field: { id: 129, name: '驗證日期' }, type: { name: 'date' }, display_resolved: true,
+            default_value: '2026-12-29' }] }] },
       '/api/rest/issues/42': { issues: [issue] },
       '/api/rest/issues/42/files/71': { files: [{ ...screenshot, content: png }] },
       '/api/rest/issues/42/files/72': { files: [{ ...log, content: Buffer.from(logText).toString('base64') }] },
@@ -207,13 +216,20 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   let respond = () => ({ action: 'decline' })
   client.setRequestHandler(ElicitRequestSchema, ({ params }) => {
     assert.equal(params.mode, 'form')
-    if (params.requestedSchema.properties.query) {
+    if (params.message.includes('/3 ·')) {
+      const props = Object.values(params.requestedSchema.properties)
+      assert.ok(props.length <= 4 && props.every(p => !p.oneOf || p.oneOf.length <= 64))
+    } else if (params.requestedSchema.properties.query) {
       assert.deepEqual(params.requestedSchema.required, ['query'])
       assert.equal(params.requestedSchema.properties.query.type, 'string')
+    } else if (params.requestedSchema.properties.status) {
+      assert.deepEqual(params.requestedSchema.required, ['status'])
     } else {
       assert.equal(params.requestedSchema.properties.confirm.default, false)
     }
-    assert.deepEqual(params.requestedSchema.required, Object.keys(params.requestedSchema.properties))
+    if (!params.message.includes('2/3 ·')) {
+      assert.deepEqual(params.requestedSchema.required, Object.keys(params.requestedSchema.properties))
+    }
     prompts.push(params.message)
     return respond(params)
   })
@@ -384,22 +400,63 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
     respond = () => ({ action: 'accept', content: { confirm: true, ...choice } })
     assert.equal((await client.callTool({ name: 'update_issue', arguments: { issue_id: 42 } })).isError, true)
   }
+  for (const cf_128 of [undefined, 'Unknown']) {
+    respond = ({ requestedSchema }) => ({ action: 'accept', content: requestedSchema.properties.person ? { person: '7' } : { cf_128 } })
+    assert.equal((await client.callTool({ name: 'update_issue', arguments: update })).isError, true)
+  }
+  respond = ({ requestedSchema }) => requestedSchema.properties.status
+    ? { action: 'accept', content: { status: '10' } } : { action: 'cancel' }
+  assert.deepEqual(await callTool('update_issue', { issue_id: 42 }), { issue_id: '42', updated: false })
   assert.deepEqual(edits, [])
   respond = ({ message, requestedSchema }) => {
-    assert.match(message, /#42.*Login redirect.*\n目前狀態：Resolved$/)
-    const { status } = requestedSchema.properties
-    assert.equal(status.type, 'string')
-    assert.equal(status.default, undefined)
-    assert.deepEqual(status.oneOf, [{ const: '10', title: 'New' }])
-    assert.deepEqual(Object.keys(requestedSchema.properties).sort(), ['confirm', 'status'])
-    assert.deepEqual(requestedSchema.properties.confirm, { type: 'boolean', title: '確認更新狀態', default: false })
-    return { action: 'accept', content: { confirm: true, status: '10' } }
+    const { person, finish } = requestedSchema.properties
+    if (person) return { action: 'accept', content: { person: '7' } }
+    if (finish) return { action: 'accept', content: { finish: 'cancel' } }
+    return { action: 'accept', content: { cf_128: 'Pass' } }
+  }
+  assert.deepEqual(await callTool('update_issue', update), { issue_id: '42', updated: false })
+  assert.match(prompts.at(-1), /3\/3 · 核對變更/)
+  assert.deepEqual(edits, [])
+  const accept = content => ({ action: 'accept', content })
+  respond = ({ message, requestedSchema }) => {
+    const { status, person, cf_128, note, finish } = requestedSchema.properties
+    if (status) {
+      assert.match(message, /#42.*Login redirect.*\n目前狀態：Resolved$/)
+      assert.equal(status.default, undefined)
+      assert.deepEqual(status.oneOf, [{ const: '10', title: 'New' }])
+      return accept({ status: '10' })
+    }
+    assert.match(message, /新狀態：New\n/)
+    if (person) {
+      assert.deepEqual(person.oneOf, [{ const: '0', title: '未指派' }, { const: '7', title: 'Tester (tester)' }])
+      return accept({ person: '7' })
+    }
+    if (finish) {
+      assert.equal(finish.default, undefined)
+      assert.match(message, /指派人員：Tester \(tester\)\n驗證結果：Fail\n新增註記：Reopened/)
+      return accept({ finish: 'update' })
+    }
+    assert.deepEqual(requestedSchema.required, ['cf_128'])
+    assert.equal(cf_128.title, '驗證結果')
+    assert.equal(cf_128.default, 'Pass')
+    assert.deepEqual(cf_128.oneOf, [{ const: 'Pass', title: 'Pass' }, { const: 'Fail', title: 'Fail' }])
+    assert.equal(note.title, '新增註記')
+    return accept({ cf_128: 'Fail', note: 'Reopened' })
   }
   assert.deepEqual(await callTool('update_issue', { issue_id: 42 }), { issue_id: '42', status_id: 10, status: 'updated' })
   respond = ({ message, requestedSchema }) => {
-    assert.match(message, /\n目前狀態：New\n新狀態：Resolved$/)
-    assert.deepEqual(requestedSchema.required, ['confirm'])
-    return { action: 'accept', content: { confirm: true } }
+    assert.match(message, /\n目前狀態：New\n新狀態：Resolved\n/)
+    if (requestedSchema.properties.person) return accept({ person: '0' })
+    if (requestedSchema.properties.finish) {
+      assert.match(message, /指派人員：未指派\n修正版本：2.1/)
+      return accept({ finish: 'update' })
+    }
+    assert.deepEqual(requestedSchema.required, [])
+    assert.equal(requestedSchema.properties.cf_128, undefined)
+    assert.equal(requestedSchema.properties.cf_129.format, 'date')
+    assert.equal(requestedSchema.properties.cf_129.default, '2026-12-29')
+    assert.equal(requestedSchema.properties.fixed_version.title, '修正版本')
+    return accept({ fixed_version: '2.1', note: '' })
   }
   assert.deepEqual(await callTool('update_issue', { issue_id: 42, status_id: 80 }),
     { issue_id: '42', status_id: 80, status: 'updated' })
@@ -409,7 +466,11 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
     return { action: 'cancel' }
   }
   assert.deepEqual(await callTool('update_issue', { issue_id: 42 }), { issue_id: '42', updated: false })
-  assert.deepEqual(edits, [10, 80].map(id => ({ body: { status: { id } }, ifMatch: issueEtag })))
+  assert.deepEqual(edits, [
+    { body: { status: { id: 10 }, handler: { id: 7 }, custom_fields: [{ field: { id: 128 }, value: 'Fail' }],
+      notes: [{ text: 'Reopened' }] }, ifMatch: issueEtag },
+    { body: { status: { id: 80 }, handler: { id: 0 }, fixed_in_version: { name: '2.1' } }, ifMatch: issueEtag },
+  ])
 
   edits.length = 0
   const tester = { id: '7', name: 'tester', real_name: 'Tester' }

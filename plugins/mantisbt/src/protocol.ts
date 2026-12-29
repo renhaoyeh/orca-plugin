@@ -19,7 +19,7 @@ type IssueView = { filters: import('./panel-state').Filters; query: string }
 type IssueSelection = { project: string; scope: string }
 export type IssueTarget = IssueSelection & { id: string; url: string }
 export type IssueChange =
-  | { kind: 'status'; previousId: number; targetId: number }
+  | { kind: 'status'; previousId: number; targetId: number; transition: import('./transition').TransitionInput }
   | { kind: 'assignee'; previousId: number | null; targetId: number | null }
   | { kind: 'comment'; text: string }
 export type IssueActionOptions = {
@@ -58,6 +58,7 @@ declare module 'orca' {
     'issues.subtasks': { input: { id: string; source?: string }; output: Issue[] }
     'issues.detail': { input: { id: string; project?: string; source?: string }; output: IssueDetail }
     'issues.actionOptions': { input: IssueTarget & { kind: 'status' | 'assignee' }; output: IssueActionOptions }
+    'issues.transitionForm': { input: IssueTarget & { previousId: number; targetId: number }; output: import('./transition').TransitionForm }
     'issues.change': { input: IssueTarget & { change: IssueChange }; output: { status: 'updated' | 'posted' | 'pending_moderation' } }
     'images.preview': {
       input: { issueId: string; fileId: string; source?: string; offset?: number }

@@ -5,6 +5,7 @@ import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createWorker } from './worker'
 import { mantisClient } from './client.ts'
 import type { MantisClient } from './worker'
+import type { TransitionInput } from './transition'
 import { catalog, detail } from './fixtures'
 import { pmPriorityOptions, priorityColor, priorityLabel } from './fields'
 import { createPanelState } from './panel-state'
@@ -13,6 +14,7 @@ import { record } from './json'
 const unexpectedComment = async () => { throw Error('Unexpected comment request') }
 const fake = { addIssueComment: unexpectedComment, editIssueComment: unexpectedComment, deleteIssueComment: unexpectedComment,
   issueStatuses: async () => { throw Error('Unexpected status lookup') },
+  transitionForm: async () => { throw Error('Unexpected transition lookup') },
   issueAssignees: async () => { throw Error('Unexpected assignee lookup') },
   updateAssignee: async () => { throw Error('Unexpected assignment') },
   updateIssueStatus: async () => { throw Error('Unexpected status update') },
@@ -58,18 +60,25 @@ test('status changes check server state and refresh cached issue data after a wr
   const writes: unknown[] = []
   let status = 10
   const api = mantisClient(input, async (url, init) => {
+    if (url.endsWith('/projects/12')) return Response.json({ projects: [{ id: 12, custom_fields: [
+      { id: 12, name: 'Verify Fail Number', type: 'enum', possible_values: '0|1', default_value: '0', require_update: true },
+    ] }] })
+    if (url.endsWith('/users/me')) return Response.json({ id: 7, name: 'Tester' })
+    if (url.endsWith('/mantisconnect.php')) return new Response('<Envelope><Body><mc_project_get_usersResponse><return arrayType="AccountData[0]"/></mc_project_get_usersResponse></Body></Envelope>')
     if (new URL(url).pathname.endsWith('/config')) {
-      return Response.json({ configs: [{ option: 'status_enum_string', value: '10:New,50:Assigned' }] })
+      const option = new URL(url).searchParams.get('option')
+      return Response.json({ configs: [{ option, value: option === 'status_enum_string' ? '10:New,50:Assigned' : option === 'bug_closed_status_threshold' ? 90 : 80 }] })
     }
     assert.equal(url, input.url + '/api/rest/issues/42')
     if (init.method === 'PATCH') {
       writes.push(JSON.parse(String(init.body)))
       status = 50
     }
-    return Response.json({ issues: [{ id: 42, project: { id: 12 }, status: { id: status } }] })
+    return Response.json({ issues: [{ id: 42, project: { id: 12 }, status: { id: status },
+      custom_fields: status === 50 ? [{ field: { id: 12 }, value: '0' }] : [] }] })
   })
   const { worker, target } = await actionWorker({
-    issueStatuses: api.issueStatuses, updateIssueStatus: api.updateIssueStatus,
+    issueStatuses: api.issueStatuses, updateIssueStatus: api.updateIssueStatus, transitionForm: api.transitionForm,
     detail: async () => ({ ...detail, statusId: status }),
   })
   try {
@@ -77,11 +86,25 @@ test('status changes check server state and refresh cached issue data after a wr
     assert.deepEqual(await worker.request('issues.actionOptions', { ...target, kind: 'status' }), {
       currentId: 10, currentLabel: 'New', choices: [{ id: 10, label: 'New' }, { id: 50, label: 'Assigned' }],
     })
-    const change = { kind: 'status', previousId: 10, targetId: 50 } as const
+    const { revision } = await worker.request('issues.transitionForm', { ...target, previousId: 10, targetId: 50 })
+    const change = { kind: 'status', previousId: 10, targetId: 50, transition: { revision, values: { cf_12: '0' } } } as const
+    const invalid: TransitionInput[] = [{ revision, values: {} }, { revision, values: { cf_12: '2' } },
+      { revision: 'stale', values: change.transition.values }]
+    for (const transition of invalid) {
+      await assert.rejects(worker.request('issues.change', { ...target, change: { ...change, transition } }), /Required|Invalid|changed/)
+    }
+    assert.equal(writes.length, 0)
     assert.deepEqual(await worker.request('issues.change', { ...target, change }), { status: 'updated' })
     assert.equal((await worker.request('issues.detail', target)).statusId, 50)
     await assert.rejects(worker.request('issues.change', { ...target, change }), /project or status changed/)
-    assert.deepEqual(writes, [{ status: { id: 50 } }])
+    assert.deepEqual(writes, [{ status: { id: 50 }, custom_fields: [{ field: { id: 12 }, value: '0' }] }])
+    // The fixture ignores a second status change and returns the previous issue.
+    const reverse = { previousId: 50, targetId: 10 }
+    const next = await worker.request('issues.transitionForm', { ...target, ...reverse })
+    await assert.rejects(worker.request('issues.change', { ...target, change: {
+      kind: 'status', ...reverse, transition: { revision: next.revision, values: { cf_12: '0' } },
+    } }), /Could not verify/)
+    assert.equal(writes.length, 2)
   } finally { await worker.deactivate() }
 })
 

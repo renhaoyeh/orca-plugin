@@ -118,7 +118,7 @@ opens connection settings on first use.
 - Use **Add comment** under **Activities** to post as the connected account.
   MantisBT applies its default visibility and may hold the comment for review.
   If the result is uncertain, refresh before resubmitting. Use the original
-  issue for changes to descriptions, attachments and custom fields.
+  issue for changes to descriptions, attachments and custom fields outside a status change.
 - **Start work** opens the instructions box while Orca looks up Agents for the
   focused workspace. Retry a failed lookup without losing your instructions.
   The title and link, description, reproduction steps and activities are checked
@@ -212,17 +212,28 @@ worker. The worker passes only tool results back to the Agent.
   page of project users. Each user has an `id`, `name`, and `real_name`. An
   unassigned issue has `current: null`. Use `query` to filter by login or real name. Pass
   `next_page` as `page` until `next_page` is `null`.
-- `update_issue` changes one field per call. Always provide `issue_id`.
+- `update_issue` changes status or performs a standalone assignment. Always provide `issue_id`.
   - For status, supply a numeric `status_id` or provide only `issue_id` to choose
     a new status by label. The form excludes the current status and has no default.
+    The confirmation form and the issue detail dialog use the same project field rules.
+    Review the suggested assignee (your account if eligible on an unassigned issue),
+    required fields, optional note and applicable fixed version. Dates use YYYY-MM-DD.
+    Entering a blank optional field leaves it unchanged. Select Unassigned to clear a handler.
+    Status changes need REST project definitions and thresholds plus SOAP project users.
+    The API may offer more statuses and field choices than the customized web page.
+    Reopen the form if issue data or choices change. One PATCH carries the changes.
+    MantisBT can apply only some fields. Check the issue before retrying any uncertain result.
   - For assignee, set `field: "assignee"` to choose a project user in the form.
     Add `query` to narrow the list. If more than 64 options remain, enter a
     login or real name in the search form before choosing a user.
     To propose a user directly, pass their ID as `assignee_id`. Use
     `assignee_id: "me"` for the connected account or `assignee_id: null` to
     clear the assignment.
-  - Review the change in a client that supports MCP forms. Select the confirmation
-    checkbox and submit within 40 seconds. The tool returns `updated: false` if
+  - In a client that supports MCP forms, choose the assignee, fill in the status
+    fields in groups of up to four, then review the labels and explicitly confirm
+    the update. Each step allows five minutes. The initial status picker and the
+    standalone assignment checkbox allow 40 seconds. The client may time out sooner.
+    The tool returns `updated: false` if
     you decline or cancel. On success, it returns `status: "updated"`, `issue_id`,
     and the new `status_id` or `assignee_id`.
 - `add_issue_comment` posts `text` as the connected MantisBT account. Omit `issue_id` to

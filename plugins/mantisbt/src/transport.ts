@@ -1,6 +1,7 @@
 import { isRecord, record } from './json.ts'
 import { parseConfig, parseFiles, parseIssues, parseProjects } from './schema.ts'
 import type { ResourceId } from './schema.ts'
+import { buildTransition, transitionPatch, matchesTransition, type TransitionInput, type TransitionPatch, type TransitionTarget } from './transition.ts'
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>
 type Query = Record<string, string | number | boolean | null | undefined>
@@ -12,7 +13,7 @@ type Operation =
 type CommentTarget = { issueId: string; noteId: string }
 type PatchBody =
   | { notes: [{ id: number; text: string; view_state: { id: 10 | 50 } }] }
-  | { status: { id: number } }
+  | TransitionPatch
   | { handler: { id: number } }
 type AssigneeChange = {
   issueId: string
@@ -21,13 +22,7 @@ type AssigneeChange = {
   targetId: string | null
   signal: AbortSignal
 }
-type StatusChange = {
-  issueId: string
-  projectId: string
-  previousStatusId: number
-  statusId: number
-  signal: AbortSignal
-}
+type StatusChange = TransitionTarget & { signal: AbortSignal; transition: TransitionInput }
 export type Connection = { token: string; url: string }
 
 const mebibyte = 1024 * 1024
@@ -94,7 +89,8 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
       }
     }
     let response = await send()
-    if (!bearer && (response.status === 401 || (method === 'GET' && response.status === 403))) {
+    if (!bearer && (response.status === 401 || (method === 'GET' && response.status === 403)) &&
+        !(operation.method === 'PATCH' && 'status' in operation.body)) {
       await response.body?.cancel()
       bearer = true
       response = await send()
@@ -106,6 +102,7 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
       if (response.status === 429) throw Error('API rate limit reached. Wait before refreshing.')
       if (response.status === 412 && method === 'PATCH') throw Error('The issue changed. Read it before trying again.')
       if (response.status >= 300 && response.status < 400) throw Error('The API redirected the request. Enter the final server URL; tokens are never forwarded to redirects.')
+      if (operation.method === 'PATCH' && 'status' in operation.body) throw Error(operation.uncertain)
       if ('uncertain' in operation && response.status >= 500) throw Error(operation.uncertain)
       throw Error(`API request failed (${response.status}).`)
     }
@@ -129,14 +126,14 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
     const current = statuses.find(status => status.id === statusId)
     if (!current || new Set(statuses.map(status => status.id)).size !== statuses.length) throw Error('Inconsistent MantisBT status list.')
     const preview = { issue_id: issueId, project_id: projectId, title: issue.summary ?? '', current, statuses }
-    return { preview, etag }
+    return { preview, etag, issue }
   }
   async function currentAccount() {
     return account(await readJson(await request('/users/me', {}), 4))
   }
-  async function assigneeSnapshot(issueId: string) {
+  async function assigneeSnapshot(issueId: string, snapshot?: Awaited<ReturnType<typeof issueSnapshot>>) {
     const { projectUsersRequest, projectUsersResponse } = await import('../mcp/soap.ts')
-    const { issue, etag } = await issueSnapshot(issueId)
+    const { issue, etag } = snapshot ?? await issueSnapshot(issueId)
     const projectId = String(issue.project.id)
     const option = 'handle_bug_threshold'
     const settings = await request('/config', { option, project_id: projectId })
@@ -157,6 +154,27 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
     const users = projectUsersResponse(await readText(response, 12))
     const current = issue.handler?.id ? account(issue.handler) : null
     return { projectId, title: issue.summary ?? '', current, users, etag, me }
+  }
+  async function transitionContext({ issueId, projectId, statusId, previousStatusId }: TransitionTarget) {
+    const snapshot = await statusSnapshot(issueId)
+    const { preview, etag, issue } = snapshot
+    if (preview.project_id !== projectId || preview.current.id !== previousStatusId ||
+        !preview.statuses.some(status => status.id === statusId)) {
+      throw Error('The project or status changed. Review the issue again.')
+    }
+    if (statusId === previousStatusId) throw Error('The issue already has this status.')
+    async function threshold(option: string) {
+      const settings = await request('/config', { option, project_id: projectId })
+      const value = Number(parseConfig(await readJson(settings, 4)).configs?.find(item => item.option === option)?.value)
+      if (!Number.isSafeInteger(value) || value < 1) throw Error('Invalid MantisBT status threshold.')
+      return value
+    }
+    const [project, resolved, closed, { users, me }] = await Promise.all([
+      request('/projects/' + id(projectId), {}).then(response => readJson(response, 12)),
+      threshold('bug_resolved_status_threshold'), threshold('bug_closed_status_threshold'),
+      assigneeSnapshot(issueId, snapshot),
+    ])
+    return { issue, etag, statusId, project, resolved, closed, users, me }
   }
   return {
     issueAssignees: assigneeSnapshot,
@@ -180,20 +198,20 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
     async issueStatuses(issueId: string) {
       return (await statusSnapshot(issueId)).preview
     },
-    async updateIssueStatus({ issueId, projectId, previousStatusId, statusId, signal }: StatusChange) {
+    async transitionForm(target: TransitionTarget) {
+      return buildTransition(await transitionContext(target))
+    },
+    async updateIssueStatus(change: StatusChange) {
+      const { issueId, statusId, signal, transition } = change
       signal.throwIfAborted()
-      const { preview, etag } = await statusSnapshot(issueId)
-      if (preview.project_id !== projectId || preview.current.id !== previousStatusId ||
-          !preview.statuses.some(status => status.id === statusId)) {
-        throw Error('The project or status changed. Review the issue again.')
-      }
-      if (statusId === previousStatusId) throw Error('The issue already has this status.')
-      const uncertain = 'Could not verify the status change. Read the issue before trying again.'
+      const ctx = await transitionContext(change)
+      const body = transitionPatch(ctx, transition)
+      const uncertain = 'Could not verify the status change. Some fields may have changed. Read the issue before trying again.'
       const response = await request(`/issues/${id(issueId)}`, {}, {
-        method: 'PATCH', body: { status: { id: statusId } }, etag, signal, uncertain,
+        method: 'PATCH', body, etag: ctx.etag, signal, uncertain,
       })
       const updated = parseIssues(await readJson(response, 4).catch(() => null)).issues?.find(item => String(item.id) === issueId)
-      if (updated?.status?.id !== statusId) throw Error(uncertain)
+      if (!updated || !matchesTransition(ctx.issue, updated, body)) throw Error(uncertain)
       return { issue_id: issueId, status_id: statusId, status: 'updated' }
     },
     read: async (resource: string, query: Query = {}) => {

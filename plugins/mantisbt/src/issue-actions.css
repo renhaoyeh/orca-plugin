@@ -8,6 +8,12 @@
 .issue-action-list label:hover, .issue-action-list label:has(:checked) { background: var(--breadcrumb); }
 .issue-action-list input { margin: 0; accent-color: var(--accent); flex-shrink: 0; }
 .issue-change-preview { color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
+.issue-transition { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; }
+.issue-transition:empty { display: none; }
+.issue-transition .handoff-field { grid-template-columns: minmax(0, 1fr); }
+.issue-transition :is(input, select, textarea) { width: 100%; min-width: 0; scroll-margin-bottom: 60px; }
+.issue-transition-select { min-height: 30px; padding: 3px 5px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: var(--background); color: var(--text); font: inherit; }
+.issue-transition :is(input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .issue-action-notice { color: var(--success); padding: 6px 8px; }
 .issue-action-error { color: var(--danger); overflow-wrap: anywhere; }
 .issue-action-notice:empty, .issue-action-error:empty { display: none; }

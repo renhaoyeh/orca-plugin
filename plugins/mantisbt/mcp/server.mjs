@@ -157,7 +157,7 @@ export function createMcpServer(api, currentIssue) {
     }
   }
 
-  async function requestForm(extra, message, properties) {
+  async function requestForm(extra, message, properties, required = Object.keys(properties), timeout = 40_000) {
     const { signal } = extra
     signal.throwIfAborted()
     let reply
@@ -166,9 +166,9 @@ export function createMcpServer(api, currentIssue) {
         method: 'elicitation/create',
         params: {
           mode: 'form', message,
-          requestedSchema: { type: 'object', properties, required: Object.keys(properties) },
+          requestedSchema: { type: 'object', properties, required },
         },
-      }, ElicitResultSchema, { signal, timeout: 40_000 })
+      }, ElicitResultSchema, { signal, timeout })
     } catch {
       throw Error('MCP confirmation unavailable or expired. No changes were made.')
     }
@@ -176,9 +176,73 @@ export function createMcpServer(api, currentIssue) {
     return reply.action === 'accept' ? reply.content : null
   }
 
-  async function confirmChange(extra, message, title, fields = {}) {
-    const reply = await requestForm(extra, message, { ...fields, confirm: { type: 'boolean', title, default: false } })
+  async function confirmChange(extra, message, title, fields = {}, required = Object.keys(fields), timeout) {
+    const reply = await requestForm(extra, message, {
+      ...fields, confirm: { type: 'boolean', title, default: false },
+    }, [...required, 'confirm'], timeout)
     return reply?.confirm === true ? reply : null
+  }
+
+  async function statusQuestions(extra, message, fields) {
+    const handler = fields.find(f => f.key === 'handler')
+    const others = fields.filter(f => f.key !== 'handler')
+    const ask = (title, properties, required = Object.keys(properties)) =>
+      requestForm(extra, message + '\n' + title, properties, required, 300_000)
+    async function search(title, choices, keep = []) {
+      let prompt = '請輸入部分名稱或帳號'
+      while (true) {
+        const term = await ask('搜尋' + title, { query: { type: 'string', title: prompt, minLength: 1 } })
+        if (!term) return null
+        const query = term.query
+        if (typeof query !== 'string' || !query.trim()) return null
+        const matches = choices.filter(p => p.title.toLowerCase().includes(query.trim().toLowerCase()))
+        if (matches.length && matches.length + keep.length <= 64) return matches
+        prompt = matches.length ? '結果太多，請輸入更完整的名稱' : '找不到符合項目，請換個關鍵字'
+      }
+    }
+
+    const people = transitionProperty(handler).oneOf
+    let options = people.filter(p => p.const === '0' || p.const === handler.value)
+    if (people.length > options.length) options.push({ const: 'search', title: '搜尋其他人員' })
+    const pick = oneOf => ask('1/3 · 選擇負責人', { person: { type: 'string', title: '指派人員', oneOf } })
+    let first = await pick(options)
+    if (first?.person === 'search' && options.some(p => p.const === 'search')) {
+      options = await search('負責人', people)
+      if (!options) return null
+      first = await pick(options)
+    }
+    const person = options.find(p => p.const === first?.person && p.const !== 'search')
+    if (!person) return null
+    const values = { handler: person.const }
+    const summary = ['指派人員：' + person.title]
+    for (let i = 0; i < others.length; i += 4) {
+      const batch = others.slice(i, i + 4)
+      const props = Object.fromEntries(batch.map(f => [f.key, transitionProperty(f)]))
+      for (const prop of Object.values(props)) {
+        if (!(prop.oneOf?.length > 64)) continue
+        const keep = prop.oneOf.filter(o => o.const === '' || o.const === prop.default)
+        const matches = await search(prop.title, prop.oneOf, keep)
+        if (!matches) return null
+        prop.oneOf = [...new Set([...keep, ...matches])]
+      }
+      const answers = await ask('2/3 · ' + Object.values(props).map(p => p.title).join('、'), props, batch.filter(f => f.required).map(f => f.key))
+      if (!answers) return null
+      for (const f of batch) {
+        const prop = props[f.key]
+        const value = answers[f.key]
+        if (value === undefined && !f.required) continue
+        if (typeof value !== 'string' || (f.required && !value.trim())) throw Error('請填寫「' + prop.title + '」。')
+        if (!value.trim()) continue
+        const label = prop.oneOf ? prop.oneOf.find(o => o.const === value)?.title : formText(value)
+        if (!label) throw Error('請選擇有效的「' + prop.title + '」。')
+        values[f.key] = value
+        summary.push(prop.title + '：' + label)
+      }
+    }
+    const final = await ask('3/3 · 核對變更\n' + summary.join('\n'), {
+      finish: { type: 'string', title: '確認更新狀態？', oneOf: [{ const: 'cancel', title: '取消' }, { const: 'update', title: '確認更新' }] },
+    })
+    return final?.finish === 'update' ? values : null
   }
 
   register('get_current_issue', 'Read the issue currently selected in the MantisBT sidebar for this Orca workspace. Call again after the selection changes.', {
@@ -316,7 +380,7 @@ export function createMcpServer(api, currentIssue) {
       targetId: selected.const === 'unassigned' ? null : selected.const, signal: extra.signal })
   }
 
-  register('update_issue', 'Change one field with confirmation. For assignment use assignee_id (project account ID, "me", or null to unassign), or field "assignee" with optional query to pick a person. Otherwise use status_id or omit it to choose a status. Never retry automatically.', z.strictObject({
+  register('update_issue', 'Change status or assignment with confirmation. For assignment use assignee_id (project account ID, "me", or null to unassign), or field "assignee" with optional query to pick a person. Otherwise use status_id or omit it to choose a status, then complete the transition form. Never retry automatically.', z.strictObject({
     issue_id: safeId,
     field: z.enum(['assignee', 'status']).optional(),
     assignee_id: z.union([safeId, z.literal('me'), z.null()]).optional(),
@@ -334,27 +398,31 @@ export function createMcpServer(api, currentIssue) {
     if (assignment) return assign(mantis, issueId, input, extra)
     const preview = await mantis.issueStatuses(issueId)
     const choices = preview.statuses.filter(status => status.id !== preview.current.id)
-    const target = choices.find(status => status.id === status_id)
-    if (!choices.length || (status_id !== undefined && !target)) {
-      throw Error('Choose a configured status different from the current status.')
-    }
+    if (!choices.length) throw Error('No other configured status is available.')
     const label = status => formText(status.label)
     const message = `更新 MantisBT 問題 #${issueId}「${formText(preview.title)}」的狀態？\n目前狀態：${label(preview.current)}`
-    const reply = target
-      ? await confirmChange(extra, `${message}\n新狀態：${label(target)}`, '確認更新狀態')
-      : await confirmChange(extra, message, '確認更新狀態', {
-          status: {
-            type: 'string', title: '新狀態',
-            oneOf: choices.map(status => ({ const: String(status.id), title: label(status) })),
-          },
-        })
-    if (!reply) return { issue_id: issueId, updated: false }
-    const selected = target ?? choices.find(status => String(status.id) === reply.status)
-    if (!selected) throw Error('Select a status offered in the confirmation form.')
-    return mantis.updateIssueStatus({
+    const cancelled = { issue_id: issueId, updated: false }
+    let target = status_id?.toString()
+    if (target === undefined) {
+      const pick = await requestForm(extra, message, {
+        status: {
+          type: 'string', title: '新狀態',
+          oneOf: choices.map(status => ({ const: String(status.id), title: label(status) })),
+        },
+      })
+      if (!pick) return cancelled
+      target = pick.status
+    }
+    const selected = choices.find(status => String(status.id) === target)
+    if (!selected) throw Error('Choose a configured status different from the current status.')
+    const change = {
       issueId, projectId: preview.project_id, previousStatusId: preview.current.id,
-      statusId: selected.id, signal: extra.signal,
-    })
+      statusId: selected.id,
+    }
+    const { revision, fields } = await mantis.transitionForm(change)
+    const values = await statusQuestions(extra, `${message}\n新狀態：${label(selected)}`, fields)
+    if (!values) return cancelled
+    return mantis.updateIssueStatus({ ...change, transition: { revision, values }, signal: extra.signal })
   }, destructiveWrite)
   register('add_issue_comment', 'Post a comment when the user asks to do so. Omit issue_id to use the current issue in this Orca workspace. Supply issue_id to target a specific issue.', {
     issue_id: id.optional(),
@@ -409,6 +477,23 @@ export function createMcpServer(api, currentIssue) {
 function matchingUsers(users, query = '') {
   const term = query.toLowerCase()
   return users.filter(user => user.name.toLowerCase().includes(term) || user.real_name.toLowerCase().includes(term))
+}
+
+const transitionTitles = { handler: '指派人員', fixed_version: '修正版本', note: '新增註記' }
+function transitionProperty(field) {
+  const property = { type: 'string', title: transitionTitles[field.key] ?? formText(field.label) }
+  if (field.value !== '') property.default = field.value
+  if (field.kind === 'select') {
+    property.oneOf = field.choices.map(({ value, label }) => ({
+      const: value, title: field.key === 'handler' && value === '0' ? '未指派'
+        : /^Verify Fail Number$/i.test(field.label) && /^\d+$/.test(value) ? value + ' 次' : formText(label).replaceAll('\\~', '~'),
+    }))
+    if (!field.required && field.key !== 'handler') property.oneOf.unshift({ const: '', title: '不變更' })
+  } else {
+    if (field.maxLength !== undefined) property.maxLength = field.maxLength
+    if (field.kind === 'date') property.format = 'date'
+  }
+  return property
 }
 
 function formText(value) {
