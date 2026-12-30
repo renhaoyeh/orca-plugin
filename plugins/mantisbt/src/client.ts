@@ -1,5 +1,6 @@
 import type { Connection, Fetch } from './transport.ts'
 import type { Attachment, ResourceId } from './schema.ts'
+import type { CommentFile } from './protocol.ts'
 import { createSearch } from './search.ts'
 type DetailRow = NonNullable<Awaited<ReturnType<typeof source.taskDetails>>>
 type ChildRow = Awaited<ReturnType<typeof source.openSubtasks>>[number]
@@ -64,11 +65,11 @@ export function mantisClient(config: Connection, request: Fetch = fetch) {
     issueStatuses: (issueId: string) => transport.issueStatuses(id(issueId)),
     updateIssueStatus: transport.updateIssueStatus,
     transitionForm: transport.transitionForm,
-    async addIssueComment({ issueId, text, expectedIssueUrl }: { issueId: string; text: string; expectedIssueUrl?: string }) {
+    async addIssueComment({ issueId, text, expectedIssueUrl, files }: { issueId: string; text: string; expectedIssueUrl?: string; files?: CommentFile[] }) {
       if (expectedIssueUrl !== undefined && expectedIssueUrl !== source.issueUrl(config, issueId)) {
         throw Error('The MantisBT connection changed. Resolve the selected issue again before posting.')
       }
-      return transport.addIssueComment(id(issueId), text)
+      return transport.addIssueComment(id(issueId), text, files)
     },
     editIssueComment: transport.editIssueComment,
     deleteIssueComment: transport.deleteIssueComment,

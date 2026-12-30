@@ -9,8 +9,9 @@ import type { TransitionInput } from './transition'
 import { catalog, detail } from './fixtures'
 import { pmPriorityOptions, priorityColor, priorityLabel } from './fields'
 import { createPanelState } from './panel-state'
-import { readEditorIssue, type IssueDetail } from './protocol'
+import { commentFileChunkLength, commentFileLimit, commentFileLimitBytes, readEditorIssue, type CommentFile, type IssueDetail } from './protocol'
 import { record } from './json'
+import { sortActivities } from './activities'
 const unexpectedComment = async () => { throw Error('Unexpected comment request') }
 const fake = { addIssueComment: unexpectedComment, editIssueComment: unexpectedComment, deleteIssueComment: unexpectedComment,
   issueStatuses: async () => { throw Error('Unexpected status lookup') },
@@ -140,9 +141,42 @@ test('comments require the original workspace, project and issue URL through sub
     await assert.rejects(worker.request('issues.change', { ...target, change }), /another MantisBT server or project/)
     project = '12'
     assert.deepEqual(await worker.request('issues.change', { ...target, change }), { status: 'pending_moderation' })
+    const files = [{ name: '截圖.png', content: Buffer.alloc(96 * 1024, 0xff).toString('base64') }, { name: 'trace.log', content: 'YWJj' }]
+    async function stage(files: CommentFile[], uploadId: string) {
+      const contents = JSON.stringify(files)
+      for (let offset = 0; offset < contents.length; offset += commentFileChunkLength) {
+        const chunk = contents.slice(offset, offset + commentFileChunkLength)
+        assert.ok(Buffer.byteLength(JSON.stringify({ target, uploadId, offset, chunk })) < 64 * 1024)
+        await worker.request('issues.commentFiles.stage', { target, uploadId, offset, chunk })
+      }
+      return { ...change, uploadId }
+    }
+    await assert.rejects(worker.request('issues.commentFiles.stage', { target, uploadId: 'gap',
+      offset: commentFileChunkLength, chunk: 'abc' }), /upload expired or changed/)
+    await assert.rejects(worker.request('issues.commentFiles.stage', { target, uploadId: 'large-chunk',
+      offset: 0, chunk: 'a'.repeat(commentFileChunkLength + 1) }), /Invalid comment attachment/)
+    const withFiles = await stage(files, 'valid')
+    assert.equal(posts.length, 1)
+    await assert.rejects(worker.request('issues.change', { ...target, id: '43', change: withFiles }), /upload expired or changed/)
+    assert.deepEqual(await worker.request('issues.change', { ...target, change: withFiles }), { status: 'pending_moderation' })
+    await assert.rejects(worker.request('issues.change', { ...target, change: withFiles }), /upload expired or changed/)
+    for (const file of [
+      { name: '../trace.log', content: 'YWJj' },
+      { name: 'trace.log', content: 'data:text/plain;base64,YWJj' },
+      { name: 'trace.log', content: '' },
+    ]) {
+      await assert.rejects(worker.request('issues.change', { ...target, change: await stage([file], 'invalid') }), /Invalid comment attachment/)
+    }
+    const tooMany = Array.from({ length: commentFileLimit + 1 }, () => files[1])
+    await assert.rejects(worker.request('issues.change', { ...target, change: await stage(tooMany, 'too-many') }), /upload limit/)
+    const content = Buffer.alloc(commentFileLimitBytes / 2 + 1).toString('base64')
+    const tooLarge = [{ name: 'first.bin', content }, { name: 'second.bin', content }]
+    await assert.rejects(worker.request('issues.change', { ...target, change: await stage(tooLarge, 'too-large') }), /upload limit/)
+    const stale = await stage(files, 'stale')
     switchWorkspace = true
-    await assert.rejects(worker.request('issues.change', { ...target, change }), /Workspace or project changed/)
-    assert.deepEqual(posts, [{ issueId: '42', text: 'Ready', expectedIssueUrl: detail.url }])
+    await assert.rejects(worker.request('issues.change', { ...target, change: stale }), /Workspace or project changed/)
+    const posted = { issueId: '42', text: 'Ready', expectedIssueUrl: detail.url }
+    assert.deepEqual(posts, [posted, { ...posted, files }])
   } finally { await worker.deactivate() }
 })
 
@@ -371,6 +405,34 @@ test('issue filters keep the latest write separately for each scope, project and
   assert.equal(await worker.request('view.read', { ...key, project: '13' }), null)
   assert.equal(await worker.request('view.read', { ...key, scope: 'repo-b' }), null)
   await worker.deactivate()
+})
+
+test('activity order persists across openings and keeps uploads ahead of simultaneous notes', async () => {
+  const host = mockHost({ capabilities })
+  const open = () => mountWorker({ default: createWorker(() => fake) }, { host })
+  const events = [
+    { kind: 'note', id: 'middle note', at: '2026-01-02T09:00:00Z' },
+    { kind: 'upload', id: 'old upload', at: '2026-01-01T09:00:00Z' },
+    { kind: 'note', id: 'new note', at: '2026-01-03T09:00:00Z' },
+    { kind: 'upload', id: 'middle upload', at: '2026-01-02T17:00:00+08:00' },
+  ] satisfies Parameters<typeof sortActivities>[0] & { id: string }[]
+  const first = await open()
+  try {
+    const order = await first.request('activities.order.read')
+    assert.equal(order, 'oldest')
+    assert.deepEqual(sortActivities(events, order).map(event => event.id),
+      ['old upload', 'middle upload', 'middle note', 'new note'])
+    await first.request('activities.order.save', 'newest')
+  } finally { await first.deactivate() }
+  const reopened = await open()
+  try {
+    const order = await reopened.request('activities.order.read')
+    assert.equal(order, 'newest')
+    assert.deepEqual(sortActivities(events, order).map(event => event.id),
+      ['new note', 'middle upload', 'middle note', 'old upload'])
+    await reopened.request('activities.order.save', 'oldest')
+    assert.equal(await reopened.request('activities.order.read'), 'oldest')
+  } finally { await reopened.deactivate() }
 })
 
 test('issue selection is scoped to workspace, server and project and latest navigation wins', async () => {

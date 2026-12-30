@@ -483,6 +483,22 @@ main[data-screen="tasks"] > * { flex: none; }
 .body-copy { white-space: pre-wrap; overflow-wrap: anywhere; }
 .local-path-link { display: inline; max-inline-size: 100%; font: inherit; color: var(--accent); text-decoration: underline; overflow-wrap: anywhere; }
 .comments .comment { margin: 8px; padding: 8px; border: 1px solid var(--table-rule); border-radius: var(--control-radius); background: var(--row); }
+.comments .widget-title { flex-wrap: wrap; }
+.activity-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: auto; min-width: 0; }
+.activity-order {
+  min-height: 28px;
+  padding-block: 3px;
+  padding-inline: 8px 24px;
+  border: 1px solid #8fbce3;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+:lang(en) .activity-order { min-inline-size: min(100%, 8.5em); }
+.activity-order:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.activity-order::picker(select) { width: max-content; min-width: min(anchor-size(width), calc(100vw - 12px)); }
+.activity-order option { white-space: nowrap; }
 .handoff-trigger { justify-self: start; white-space: nowrap; }
 .handoff-dialog {
   width: min(500px, calc(100% - 20px));

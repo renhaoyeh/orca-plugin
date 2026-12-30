@@ -1,5 +1,15 @@
-.comments .widget-title .issue-action { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: 12px; font-weight: 500; min-height: 28px; }
+.activity-actions .issue-action { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; }
 .issue-action-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; border: 0; padding: 0; margin: 0; }
+.issue-attach-button { justify-self: start; min-height: 28px; padding: 2px 8px; border: 1px solid var(--rule); border-radius: var(--control-radius); color: var(--accent); }
+.issue-attach-button::before { content: '+'; margin-inline-end: 5px; }
+.issue-attach-button:enabled:hover, .issue-attachment-remove:enabled:hover { background: var(--hover); }
+.issue-attach-button:focus-visible, .issue-attachment-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.issue-attachment-names { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.issue-attachment-names:empty { display: none; }
+.issue-attachment-names li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 2px 4px 2px 8px; border: 1px solid var(--rule); border-radius: var(--control-radius); background: var(--row); }
+.issue-attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.issue-attachment-size { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.issue-attachment-remove { width: 26px; min-height: 26px; border-radius: var(--control-radius); color: var(--muted); font-size: 16px; line-height: 1; }
 .issue-action-notice { color: var(--success); padding: 6px 8px; }
 .issue-action-error { color: var(--danger); overflow-wrap: anywhere; }
 .issue-action-notice:empty, .issue-action-error:empty { display: none; }

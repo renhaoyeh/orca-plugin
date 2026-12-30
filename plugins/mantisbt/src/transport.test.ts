@@ -80,11 +80,38 @@ test('distinguishes unreadable, empty, HTML and malformed API responses without 
   }
 })
 
+test('comments use one notes POST with default visibility and optional base64 files', async () => {
+  const files = [{ name: '截圖.png', content: 'AP8=' }, { name: 'trace.log', content: 'YWJj' }]
+  const bodies: unknown[] = []
+  const api = client(saved, async (url, request) => {
+    assert.equal(url, 'https://mantis.example.test/api/rest/issues/42/notes')
+    assert.equal(request.method, 'POST')
+    bodies.push(JSON.parse(String(request.body)))
+    return Response.json({ note: { id: 9 } }, { status: 201 })
+  })
+  assert.deepEqual(await api.addIssueComment('42', 'Test result', files), { status: 'posted', note_id: '9' })
+  assert.deepEqual(await api.addIssueComment('42', 'Text only'), { status: 'posted', note_id: '9' })
+  assert.deepEqual(bodies, [{ text: 'Test result', files }, { text: 'Text only' }])
+})
+
+test('attachment validation errors preserve the server reason and signal a possible partial write', async () => {
+  const files = [{ name: 'first.log', content: 'YQ==' }, { name: 'blocked.exe', content: 'Yg==' }]
+  let attempts = 0
+  const api = client(saved, async () => {
+    attempts++
+    return Response.json({ code: 11, message: "File 'blocked.exe' type not allowed" }, { status: 400 })
+  })
+  await assert.rejects(api.addIssueComment('42', 'Test result', files), /attachments may have been saved.*blocked\.exe.*not allowed/)
+  assert.equal(attempts, 1)
+  const proxy = client(saved, async () => new Response(null, { status: 413 }))
+  await assert.rejects(proxy.addIssueComment('42', 'Test result', files), /upload is too large/)
+})
+
 test('a comment POST is sent once when its outcome is uncertain', async () => {
   for (const send of [() => { throw Error(saved.token) }, () => new Response(saved.token, { status: 502 })]) {
     let attempts = 0
     const api = client(saved, async () => { attempts++; return send() })
-    await assert.rejects(api.addIssueComment('42', 'Test result'), /may have been posted/)
+    await assert.rejects(api.addIssueComment('42', 'Test result', [{ name: 'trace.log', content: 'YWJj' }]), /may have been posted/)
     assert.equal(attempts, 1)
   }
 })

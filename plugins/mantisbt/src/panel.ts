@@ -1,7 +1,8 @@
 import { button, element, type Action } from './dom'
 import { issueActions, type IssueActions } from './issue-actions'
 import type {} from 'orca/frame'
-import { readEditorIssue, type EditorIssue } from './protocol'
+import { readEditorIssue, type ActivityOrder, type EditorIssue } from './protocol'
+import { sortActivities } from './activities'
 import type { FieldLayout, FieldOption, FieldSurface, Issue, IssueDetail, SidebarIssue } from './protocol'
 import { resetFieldTab, fieldOptions, isPmPriority, pmPriorityOptions, priorityColor, priorityKey, priorityLabel } from './fields'
 import { localeOf, translate, translateError } from './i18n'
@@ -1344,7 +1345,9 @@ function details(entry: IssueDetail, loadingRelationships: boolean, actions: Iss
     const children = state.children.length ? list : loadingRelationships ? skeleton('tasks', 2) : element('p', 'muted', state.problem ? '' : t('No open subtasks.'))
     related.append(children)
   }
-  const comments = element('section', 'widget comments', element('h2', 'widget-title', t('Activities'), actions.control(entry, icon('comment'), t('Add comment'))))
+  const activityActions = element('div', 'activity-actions', actions.control(entry, icon('comment'), t('Add comment')))
+  const activityHeader = element('div', 'widget-title', element('h2', '', t('Activities')), activityActions)
+  const comments = element('section', 'widget comments', activityHeader)
   if (entry.commentsError) comments.append(element('p', 'muted', t(entry.commentsError)))
   const uploads = new Map<string, { id: string; author: string; at?: string | null; text: string; attachments: NonNullable<IssueDetail['attachments']>; kind: 'upload' }>()
   for (const file of entry.attachments || []) {
@@ -1361,10 +1364,9 @@ function details(entry: IssueDetail, loadingRelationships: boolean, actions: Iss
       kind: 'note' as const,
     })),
     ...uploads.values(),
-  ].sort((a, b) => (Date.parse(a.at || '') || 0) - (Date.parse(b.at || '') || 0) ||
-    (a.kind === b.kind ? 0 : a.kind === 'upload' ? -1 : 1))
+  ]
   if (!entry.commentsError && !activities.length) comments.append(element('p', 'muted', t('No comments.')))
-  for (const comment of activities) {
+  const cards = activities.map(comment => {
     const author = element('div', 'comment-author', element('strong', '', icon('person'), comment.author))
     if (comment.at) author.append(element('time', 'muted', formatDate(comment.at)))
     const activity = element('div', 'comment', author)
@@ -1375,7 +1377,34 @@ function details(entry: IssueDetail, loadingRelationships: boolean, actions: Iss
     if (images.length) body.append(issueImages(entry.id, images, true))
     if (otherFiles.length) body.append(element('ul', 'activity-files', ...otherFiles.map(file => element('li', '', file.name))))
     activity.append(body)
-    comments.append(activity)
+    return { at: comment.at, kind: comment.kind, activity }
+  })
+  if (cards.length) {
+    const list = element('div', 'activity-list')
+    const showOrder = (order: ActivityOrder) => {
+      for (const { activity } of sortActivities(cards, order)) list.append(activity)
+    }
+    showOrder('oldest')
+    comments.append(list)
+    if (cards.length > 1) {
+      const picker = dropdown('Activity order')
+      picker.classList.add('activity-order')
+      picker.append(new Option(t('Oldest first'), 'oldest'), new Option(t('Newest first'), 'newest'))
+      activityActions.append(picker)
+      let changed = false
+      picker.addEventListener('change', () => {
+        changed = true
+        const order = picker.value === 'newest' ? 'newest' : 'oldest'
+        showOrder(order)
+        void frame.plugin.request('activities.order.save', order)
+          .catch(error => console.warn('Could not save MantisBT activity order', error))
+      })
+      void frame.plugin.request('activities.order.read').then(order => {
+        if (changed || !picker.isConnected || picker.value === order) return
+        picker.value = order
+        showOrder(order)
+      }).catch(error => console.warn('Could not read MantisBT activity order', error))
+    }
   }
   if (entry.truncated) comments.append(element('p', 'muted', t('Preview shortened. Open original for the full content.')))
   return [content, ...(entry.parent || entry.subtasks ? [related] : []), comments, issueHistory(entry.history)]

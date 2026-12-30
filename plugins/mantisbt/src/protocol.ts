@@ -9,6 +9,7 @@ type IssueAttachment = IssueImage & { image?: boolean; at?: string | null; autho
 export type IssueHistoryEvent = { at: string; author: string; event: string; change: string }
 export type IssueDetail = Issue & { description: string; narrative?: { description: string; steps: string; additionalInformation: string }; reproductionSteps?: string; attachments?: IssueAttachment[]; comments: { id: string; author: string; text: string; at?: string | null; images?: IssueImage[]; attachments?: IssueAttachment[] }[]; history?: { events: IssueHistoryEvent[]; truncated: boolean }; commentsError: string; truncated: boolean }
 export type Page<T> = { items: T[]; next: string | null }
+export type ActivityOrder = 'oldest' | 'newest'
 export type FieldSurface = 'list' | 'detail'
 export type FieldOption = { id: string; name: string; choices?: string[] }
 export type FieldPreference = { id: string; visible: boolean }
@@ -19,7 +20,14 @@ type ViewKey = IssueSelection & { tab: 'mine' | 'all' }
 type IssueView = { filters: import('./panel-state').Filters; query: string }
 type IssueSelection = { project: string; scope: string }
 export type IssueTarget = IssueSelection & { id: string; url: string }
-export type IssueChange = { kind: 'comment'; text: string }
+export type CommentFile = { name: string; content: string }
+export type IssueChange = { kind: 'comment'; text: string; uploadId?: string }
+export const commentFileLimit = 10
+export const commentFileLimitMiB = 8
+export const commentFileLimitBytes = commentFileLimitMiB * 1024 * 1024
+// Orca's panel request admission allows 64 KiB of structured-clone data.
+export const commentFileChunkLength = 40 * 1024
+export const commentFilesUncertain = 'Comment attachments may have been saved. '
 export type SidebarIssue = IssueSelection & { id: string; workspaceId: string }
 export type EditorIssue = { id: string; project: string; source: string }
 export function validIssueId(value: unknown): value is string { return typeof value === 'string' && /^\d+$/.test(value) }
@@ -50,7 +58,10 @@ declare module 'orca' {
     'fields.save': { input: FieldProject & { layout: FieldLayout }; output: FieldLayout }
     'issues.subtasks': { input: { id: string; source?: string }; output: Issue[] }
     'issues.detail': { input: { id: string; project?: string; source?: string }; output: IssueDetail }
+    'activities.order.read': { output: ActivityOrder }
+    'activities.order.save': { input: ActivityOrder; output: { ok: true } }
     'issues.change': { input: IssueTarget & { change: IssueChange }; output: { status: 'posted' | 'pending_moderation' } }
+    'issues.commentFiles.stage': { input: { target: IssueTarget; uploadId: string; offset: number; chunk: string }; output: { ok: true } }
     'images.preview': {
       input: { issueId: string; fileId: string; source?: string; offset?: number }
       output: { data: string; next: number | null }

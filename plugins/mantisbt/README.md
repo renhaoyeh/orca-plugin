@@ -119,9 +119,11 @@ opens connection settings on first use.
   and editor. Use **Open original** to open the issue in the browser. MCP tools
   support status and assignment changes. Use **Field display** to enable hidden fields.
 - Use **Add comment** under **Activities** to post as the connected account.
+  Choose attachment files in the comment dialog to send them with the comment.
+  Orca accepts up to 10 files totaling 8 MiB. The server may enforce lower limits.
   MantisBT applies its default visibility and may hold the comment for review.
-  If the result is uncertain, refresh before resubmitting. Use the original
-  issue for changes to descriptions, attachments and custom fields outside a status change.
+  If the result is uncertain, refresh before resubmitting. Use the original issue
+  to manage existing attachments or edit descriptions and other custom fields.
 - Expand **Issue history** below **Activities** to view changes returned by
   MantisBT, including their dates, authors, and previous and new values when available.
 - **Start work** opens the instructions box while Orca looks up Agents for the

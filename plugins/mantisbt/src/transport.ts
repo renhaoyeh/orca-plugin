@@ -1,13 +1,14 @@
 import { isRecord, record } from './json.ts'
 import { parseConfig, parseFiles, parseIssues, parseProjects } from './schema.ts'
 import type { ResourceId } from './schema.ts'
+import { commentFilesUncertain, type CommentFile } from './protocol.ts'
 import { buildTransition, transitionPatch, matchesTransition, type TransitionInput, type TransitionPatch, type TransitionTarget } from './transition.ts'
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>
 type Query = Record<string, string | number | boolean | null | undefined>
 type Operation =
   | { method: 'GET' }
-  | { method: 'POST'; body: { text: string }; uncertain: string }
+  | { method: 'POST'; body: { text: string; files?: CommentFile[] }; uncertain: string }
   | { method: 'PATCH'; body: PatchBody; etag: string | null; uncertain: string; signal?: AbortSignal }
   | { method: 'DELETE'; uncertain: string; signal?: AbortSignal }
 type CommentTarget = { issueId: string; noteId: string }
@@ -98,6 +99,20 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
       response = await send()
     }
     if (!response.ok) {
+      if (operation.method === 'POST' && operation.body.files?.length) {
+        if (response.status === 413) {
+          await response.body?.cancel()
+          throw Error('The server rejected the comment because the upload is too large.')
+        }
+        if ([400, 422].includes(response.status)) {
+          const error = await readJson(response, 1 / 16).catch(() => null)
+          const message = typeof error?.code === 'number' && typeof error.message === 'string'
+            ? error.message.replaceAll(config.token, '[redacted]').trim().slice(0, 300)
+            : ''
+          // MantisBT 2.18 attaches files in order before creating the note.
+          throw Error(commentFilesUncertain + (message || `API request failed (${response.status}).`))
+        }
+      }
       await response.body?.cancel()
       if (response.status === 404) throw Object.assign(Error(method === 'DELETE' ? 'Issue or comment not found.' : 'Issue or project not found.'), { status: 404 })
       if ([401, 403].includes(response.status)) throw Object.assign(Error('API token rejected or access denied. Check the token and account permissions.'), { unauthorized: true })
@@ -224,9 +239,10 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
       const isIssueFile = /^\/issues\/\d+\/files\/\d+$/.test(resource)
       return readJson(await request(resource, query), resource === '/projects' ? 32 : isIssueFile ? 12 : 4)
     },
-    async addIssueComment(issueId: ResourceId, text: string): Promise<CommentResult> {
+    async addIssueComment(issueId: ResourceId, text: string, files?: CommentFile[]): Promise<CommentResult> {
       const uncertain = 'The comment may have been posted. Read the issue before trying again.'
-      const response = await request(`/issues/${id(issueId)}/notes`, {}, { method: 'POST', body: { text }, uncertain })
+      const response = await request(`/issues/${id(issueId)}/notes`, {}, { method: 'POST',
+        body: { text, ...(files?.length ? { files } : {}) }, uncertain })
       if (response.status === 201) {
         const body = await readJson(response, 4).catch(() => null)
         const noteId = record(body?.note).id

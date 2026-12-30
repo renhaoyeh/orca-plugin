@@ -3,7 +3,7 @@ import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import type { HostMethods } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { validIssueId, type ConnectionState, type EditorIssue, type FieldOption, type Issue, type IssueChange, type IssueDetail, type IssueTarget, type Page, type Project } from './protocol'
+import { commentFileChunkLength, commentFileLimit, commentFileLimitBytes, validIssueId, type CommentFile, type ConnectionState, type EditorIssue, type FieldOption, type Issue, type IssueChange, type IssueDetail, type IssueTarget, type Page, type Project } from './protocol'
 import { issueUrl } from './source.ts'
 import { readView } from './view-preferences.ts'
 import { storageKey } from './storage-key.ts'
@@ -18,12 +18,37 @@ import { connection, normalizeServer } from './transport.ts'
 import { registerEditorSidebar } from './editor-sidebar.ts'
 export type McpCaller = { cwd: string; workspaceId?: string }
 function readChange(raw: unknown): IssueChange {
-  const { kind, text } = record(raw)
-  if (kind === 'comment' && typeof text === 'string') {
-    const comment = text.trim()
-    if (comment && comment.length <= 16000) return { kind, text: comment }
+  const { kind, text, uploadId } = record(raw)
+  const comment = typeof text === 'string' ? text.trim() : ''
+  if (kind !== 'comment' || !comment || comment.length > 16000 || (uploadId !== undefined && !validRevision(uploadId))) {
+    throw Error('Invalid MantisBT issue change.')
   }
-  throw Error('Invalid MantisBT issue change.')
+  return { kind, text: comment, uploadId }
+}
+function readCommentFiles(raw: string): CommentFile[] {
+  let files: unknown
+  try { files = JSON.parse(raw) } catch { throw Error('Invalid comment attachment.') }
+  if (!Array.isArray(files) || !files.length) throw Error('Invalid comment attachment.')
+  if (files.length > commentFileLimit) throw Error('Comment attachments exceed the upload limit.')
+  const attachments: CommentFile[] = []
+  let bytes = 0
+  for (const file of files) {
+    const { name, content } = record(file)
+    if (typeof name !== 'string' || !name.trim() || name.length > 255 || /[\\/\x00-\x1f\x7f]/.test(name) ||
+        typeof content !== 'string' || !content.length) throw Error('Invalid comment attachment.')
+    if (content.length > Math.ceil((commentFileLimitBytes - bytes) / 3) * 4) throw Error('Comment attachments exceed the upload limit.')
+    const decoded = Buffer.from(content, 'base64')
+    if (!decoded.length || decoded.toString('base64') !== content) throw Error('Invalid comment attachment.')
+    bytes += decoded.length
+    if (bytes > commentFileLimitBytes) throw Error('Comment attachments exceed the upload limit.')
+    attachments.push({ name, content })
+  }
+  return attachments
+}
+type StagedCommentFiles = { id: string; target: string; token: string; chunks: string[]; length: number; timer: ReturnType<typeof setTimeout> }
+const commentStageMaxLength = Math.ceil(commentFileLimitBytes / 3) * 4 + 32 * 1024
+function commentTargetKey({ id, project, scope, url }: IssueTarget) {
+  return JSON.stringify([id, project, scope, url])
 }
 function validRevision(value: unknown): value is string { return typeof value === 'string' && /^[\w-]{1,64}$/.test(value) }
 function serverFingerprint(url: string) { return createHash('sha256').update(url).digest('hex') }
@@ -331,6 +356,19 @@ export function createWorker(
       if (!['mine', 'all'].includes(input.tab)) throw Error('Invalid MantisBT view.')
       await orca.host.call('storage.set', { key: 'tab', value: input.tab }); return { ok: true as const }
     })
+    const activityOrderKey = 'activities.order.v1'
+    orca.panels.handle('activities.order.read', async () => {
+      await storageWrites.get(activityOrderKey)?.catch(() => {})
+      const { value } = await orca.host.call('storage.get', { key: activityOrderKey })
+      return value === 'newest' ? 'newest' : 'oldest'
+    })
+    orca.panels.handle('activities.order.save', async value => {
+      if (value !== 'oldest' && value !== 'newest') throw Error('Invalid activity order.')
+      await queueWrite(activityOrderKey, async () => {
+        await orca.host.call('storage.set', { key: activityOrderKey, value })
+      })
+      return { ok: true as const }
+    })
     orca.panels.handle('projects.list', async input => (await api()).projects(null, input?.query ?? ''))
     orca.panels.handle('fields.read', async input => {
       const config = await fieldProject(input)
@@ -388,15 +426,56 @@ export function createWorker(
       }
       return preview
     }
-    orca.panels.handle('issues.change', async (target, { signal }) => {
+    const stagedFiles = new Map<string, StagedCommentFiles>()
+    function forgetStagedFiles(panelId: string) {
+      const upload = stagedFiles.get(panelId)
+      if (upload) clearTimeout(upload.timer)
+      stagedFiles.delete(panelId)
+    }
+    orca.panels.handle('issues.commentFiles.stage', async ({ target, uploadId, offset, chunk }, { panel, signal }) => {
+      if (!validRevision(uploadId) || !Number.isSafeInteger(offset) || offset < 0 ||
+          typeof chunk !== 'string' || !chunk.length || chunk.length > commentFileChunkLength ||
+          (offset > 0 && offset % commentFileChunkLength !== 0) ||
+          Buffer.byteLength(chunk) > 48 * 1024) throw Error('Invalid comment attachment.')
+      const key = commentTargetKey(target)
+      if (offset === 0) {
+        const { token } = await actionContext(target)
+        signal.throwIfAborted()
+        forgetStagedFiles(panel.id)
+        if (stagedFiles.size >= 4) throw Error('Too many comment uploads are in progress. Try again shortly.')
+        const timer = setTimeout(() => forgetStagedFiles(panel.id), 120_000)
+        timer.unref()
+        stagedFiles.set(panel.id, { id: uploadId, target: key, token, chunks: [], length: 0, timer })
+      }
+      const upload = stagedFiles.get(panel.id)
+      if (!upload || upload.id !== uploadId || upload.target !== key || upload.length !== offset) {
+        throw Error('The attachment upload expired or changed. Try again.')
+      }
+      if (upload.length + chunk.length > commentStageMaxLength) {
+        forgetStagedFiles(panel.id)
+        throw Error('Comment attachments exceed the upload limit.')
+      }
+      upload.chunks.push(chunk)
+      upload.length += chunk.length
+      return { ok: true as const }
+    })
+    orca.panels.handle('issues.change', async (target, { panel, signal }) => {
       const change = readChange(target.change)
+      const upload = change.uploadId ? stagedFiles.get(panel.id) : undefined
+      if (change.uploadId && (!upload || upload.id !== change.uploadId || upload.target !== commentTargetKey(target))) {
+        throw Error('The attachment upload expired or changed. Try again.')
+      }
+      if (upload) forgetStagedFiles(panel.id)
       const config = await actionContext(target)
+      if (upload && upload.token !== config.token) throw Error('The MantisBT connection changed. No changes were sent.')
+      const files = upload ? readCommentFiles(upload.chunks.join('')) : undefined
       const client = clientFor(config)
       signal.throwIfAborted()
       await statusPreview(client, target)
       if ((await actionContext(target)).token !== config.token) throw Error('The MantisBT connection changed. No changes were sent.')
       signal.throwIfAborted()
-      const { status } = await client.addIssueComment({ issueId: target.id, text: change.text, expectedIssueUrl: target.url }).finally(clearRequests)
+      const { status } = await client.addIssueComment({ issueId: target.id, text: change.text, expectedIssueUrl: target.url,
+        ...(files ? { files } : {}) }).finally(clearRequests)
       return { status }
     })
     orca.panels.handle('issues.subtasks', ({ id, source }) => subtasks.load(JSON.stringify([id, source]), async () => (await api(source)).subtasks(id)))

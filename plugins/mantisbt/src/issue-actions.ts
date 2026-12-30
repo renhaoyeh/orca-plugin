@@ -2,7 +2,20 @@ import { button, element } from './dom'
 import { translate, translateError, type localeOf } from './i18n'
 import { issueNumber } from './presentation'
 import type { createPanelState } from './panel-state'
-import type { IssueChange, IssueDetail } from './protocol'
+import { commentFileChunkLength, commentFileLimit, commentFileLimitBytes, commentFileLimitMiB, commentFilesUncertain, type CommentFile, type IssueChange, type IssueDetail } from './protocol'
+
+function encodeFile(file: File): Promise<CommentFile> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = reader.onabort = () => reject(Error('Could not read a selected attachment.'))
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result.split(',')[1] : ''
+      if (content) resolve({ name: file.name, content })
+      else reject(Error('Could not read a selected attachment.'))
+    }
+    reader.readAsDataURL(file.slice())
+  })
+}
 
 export type IssueActions = ReturnType<typeof issueActions>
 
@@ -41,15 +54,38 @@ export function issueActions(model: ReturnType<typeof createPanelState>, locale:
     dialog.setAttribute('aria-label', commentTitle)
     dialog.replaceChildren(form)
     dialog.showModal()
-    let change: IssueChange | undefined
-
+    let files: File[] = []
     async function submitChange() {
-      if (!current() || saving || !change || state.busy) return
+      if (!current() || saving || submit.disabled || state.busy) return
+      const value = text.value.trim()
+      const selected = files
+      if (!value) return
       saving = true
       fields.disabled = submit.disabled = cancel.disabled = true
       submit.textContent = t('Working…')
       problem.textContent = ''
+      let submitted = false
       try {
+        let uploadId: string | undefined
+        if (selected.length) {
+          const contents = JSON.stringify(await Promise.all(selected.map(encodeFile)))
+          uploadId = crypto.getRandomValues(new Uint32Array(4)).join('-')
+          // Orca admits 120 panel calls per 10 seconds across surfaces for this plugin.
+          let sent = 0
+          for (let offset = 0; offset < contents.length; offset += commentFileChunkLength) {
+            if (sent === 80) {
+              await new Promise(resolve => setTimeout(resolve, 10_100))
+              sent = 0
+            }
+            if (!current() || state.busy) return
+            const chunk = contents.slice(offset, offset + commentFileChunkLength)
+            await window.orca.plugin.request('issues.commentFiles.stage', { target, uploadId, offset, chunk })
+            sent++
+          }
+        }
+        if (!current() || state.busy) return
+        const change: IssueChange = { kind: 'comment', text: value, ...(uploadId ? { uploadId } : {}) }
+        submitted = true
         const result = await window.orca.plugin.request('issues.change', { ...target, change }, { timeoutMs: 70_000 })
         if (!current()) return
         dialog.close()
@@ -60,28 +96,93 @@ export function issueActions(model: ReturnType<typeof createPanelState>, locale:
       } catch (error) {
         if (!current()) return
         const message = error instanceof Error ? error.message : 'Could not update the issue.'
-        const uncertain = /timeout|timed out|may have been posted|could not verify/i.test(message)
-        problem.textContent = translateError(uncertain ? 'Refresh the issue before trying again. The change may have been saved.' : message, locale)
-        cancel.disabled = false
-        fields.disabled = submit.disabled = uncertain
+        const partial = message.startsWith(commentFilesUncertain)
+        const uncertain = submitted && (partial || /timeout|timed out|may have been posted|could not verify/i.test(message))
+        const refresh = t('Refresh the issue before trying again. The change may have been saved.')
+        problem.textContent = partial ? translateError(message.slice(commentFilesUncertain.length), locale) + ' ' + refresh
+          : uncertain ? refresh : translateError(message, locale)
+        if (uncertain) keepDisabled = true
         problem.scrollIntoView({ block: 'center' })
-        submit.textContent = t('Post comment')
       } finally {
         saving = false
+        if (current()) {
+          cancel.disabled = false
+          fields.disabled = keepDisabled
+          submit.textContent = t('Post comment')
+          renderSelection()
+        }
       }
     }
 
+    let keepDisabled = false
     const text = element('textarea', 'handoff-instructions')
     text.rows = 5
     text.maxLength = 16000
     text.placeholder = t('Write a comment…')
     text.setAttribute('aria-label', commentTitle)
-    text.oninput = () => {
-      const value = text.value.trim()
-      change = value ? { kind: 'comment', text: value } : undefined
-      submit.disabled = !change
+    const picker = element('input', 'issue-attachment-picker')
+    picker.type = 'file'
+    picker.multiple = true
+    picker.hidden = true
+    const attach = button('issue-attach-button', () => picker.click(), t('Attach files'))
+    attach.title = translate('Up to {count} files, {size} MiB total. The server may have lower limits.', locale,
+      { count: commentFileLimit, size: commentFileLimitMiB })
+    attach.setAttribute('aria-label', t('Attach files'))
+    attach.setAttribute('aria-description', attach.title)
+    dialog.onclose = () => {
+      if (dialog.open) return
+      picker.value = ''
+      files = []
+      filenames.replaceChildren()
     }
-    fields.append(text)
+    const filenames = element('ul', 'issue-attachment-names')
+    const selectionError = element('p', 'issue-action-error')
+    selectionError.setAttribute('role', 'alert')
+    const sizeFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
+    function sizeLabel(bytes: number) {
+      if (bytes < 1024) return sizeFormat.format(bytes) + ' B'
+      if (bytes < 1024 * 1024) return sizeFormat.format(bytes / 1024) + ' KiB'
+      return sizeFormat.format(bytes / (1024 * 1024)) + ' MiB'
+    }
+    function renderSelection() {
+      submit.disabled = keepDisabled || !text.value.trim()
+    }
+    function updateSelection() {
+      filenames.replaceChildren(...files.map((file, index) => {
+        const name = element('span', 'issue-attachment-name', file.name)
+        name.title = file.name
+        const remove = button('issue-attachment-remove', () => {
+          files = files.filter((_, position) => position !== index)
+          updateSelection()
+          const next = filenames.querySelectorAll('button')[Math.min(index, files.length - 1)] ?? attach
+          next.focus()
+        }, '×')
+        remove.setAttribute('aria-label', translate('Remove attachment {name}', locale, { name: file.name }))
+        return element('li', '', name, element('span', 'issue-attachment-size', sizeLabel(file.size)), remove)
+      }))
+      selectionError.textContent = ''
+      problem.textContent = ''
+      renderSelection()
+    }
+    text.oninput = renderSelection
+    picker.onchange = () => {
+      const selected = Array.from(picker.files ?? [])
+      picker.value = ''
+      if (!selected.length) return
+      const next = [...files, ...selected]
+      if (next.length > commentFileLimit || next.reduce((size, file) => size + file.size, 0) > commentFileLimitBytes) {
+        selectionError.textContent = t('Comment attachments exceed the upload limit.') + ' ' + attach.title
+        return
+      }
+      if (selected.some(file => !file.size)) {
+        selectionError.textContent = t('Empty files cannot be attached.')
+        return
+      }
+      files = next
+      updateSelection()
+    }
+    fields.append(text, picker, attach, filenames, selectionError)
+    updateSelection()
     text.focus()
   }
 
