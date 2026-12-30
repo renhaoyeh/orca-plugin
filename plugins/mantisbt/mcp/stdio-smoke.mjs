@@ -124,6 +124,7 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
     attachments: [screenshot, { ...log, id: 73, size: 9000000 }, { ...log, id: 74 }, { ...log, id: 75 }],
     notes: [{ id: 1, text: 'Updated', reporter: { name: 'Tester' }, attachments: [log] }] }
   const requests = []
+  const literalProjectName = '<strong>Private & QA</strong>'
   const comments = []
   const edits = []
   const account = { id: 7, name: 'tester', real_name: 'Tester' }
@@ -222,7 +223,10 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
     const option = url.searchParams.get('option')
     const fixtures = {
       '/api/rest/users/me': account,
-      '/api/rest/projects': { projects: [{ id: 12, name: 'Demo', subprojects: [{ id: 13, name: 'Product' }] }] },
+      '/api/rest/projects': { projects: [
+        { id: 12, name: 'Demo', subprojects: [{ id: 13, name: 'Product' }] },
+        { id: 14, name: literalProjectName },
+      ] },
       '/api/rest/config': { configs: [{ option, value: settings[option] }] },
       '/api/rest/projects/12': { projects: [{ id: 12, name: 'Demo', categories: [{ name: 'Web' }],
         versions: [{ version: '2.1' }],
@@ -321,8 +325,21 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
     assert.ok(!result.isError, result.content[0].text)
     return JSON.parse(result.content[0].text)
   }
-  assert.deepEqual((await callTool('list_projects', { query: 'Demo Product' })).projects,
-    [{ id: '13', name: 'Product', parent: 'Demo' }])
+  await t.test('list_projects displays names and supplies IDs to callers', async () => {
+    const subproject = await client.callTool({ name: 'list_projects', arguments: { query: 'Demo Product' } })
+    assert.deepEqual(subproject.content, [{ type: 'text', text: 'Product' }])
+    assert.deepEqual(subproject.structuredContent, {
+      projects: [{ id: '13', name: 'Product', parent: 'Demo' }], next_page: null,
+    })
+    const result = await client.callTool({ name: 'list_projects', arguments: { query: 'Private' } })
+    assert.deepEqual(result.content, [{ type: 'text', text: literalProjectName }])
+    assert.deepEqual(result.structuredContent, {
+      projects: [{ id: '14', name: literalProjectName, parent: '' }], next_page: null,
+    })
+    const empty = await client.callTool({ name: 'list_projects', arguments: { query: 'Nothing matches' } })
+    assert.deepEqual(empty.content, [{ type: 'text', text: 'No projects found.' }])
+    assert.deepEqual(empty.structuredContent, { projects: [], next_page: null })
+  })
   const mine = await callTool('list_issues', { project_id: 12, assigned_to_me: true, reporter_ids: [-1] })
   assert.deepEqual(mine, { issues: [], next_page: null })
   const mineXml = soapBodies.find(xml => xml.includes('mc_filter_search_issue_headers'))

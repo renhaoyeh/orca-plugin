@@ -184,7 +184,8 @@ worker. The worker passes only tool results back to the Agent.
 - `get_current_issue` uses the latest selection from the sidebar or editor for the Agent's Orca project.
   It reads the selection on every call. Switching issues updates the result, and
   returning to the issue list clears it.
-- `list_projects` searches projects and subprojects by name.
+- `list_projects` searches projects and subprojects by name. The text result lists
+  project names. Read `structuredContent` for project IDs, parent names and `next_page`.
 - `list_issues` returns a page of issue headers. Set `full: true` for dates and
   previews of up to 10 custom fields per issue, each limited to 120 characters.
   Use `get_issue` for details. Follow `next_page` even after an empty page.
