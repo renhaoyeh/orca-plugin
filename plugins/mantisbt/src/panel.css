@@ -292,7 +292,7 @@ select option:disabled { display: none; }
 :lang(zh) .filter-pickers .search-field { flex-basis: 120px; }
 :lang(zh) .filter-pickers select { min-width: min(125px, 100%); }
 .filter-pickers select { flex: 1 1 0; }
-.issue-sort { margin-left: auto; min-width: 0; max-width: 100%; font-size: 12px; }
+.issue-sort { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; min-width: 0; max-width: 100%; font-size: 12px; }
 .display-trigger { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 7px; color: inherit; background: #ffffff19; border: 1px solid #ffffff47; border-radius: var(--control-radius); overflow-wrap: anywhere; }
 .display-trigger:hover { background: #ffffff30; }
 .display-trigger svg { flex: none; width: 15px; height: 15px; }
@@ -303,6 +303,25 @@ select option:disabled { display: none; }
 .display-reset { grid-column: 1 / -1; padding: 8px 4px 2px; border-top: 1px solid var(--rule); text-align: left; color: var(--muted); }
 .display-reset:hover { color: var(--accent); }
 .display-picker { display: grid; gap: 6px; min-width: 0; }
+.group-order-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline-start: 8px; }
+.group-order-heading h2 { font-weight: 700; }
+.group-order-heading .icon-button:hover { background: var(--hover); }
+.group-order-message { padding: 4px 8px; }
+.group-order-editor .group-order-list { display: block; padding: 0; border-block: 1px solid var(--rule); }
+.group-order-list .group-order-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; min-height: 36px;
+  padding: 3px 4px 3px 8px; border-bottom: 1px solid var(--rule); background: var(--background);
+}
+.group-order-list .group-order-row:last-child { border-bottom: 0; }
+.group-order-row:focus-within, .group-order-row:has([aria-pressed="true"]) { background: var(--hover); }
+.group-order-label { align-self: center; overflow-wrap: anywhere; }
+.group-order-row .field-grip { color: var(--muted); }
+.group-order-row .field-grip svg { stroke-width: 2.2; }
+.group-order-row .field-grip:is(:hover, [aria-pressed="true"]), .group-order-controls .icon-button:enabled:hover { background: var(--breadcrumb); color: var(--accent); }
+.group-order-controls { grid-column: 1 / -1; display: flex; justify-content: end; gap: 4px; }
+.group-order-controls .sort-key:hover { background: var(--breadcrumb); }
+.group-order-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 2px 0 0; }
+.group-order-save:enabled { background: var(--accent); border-color: var(--accent); color: white; }
 .sort-key { display: inline-flex; gap: 3px; min-width: 0; max-width: 100%; align-items: center; min-height: 28px; padding: 4px 7px; border-radius: var(--control-radius); color: #364d59; overflow-wrap: anywhere; }
 .sort-key svg { width: 14px; height: 14px; stroke-width: 2; }
 .sort-popup .search-field { max-width: none; }
@@ -620,8 +639,8 @@ main[data-screen="tasks"] > * { flex: none; }
 .field-grip { color: var(--accent); padding: 3px 4px; user-select: none; }
 .field-grip[draggable="true"] { cursor: grab; }
 .field-grip[draggable="true"]:active { cursor: grabbing; }
-.field-row.drop-before { box-shadow: inset 0 2px var(--accent); }
-.field-row.drop-after { box-shadow: inset 0 -2px var(--accent); }
+.drop-before { box-shadow: inset 0 2px var(--accent); }
+.drop-after { box-shadow: inset 0 -2px var(--accent); }
 .field-actions { position: sticky; bottom: 0; background: white; border-top: 1px solid var(--rule); justify-content: flex-end; padding: 8px; }
 
 .skeleton-row { min-height: 37px; border-bottom: 1px solid var(--rule); display: grid; grid-template-columns: 26px minmax(30px, 1fr) 55px; align-items: center; gap: 8px; padding: 0 8px; }

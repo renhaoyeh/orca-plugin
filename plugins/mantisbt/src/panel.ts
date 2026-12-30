@@ -1,9 +1,10 @@
-import { button, element, type Action } from './dom'
+import { button, element, reorderRows, type Action } from './dom'
 import { issueActions, type IssueActions } from './issue-actions'
 import type {} from 'orca/frame'
 import { readEditorIssue, type ActivityOrder, type EditorIssue } from './protocol'
 import { sortActivities } from './activities'
 import type { FieldLayout, FieldOption, FieldSurface, Issue, IssueDetail, SidebarIssue } from './protocol'
+import type { Option } from './search-types'
 import { resetFieldTab, fieldOptions, isPmPriority, pmPriorityOptions, priorityColor, priorityKey, priorityLabel } from './fields'
 import { localeOf, translate, translateError } from './i18n'
 import { statusColor, issueNumber, priorityTone, fieldTone, dueTone, dateLabel } from './presentation'
@@ -14,6 +15,7 @@ import { cycleSort, dates, searchFields, displayChoices, groupFields, withoutSor
 import { linkPaths } from './path-links'
 
 const icons = {
+  grip: 'M7 5h.01M13 5h.01M7 10h.01M13 10h.01M7 15h.01M13 15h.01',
   ascending: 'M10 17V3m-6 6 6-6 6 6',
   descending: 'M10 3v14m-6-6 6 6 6-6',
   doubleLeft: 'm10 5-5 5 5 5m5-10-5 5 5 5',
@@ -512,11 +514,146 @@ function datePicker(values: DateValues, range: boolean, apply: (result: DateValu
   return root
 }
 
+function groupOrderEditor(close: () => void) {
+  const closeButton = iconButton('close', t('Close'), close)
+  const title = element('h2')
+  const heading = element('div', 'group-order-heading', title, closeButton)
+  const rows = element('ul', 'sort-choices group-order-list')
+  const status = element('p', 'muted group-order-message')
+  const reset = button('view-button', () => {
+    draft = []
+    active = undefined
+    renderRows()
+    update()
+  }, t('Restore default order'))
+  const save = button('view-button group-order-save', async () => {
+    if (state.busy || !groupBy || groupBy !== state.filters.groupBy) return
+    await model.saveGroupOrder(groupBy, draft)
+    if (panel.hidden) return
+    if (matchesSaved()) close()
+    else update()
+  }, t('Save order'))
+  const panel = element('div', 'display-picker group-order-editor', heading, status, rows, element('div', 'group-order-actions', reset, save))
+  panel.hidden = true
+  let groupBy: GroupKey | undefined
+  let draft: string[] = []
+  let active: string | undefined
+  let renderedGroups = state.groupOrderOptions
+  let renderedStatuses: Option[] | undefined
+
+  function focusHandle(id: string) {
+    rows.querySelector<HTMLButtonElement>(`[data-focus="${CSS.escape('group-order-' + id)}"]`)?.focus()
+  }
+
+  panel.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || active === undefined) return
+    event.preventDefault()
+    event.stopPropagation()
+    const id = active
+    active = undefined
+    renderRows()
+    focusHandle(id)
+  })
+
+  function matchesSaved() {
+    return JSON.stringify(draft) === JSON.stringify((groupBy && state.fieldLayout.groupOrders?.[groupBy]) ?? [])
+  }
+
+  function renderRows() {
+    renderedGroups = state.groupOrderOptions
+    renderedStatuses = groupBy === 'status' ? state.catalog?.statuses : undefined
+    const descending = state.filters.sort === 'status' && state.filters.direction === 'DESC'
+    const groups = renderedStatuses ? [...new Map(
+      [...renderedStatuses, ...renderedGroups].map(option => [option.id, option]),
+    ).values()].sort((a, b) => {
+      const x = Number(a.id) || 0, y = Number(b.id) || 0
+      return Number(!x) - Number(!y) || (descending ? y - x : x - y)
+    }) : [...renderedGroups]
+    const rank = new Map(draft.map((id, index) => [id, index]))
+    groups.sort((a, b) => (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size))
+    function move(from: number, to: number) {
+      if (state.busy || to < 0 || to >= groups.length) return
+      const [moved] = groups.splice(from, 1)
+      groups.splice(to, 0, moved)
+      const reordered = groups.map(group => group.id)
+      const visible = new Set(reordered)
+      let next = 0
+      draft = [...draft.map(id => visible.has(id) ? reordered[next++] : id), ...reordered.slice(next)]
+      renderRows()
+      update()
+      focusHandle(moved.id)
+    }
+    const bindDrag = reorderRows(rows, move, () => state.busy)
+    rows.replaceChildren(...groups.map(({ id, name: value }, index) => {
+      const name = value || t(groupBy === 'assignee' ? 'Unassigned' : 'No value')
+      const moving = active === id
+      function toggleMove() {
+        if (state.busy) return
+        active = moving ? undefined : id
+        renderRows()
+        focusHandle(id)
+      }
+      const grip = iconButton('grip', t('Reorder {name}, position {position} of {total}', {
+        name, position: index + 1, total: groups.length,
+      }), toggleMove)
+      grip.classList.add('field-grip')
+      grip.dataset.focus = 'group-order-' + id
+      grip.setAttribute('aria-pressed', String(moving))
+      grip.onkeydown = event => {
+        if (!moving || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+        event.preventDefault()
+        move(index, index + (event.key === 'ArrowUp' ? -1 : 1))
+      }
+      const row = element('li', 'group-order-row', element('span', 'group-order-label', name), grip)
+      if (moving) {
+        const up = iconButton('up', t('Move up'), () => move(index, index - 1))
+        const down = iconButton('down', t('Move down'), () => move(index, index + 1))
+        up.disabled = index === 0
+        down.disabled = index === groups.length - 1
+        row.append(element('div', 'group-order-controls', up, down, button('sort-key', toggleMove, t('Done'))))
+      }
+      bindDrag(row, grip, index, name)
+      return row
+    }))
+  }
+
+  function update() {
+    if (panel.hidden) return
+    if (groupBy !== state.filters.groupBy) return close()
+    if (renderedGroups !== state.groupOrderOptions ||
+      (groupBy === 'status' && renderedStatuses !== state.catalog?.statuses)) renderRows()
+    const empty = !rows.childElementCount
+    rows.hidden = empty
+    status.hidden = !empty
+    const problem = state.listProblem || (groupBy === 'status' && state.catalogProblem)
+    status.textContent = empty ? problem ? translateError(problem, locale)
+      : t(state.listLoading || (groupBy === 'status' && !state.catalog) ? 'Loading' : 'No values') : ''
+    reset.disabled = state.busy || !draft.length
+    save.disabled = state.busy || matchesSaved()
+  }
+
+  return { panel, update, open(field: GroupKey, label: string) {
+    groupBy = field
+    title.textContent = label
+    rows.setAttribute('aria-label', label)
+    draft = state.fieldLayout.groupOrders?.[field] ?? []
+    active = undefined
+    panel.hidden = false
+    rows.scrollTop = 0
+    renderRows()
+    update()
+    closeButton.focus()
+  } }
+}
+
 function issueDisplay() {
   const more = button('display-trigger', open, icon('settings'), t('Display'), icon('down'))
   more.setAttribute('aria-haspopup', 'dialog')
   more.dataset.focus = 'issue-display'
   const grouping = button('sort-key', () => pick('group'))
+  const groupOrder = button('display-trigger', openGroupOrder, icon('grip'), t('Group order'))
+  groupOrder.setAttribute('aria-haspopup', 'dialog')
+  groupOrder.dataset.focus = 'group-order'
   const sorting = button('sort-key', () => pick('sort'))
   const direction = button('sort-key sort-direction', () => void model.applyFilters({
     ...state.filters, direction: state.filters.direction === 'ASC' ? 'DESC' : 'ASC',
@@ -531,27 +668,50 @@ function issueDisplay() {
   const search = searchField(t('Find a field'), renderChoices, () => choices.querySelector('button')?.click())
   const choices = element('div', 'sort-choices')
   const picker = element('div', 'display-picker', back, search.form, choices)
-  const popup = element('div', 'filter-popup sort-popup', options, picker)
+  const orderEditor = groupOrderEditor(() => {
+    orderEditor.panel.hidden = true
+    popup.hidePopover()
+    groupOrder.focus({ preventScroll: true })
+  })
+  const popup = element('div', 'filter-popup sort-popup', options, picker, orderEditor.panel)
   popup.popover = 'auto'
   popup.setAttribute('role', 'dialog')
   popup.setAttribute('aria-label', t('Display'))
-  const bar = element('div', 'issue-sort', more, popup)
+  const bar = element('div', 'issue-sort', groupOrder, more, popup)
   let available = displayChoices([], {}, t)
   let current = ''
   let mode: 'group' | 'sort' = 'group'
+  let projectContext = ''
+  let anchor = more
 
   function position() {
-    const box = more.getBoundingClientRect()
+    const box = anchor.getBoundingClientRect()
     popup.style.left = Math.max(6, box.right - popup.offsetWidth) + 'px'
     popup.style.top = Math.max(6, Math.min(box.bottom + 4, innerHeight - popup.offsetHeight - 6)) + 'px'
   }
   function open() {
     if (!state.catalog) void model.loadCatalog()
+    anchor = more
+    popup.setAttribute('aria-label', t('Display'))
     picker.hidden = true
+    orderEditor.panel.hidden = true
     options.hidden = false
     popup.showPopover()
     position()
     grouping.focus()
+  }
+  function openGroupOrder() {
+    const field = state.filters.groupBy
+    if (!field) return
+    if (field === 'status' && !state.catalog) void model.loadCatalog()
+    const name = available.group.find(item => item.key === field)?.label
+    const label = name ? t('Group order · {field}', { field: name }) : t('Group order')
+    anchor = groupOrder
+    popup.setAttribute('aria-label', label)
+    picker.hidden = options.hidden = true
+    popup.showPopover()
+    orderEditor.open(field, label)
+    position()
   }
   function pick(next: typeof mode) {
     mode = next
@@ -577,10 +737,10 @@ function issueDisplay() {
       event.preventDefault()
       event.stopPropagation()
       popup.hidePopover()
-      more.focus()
-    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      anchor.focus()
+    } else if (orderEditor.panel.hidden && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       event.preventDefault()
-      const nodes = picker.hidden ? [grouping, sorting, direction, reset].filter(node => !node.hidden)
+      const nodes = picker.hidden ? [grouping, sorting, direction, reset].filter(node => !node.hidden && !node.disabled)
         : [...(search.form.hidden ? [] : [search.input]), ...Array.from(choices.querySelectorAll('button'))]
       const index = nodes.findIndex(node => node === document.activeElement)
       nodes[(index + (event.key === 'ArrowDown' ? 1 : -1) + nodes.length) % nodes.length].focus()
@@ -623,6 +783,12 @@ function issueDisplay() {
   }
   function update() {
     const { filters, catalog } = state
+    const context = JSON.stringify([state.config?.url, state.project?.id])
+    if (projectContext !== context) {
+      projectContext = context
+      popup.hidePopover()
+      orderEditor.panel.hidden = true
+    }
     bar.hidden = !!filters.savedFilterId
     if (bar.hidden) return
     current = filters.customSortId ? 'custom:' + filters.customSortId : filters.sort ?? ''
@@ -630,6 +796,9 @@ function issueDisplay() {
     const group = available.group.find(item => item.key === filters.groupBy)?.label
     const sort = available.sort.find(item => item.key === current)?.label
     grouping.replaceChildren(group ?? t('No grouping'), icon('down'))
+    groupOrder.hidden = !filters.groupBy
+    groupOrder.disabled = state.busy || state.listLoading
+    orderEditor.update()
     sorting.replaceChildren(sort ?? t('Default order'), icon('down'))
     direction.hidden = !current
     const asc = filters.direction === 'ASC'
@@ -1829,10 +1998,6 @@ function fieldEditor() {
       list: new Map(choices.list.map(field => [field.id, field])),
       detail: new Map(choices.detail.map(field => [field.id, field])),
     }
-    let draggedIndex: number | undefined
-    function clearDropTarget() {
-      rows.querySelector('.drop-before, .drop-after')?.classList.remove('drop-before', 'drop-after')
-    }
     function change(key: FieldSurface) {
       const missing = (draft[key] ?? []).filter(field => !byId[key].has(field.id))
       draft[key] = [...choices[key].map(({ id, visible }) => ({ id, visible })), ...missing]
@@ -1848,24 +2013,18 @@ function fieldEditor() {
       check.onchange = () => { field.visible = check.checked; change(key) }
       return check
     }
+    const bindDrag = reorderRows(rows, (from, to) => {
+      const [moved] = options.splice(from, 1)
+      options.splice(to, 0, moved)
+      let indexInTab = 0
+      choices[surface] = choices[surface].map(item =>
+        item.id.startsWith('custom:') === isCustom ? options[indexInTab++] : item)
+      change(surface)
+    }, () => state.busy)
     rows.replaceChildren(...options.map((field, index) => {
       const name = isCustom ? field.name : t(field.name)
       const grip = element('span', 'field-grip', '⠿')
-      grip.draggable = !state.busy
       grip.setAttribute('aria-hidden', 'true')
-      grip.addEventListener('dragstart', event => {
-        if (!event.dataTransfer || state.busy) {
-          event.preventDefault()
-          return
-        }
-        draggedIndex = index
-        event.dataTransfer.effectAllowed = 'move'
-        event.dataTransfer.setData('text/plain', name)
-      })
-      grip.addEventListener('dragend', () => {
-        draggedIndex = undefined
-        clearDropTarget()
-      })
       const row = element('li', 'field-row', grip)
       if (isCustom) {
         row.setAttribute('data-custom', '')
@@ -1875,33 +2034,7 @@ function fieldEditor() {
           if (option) row.append(element('label', '', checkbox(key, option)))
         }
       } else row.append(element('label', '', checkbox(surface, field), name))
-      const isAfter = (event: DragEvent) => {
-        const bounds = row.getBoundingClientRect()
-        return event.clientY >= bounds.top + bounds.height / 2
-      }
-      row.addEventListener('dragover', event => {
-        if (draggedIndex === undefined || state.busy) return
-        event.preventDefault()
-        if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-        clearDropTarget()
-        if (draggedIndex !== index) row.classList.add(isAfter(event) ? 'drop-after' : 'drop-before')
-      })
-      row.addEventListener('drop', event => {
-        if (draggedIndex === undefined || state.busy) return
-        event.preventDefault()
-        const from = draggedIndex
-        draggedIndex = undefined
-        clearDropTarget()
-        const insertion = index + Number(isAfter(event))
-        const to = insertion > from ? insertion - 1 : insertion
-        if (from === to) return
-        const [moved] = options.splice(from, 1)
-        options.splice(to, 0, moved)
-        let indexInTab = 0
-        choices[surface] = choices[surface].map(item =>
-          item.id.startsWith('custom:') === isCustom ? options[indexInTab++] : item)
-        change(surface)
-      })
+      bindDrag(row, grip, index, name)
       return row
     }))
     finder.update()

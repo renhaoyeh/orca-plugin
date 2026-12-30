@@ -1,5 +1,7 @@
 import { fieldOptions, pmPriorityOrder } from './fields'
 import type { FieldOption, FieldLayout } from './protocol'
+import { groupFields } from './protocol'
+export { groupFields } from './protocol'
 import type { Option, SearchCatalog, UserOption } from './search-types'
 import type { Filters } from './panel-state'
 
@@ -10,11 +12,6 @@ export const dates = {
 const sorts = {
   last_updated: true, date_submitted: true, id: true, priority: true, severity: true, status: true,
 } satisfies Record<NonNullable<Filters['sort']>, true>
-
-export const groupFields = {
-  status: 'Status', assignee: 'Assignee', priority: 'Priority', severity: 'Severity',
-  category: 'Category', reporter: 'Reporter', resolution: 'Resolution', version: 'Version', targetVersion: 'Target version',
-} as const
 
 export function displayChoices(custom: FieldOption[], layout: FieldLayout, t: (key: string) => string) {
   const group: { key: string; label: string }[] = []

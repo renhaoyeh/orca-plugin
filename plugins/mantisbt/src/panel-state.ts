@@ -1,13 +1,14 @@
 import type { PluginRequestArgs, PluginRequestOutput, PluginRequests } from 'orca/host'
 import type { ConnectionState, EditorIssue, FieldLayout, FieldOption, Project, Page, Issue, IssueDetail, SidebarIssue } from './protocol'
+import { isStandardGroupKey, type GroupKey } from './protocol'
 import type { SearchCatalog, SearchQuery } from './search-types'
 import { pmPriorityRank } from './fields'
-import { displayChoices, groupFields, withoutSort } from './search-panel'
+import { displayChoices, withoutSort } from './search-panel'
 
-export type GroupKey = keyof typeof groupFields | `custom:${string}`
+export type { GroupKey } from './protocol'
 
 export function groupValue(issue: Issue, key: GroupKey) {
-  if (key in groupFields) return issue[key as keyof typeof groupFields]?.trim() ?? ''
+  if (isStandardGroupKey(key)) return issue[key]?.trim() ?? ''
   return issue.customFields?.find(field => field.id === key.slice(7))?.displayValue.trim() ?? ''
 }
 
@@ -30,11 +31,14 @@ function sortCustom(issues: Issue[], id: string, descending: boolean) {
   return keyed.map(item => item.issue)
 }
 
-function arrange(rows: Issue[], filters: Filters) {
+type GroupOrderOption = { id: string; name: string }
+
+function arrange(rows: Issue[], filters: Filters, groupOrder?: string[]) {
   const { customSortId, direction, groupBy } = filters
   const ordered = customSortId ? sortCustom(rows, customSortId, direction === 'DESC') : rows
   const counts = new Map<string, number>()
-  if (!groupBy) return { items: ordered, counts }
+  const groupOrderOptions: GroupOrderOption[] = []
+  if (!groupBy) return { items: ordered, counts, groupOrderOptions }
   const groups = new Map<string, Issue[]>()
   for (const issue of ordered) {
     const value = groupValue(issue, groupBy)
@@ -55,8 +59,19 @@ function arrange(rows: Issue[], filters: Filters) {
       if (groupBy === 'priority' && a.priorityId && b.priorityId) return b.priorityId - a.priorityId
       return x.localeCompare(y, undefined, { numeric: true })
     })
-  const items = heads.flatMap(issue => groups.get(groupValue(issue, groupBy)) ?? [])
-  return { items, counts }
+  const keyed = heads.map(issue => {
+    const value = groupValue(issue, groupBy)
+    const id = groupBy === 'status' && issue.statusId ? String(issue.statusId) : value
+    const name = groupBy === 'status' ? issue.section || issue.status || value : value
+    groupOrderOptions.push({ id, name })
+    return { id, value }
+  })
+  if (groupOrder?.length) {
+    const ranks = new Map(groupOrder.map((id, index) => [id, index]))
+    keyed.sort((a, b) => (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size))
+  }
+  const items = keyed.flatMap(({ value }) => groups.get(value) ?? [])
+  return { items, counts, groupOrderOptions }
 }
 
 function preset(tab: 'mine' | 'all'): Filters {
@@ -93,6 +108,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
     detailId: '', detail: null as IssueDetail | null, detailLoading: false, children: [] as Issue[],
     history: [] as { detail: IssueDetail; children: Issue[] }[],
     groupCounts: new Map<string, number>(),
+    groupOrderOptions: [] as GroupOrderOption[],
     collapsedSections: new Set<string>(),
     filters: preset('mine'), filtersOpen: editor, catalog: null as SearchCatalog | null, catalogProblem: '',
     listLoading: false, listProblem: '', sortProgress: 0,
@@ -172,7 +188,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
     listVersion++
     cache = undefined
     patch({
-      issues: [], page: 1, next: null, total: null, counting: false, countProblem: '',
+      issues: [], groupOrderOptions: [], page: 1, next: null, total: null, counting: false, countProblem: '',
       listLoading: false, listProblem: '', sortProgress: 0,
     })
   }
@@ -295,15 +311,17 @@ export function createPanelState(request: Request, changed: () => void, { editor
       }
       const page = Math.min(destination, Math.max(1, Math.ceil(rows.size / size)))
       const last = page * size
-      const key = JSON.stringify([customSortId, direction, groupBy])
+      const groupOrder = groupBy ? state.fieldLayout.groupOrders?.[groupBy] : undefined
+      const key = JSON.stringify([customSortId, direction, groupBy, groupOrder])
       if (collect && list.sorted?.key !== key) {
-        list.sorted = { key, ...arrange([...rows.values()], state.filters) }
+        list.sorted = { key, ...arrange([...rows.values()], state.filters, groupOrder) }
       }
       const arranged = collect ? list.sorted : undefined
       const issues = arranged?.items ?? [...rows.values()]
       const next = rows.size > last ? String(page + 1) : list.cursor
       patch({
         page, pageSize: size, groupCounts: arranged?.counts ?? new Map(), issues: issues.slice(last - size, last),
+        groupOrderOptions: arranged?.groupOrderOptions ?? [],
         next: state.total !== null && state.total <= last && rows.size <= last ? null : next,
         ...(!list.cursor ? { total: rows.size, counting: false, countProblem: '' } : {}),
       })
@@ -667,6 +685,14 @@ export function createPanelState(request: Request, changed: () => void, { editor
     },
     openFields,
     closeFields: () => patch({ fieldEditor: false, problem: '' }),
+    saveGroupOrder: (groupBy: GroupKey, order: string[]) => run(async current => {
+      const input = fieldProject()
+      if (!input) return
+      const fieldLayout = await request('fields.groupOrder.save', { ...input, groupBy, order })
+      if (!current()) return
+      patch({ fieldLayout })
+      if (state.filters.groupBy === groupBy) await navigate(state.page, state.pageSize)
+    }),
     saveFields: (layout: FieldLayout) => run(async current => {
       const input = fieldProject()
       if (!input) return

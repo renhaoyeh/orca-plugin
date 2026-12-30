@@ -12,6 +12,7 @@ import { createPanelState } from './panel-state'
 import { commentFileChunkLength, commentFileLimit, commentFileLimitBytes, readEditorIssue, type CommentFile, type IssueDetail } from './protocol'
 import { record } from './json'
 import { sortActivities } from './activities'
+import { storageKey } from './storage-key'
 const unexpectedComment = async () => { throw Error('Unexpected comment request') }
 const fake = { addIssueComment: unexpectedComment, editIssueComment: unexpectedComment, deleteIssueComment: unexpectedComment,
   issueStatuses: async () => { throw Error('Unexpected status lookup') },
@@ -472,23 +473,43 @@ test('issue selection is scoped to workspace, server and project and latest navi
   await worker.deactivate()
 })
 test('field layouts are independent per MantisBT project and server', async () => {
-  const host = mockHost({ capabilities, secrets: { 'connection.v1': JSON.stringify(input) } })
-  const worker = await mountWorker({ default: createWorker(() => fake, async () => 'repo-a') }, { host })
   const project = { url: input.url, project: '12' }
+  const key = storageKey('fields', project.url, project.project)
+  const host = mockHost({
+    capabilities, secrets: { 'connection.v1': JSON.stringify(input) },
+    storage: { [key]: { statusGroupOrder: ['30', '10'] } },
+  })
+  const worker = await mountWorker({ default: createWorker(() => fake, async () => 'repo-a') }, { host })
   const layout = { list: [{ id: 'custom:version', visible: true }, { id: 'category', visible: false }], detail: [{ id: 'category', visible: true }] }
   assert.equal((await worker.request('fields.catalog', project))[0].name, 'Target version')
+  assert.deepEqual(await worker.request('fields.read', project), { groupOrders: { status: ['30', '10'] } })
+  const migrated = { ...layout, groupOrders: { status: ['30', '10'] } }
   await worker.request('fields.save', { ...project, layout })
-  assert.deepEqual(await worker.request('fields.read', project), layout)
+  assert.deepEqual(host.callsOf('storage.set').at(-1), { key, value: migrated })
+  assert.deepEqual(await worker.request('fields.read', project), migrated)
   await worker.request('fields.save', { ...project, layout: { ...layout, priorityColors: [
     { value: ' 02. 緊急 (Urgent) ', color: '#8844CC' }, { value: 'invalid', color: 'transparent' },
   ] } })
   const saved = await worker.request('fields.read', project)
-  assert.deepEqual(saved, { ...layout, priorityColors: [{ value: '02', color: '#8844cc' }] })
+  assert.deepEqual(saved, { ...migrated, priorityColors: [{ value: '02', color: '#8844cc' }] })
   assert.equal(priorityColor('02. 緊急 (Urgent)', saved.priorityColors), '#8844cc')
   assert.equal(priorityColor('2', saved.priorityColors), '#8844cc')
   assert.equal(priorityLabel('3'), '03. 高 (High)')
   assert.equal(pmPriorityOptions.length, 13)
   assert.notEqual(priorityColor(pmPriorityOptions[2]), priorityColor(pmPriorityOptions[4]))
+  const edited = { ...saved, detail: [{ id: 'assignee', visible: true }] }
+  await Promise.all([
+    worker.request('fields.groupOrder.save', { ...project, groupBy: 'status', order: ['50', '10'] }),
+    worker.request('fields.groupOrder.save', { ...project, groupBy: 'custom:version', order: ['Release', ''] }),
+    worker.request('fields.save', { ...project, layout: edited }),
+    worker.request('fields.groupOrder.save', { ...project, groupBy: 'assignee', order: ['', 'Ada'] }),
+  ])
+  const groupOrders = { 'custom:version': ['Release', ''], assignee: ['', 'Ada'] }
+  assert.deepEqual(await worker.request('fields.read', project), {
+    ...edited, groupOrders: { ...groupOrders, status: ['50', '10'] },
+  })
+  await worker.request('fields.groupOrder.save', { ...project, groupBy: 'status', order: [] })
+  assert.deepEqual(await worker.request('fields.read', project), { ...edited, groupOrders })
   assert.deepEqual(await worker.request('fields.read', { ...project, project: '13' }), {})
   const url = 'https://other.example.test'
   await worker.request('connection.save', { ...input, url })

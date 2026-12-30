@@ -14,7 +14,22 @@ export type FieldSurface = 'list' | 'detail'
 export type FieldOption = { id: string; name: string; choices?: string[] }
 export type FieldPreference = { id: string; visible: boolean }
 export type PriorityColor = { value: string; color: string }
-export type FieldLayout = Partial<Record<FieldSurface, FieldPreference[]>> & { priorityColors?: PriorityColor[] }
+export const groupFields = {
+  status: 'Status', assignee: 'Assignee', priority: 'Priority', severity: 'Severity',
+  category: 'Category', reporter: 'Reporter', resolution: 'Resolution', version: 'Version', targetVersion: 'Target version',
+} as const
+type StandardGroupKey = keyof typeof groupFields
+export type GroupKey = StandardGroupKey | `custom:${string}`
+export function isStandardGroupKey(key: string): key is StandardGroupKey {
+  return Object.hasOwn(groupFields, key)
+}
+export function isGroupKey(key: unknown): key is GroupKey {
+  return typeof key === 'string' && (isStandardGroupKey(key) || /^custom:.+/s.test(key))
+}
+export type FieldLayout = Partial<Record<FieldSurface, FieldPreference[]>> & {
+  priorityColors?: PriorityColor[]
+  groupOrders?: Partial<Record<GroupKey, string[]>>
+}
 type FieldProject = { project: string; url: string }
 type ViewKey = IssueSelection & { tab: 'mine' | 'all' }
 type IssueView = { filters: import('./panel-state').Filters; query: string }
@@ -56,6 +71,7 @@ declare module 'orca' {
     'fields.read': { input: FieldProject; output: FieldLayout }
     'fields.catalog': { input: FieldProject; output: FieldOption[] }
     'fields.save': { input: FieldProject & { layout: FieldLayout }; output: FieldLayout }
+    'fields.groupOrder.save': { input: FieldProject & { groupBy: GroupKey; order: string[] }; output: FieldLayout }
     'issues.subtasks': { input: { id: string; source?: string }; output: Issue[] }
     'issues.detail': { input: { id: string; project?: string; source?: string }; output: IssueDetail }
     'activities.order.read': { output: ActivityOrder }

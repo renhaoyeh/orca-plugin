@@ -1,5 +1,6 @@
 import { isRecord, record } from './json.ts'
 import type { FieldLayout, FieldOption, FieldPreference, FieldSurface, PriorityColor } from './protocol'
+import { isGroupKey } from './protocol'
 
 const fieldSurfaces = ['list', 'detail'] as const
 const standardFields: FieldOption[] = [
@@ -131,5 +132,18 @@ export function normalizeLayout(value: unknown): FieldLayout {
     }
     if (unique.size) result.priorityColors = Array.from(unique, ([value, color]) => ({ value, color }))
   }
+  const stored = { status: value.statusGroupOrder, ...record(value.groupOrders) }
+  const groupOrders: NonNullable<FieldLayout['groupOrders']> = {}
+  for (const [key, order] of Object.entries(stored)) {
+    if (!isGroupKey(key) || !Array.isArray(order)) continue
+    const ids = new Set<string>()
+    for (const id of order) {
+      if (typeof id !== 'string') continue
+      if (key === 'status' && (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))) continue
+      if (id === id.trim()) ids.add(id)
+    }
+    if (ids.size) groupOrders[key] = [...ids]
+  }
+  if (Object.keys(groupOrders).length) result.groupOrders = groupOrders
   return result
 }

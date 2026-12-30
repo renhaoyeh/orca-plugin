@@ -3,7 +3,7 @@ import type { PluginBridgeApi } from 'orca/host'
 import { createPanelState, needsFullList, type Filters } from './panel-state'
 import { catalog, connected, requests, projects, detail } from './fixtures'
 import { localeOf, translateError } from './i18n'
-import { fieldOptions } from './fields'
+import { fieldOptions, normalizeLayout } from './fields'
 import { cycleSort, displayChoices, searchFields, withoutSort } from './search-panel'
 
 function createModel(overrides: MockRequests = {}, options: Parameters<typeof createPanelState>[2] = { editor: true }) {
@@ -73,6 +73,79 @@ test('hiding an active grouping field preserves the remaining sort and search cr
   model.dispose()
 })
 
+test('status group order normalizes stored layouts and omits empty preferences', () => {
+  const legacy = {
+    list: [{ id: 'status', visible: true }],
+    priorityColors: [{ value: 'urgent', color: '#ff0000' }],
+  }
+  assert.deepEqual(normalizeLayout(legacy), legacy)
+  assert.deepEqual(normalizeLayout({ ...legacy, statusGroupOrder: [] }), legacy)
+  assert.deepEqual(normalizeLayout({ ...legacy, statusGroupOrder: '50' }), legacy)
+  assert.deepEqual(normalizeLayout({
+    ...legacy, statusGroupOrder: ['50', '10', '50', 20, '0', '-2', '1.5', ' 4', '01', '9007199254740992'],
+  }), { ...legacy, groupOrders: { status: ['50', '10'] } })
+  assert.deepEqual(normalizeLayout({
+    ...legacy, statusGroupOrder: ['50'],
+    groupOrders: { status: [], assignee: ['', 'Ada', 'Ada', 1, ' Ada '], 'custom:57': ['02', ''], unknown: ['X'] },
+  }), { ...legacy, groupOrders: { assignee: ['', 'Ada'], 'custom:57': ['02', ''] } })
+})
+
+test('status group order resorts cached rows and is shared by Mine and All across reloads', async () => {
+  const mine: Filters = { scope: 'open', handlerIds: [-1], groupBy: 'status', sort: 'status', direction: 'DESC' }
+  const all: Filters = { scope: 'all', groupBy: 'status', sort: 'id', direction: 'ASC' }
+  const views = { mine: { filters: mine, query: '' }, all: { filters: all, query: '' } }
+  const legacy = normalizeLayout({ list: [{ id: 'status', visible: true }] })
+  let layout = legacy
+  const items = [80, 50, 50, 30, 10].map((statusId, index) => ({
+    ...detail, id: String(index + 1), statusId, status: String(statusId), section: statusId === 80 ? 'Resolved' : undefined,
+  }))
+  const handlers: MockRequests = {
+    'connection.read': () => bound,
+    'view.read': ({ tab }) => tab === 'mine' ? views.mine : views.all,
+    'fields.read': () => layout,
+    'fields.groupOrder.save': ({ url, project: projectId, groupBy, order }) => {
+      assert.equal(url, connected.url)
+      assert.equal(projectId, project.id)
+      layout = normalizeLayout({ ...layout, groupOrders: { ...layout.groupOrders, [groupBy]: order } })
+      return layout
+    },
+    'issues.search': () => ({ items, next: null }),
+  }
+  const model = createModel(handlers)
+  const ids = (panel: typeof model) => panel.state.issues.map(issue => issue.id)
+  await model.reload()
+  assert.deepEqual(ids(model), ['1', '2', '3', '4', '5'])
+  const options = [
+    { id: '80', name: 'Resolved' }, { id: '50', name: '50' }, { id: '30', name: '30' }, { id: '10', name: '10' },
+  ]
+  assert.deepEqual(model.state.groupOrderOptions, options)
+  await model.saveGroupOrder('status', ['50', '10'])
+  assert.deepEqual(ids(model), ['2', '3', '5', '1', '4'])
+  assert.deepEqual(model.state.groupOrderOptions, options)
+  assert.equal(model.state.groupCounts.get('50'), 2)
+  assert.deepEqual(layout, { ...legacy, groupOrders: { status: ['50', '10'] } })
+  assert.equal(model.recorded.filter(call => call.name === 'issues.search').length, 1)
+  assert.equal(model.recorded.filter(call => call.name === 'view.remember').length, 0)
+  await model.selectTab('all')
+  assert.deepEqual(model.state.filters, all)
+  assert.deepEqual(ids(model), ['2', '3', '5', '4', '1'])
+  model.dispose()
+
+  const reopened = createModel(handlers)
+  await reopened.reload()
+  assert.deepEqual(reopened.state.filters, mine)
+  assert.deepEqual(ids(reopened), ['2', '3', '5', '1', '4'])
+  await reopened.applyFilters({ scope: 'open', handlerIds: [-1], sort: 'status', direction: 'DESC' })
+  assert.deepEqual(ids(reopened), ['1', '2', '3', '4', '5'])
+  await reopened.applyFilters(mine)
+  await reopened.saveGroupOrder('status', [])
+  assert.deepEqual(layout, legacy)
+  assert.deepEqual(ids(reopened), ['1', '2', '3', '4', '5'])
+  await reopened.selectTab('all')
+  assert.deepEqual(ids(reopened), ['5', '4', '2', '3', '1'])
+  reopened.dispose()
+})
+
 test('grouping spans pages, preserves PM order inside each group and keeps UI keys out of search', async () => {
   const items = ['07', '03', '05', '02', '17', '00', '04'].map((displayValue, i) => ({
     ...detail, id: String(i + 1), category: i % 2 ? 'B' : 'A',
@@ -101,6 +174,60 @@ test('grouping spans pages, preserves PM order inside each group and keeps UI ke
   assert.deepEqual(values(), ['02', '00', '17'])
   await model.goToPage(3)
   assert.deepEqual(values(), ['07'])
+  assert.equal(model.recorded.filter(call => call.name === 'issues.search').length, 2)
+  model.dispose()
+})
+
+test('PM Priority and assignee overrides are independent and reset to their default headings', async () => {
+  const items = [
+    { displayValue: ' 04 ', assignee: 'Zoe' }, { displayValue: '05', assignee: '' },
+    { displayValue: '04', assignee: ' Ada ' }, { displayValue: '02', assignee: 'Ada' },
+  ].map(({ displayValue, assignee }, index) => ({
+    ...detail, id: String(index + 1), assignee,
+    customFields: [{ id: '57', name: 'PM Priority for CC4 & IC8', type: 'enum', displayValue }],
+  }))
+  let layout = normalizeLayout({})
+  const model = createModel({
+    'connection.read': () => bound,
+    'fields.read': () => layout,
+    'fields.groupOrder.save': ({ groupBy, order }) => {
+      layout = normalizeLayout({ ...layout, groupOrders: { ...layout.groupOrders, [groupBy]: order } })
+      return layout
+    },
+    'issues.search': ({ cursor }) => cursor
+      ? { items: items.slice(2), next: null }
+      : { items: items.slice(0, 2), next: '2' },
+    'issues.count': () => items.length,
+  }, { editor: true, pageSize: 2 })
+  const group = (groupBy: Filters['groupBy']) => model.applyFilters({ ...model.state.filters, groupBy })
+  const ids = () => model.state.issues.map(issue => issue.id)
+  const options = () => model.state.groupOrderOptions
+  await model.reload()
+  await group('custom:57')
+  const priorityOptions = ['02', '05', '04'].map(id => ({ id, name: id }))
+  assert.deepEqual(options(), priorityOptions)
+  assert.deepEqual(ids(), ['4', '2'])
+  await model.saveGroupOrder('custom:57', ['04', '99'])
+  assert.deepEqual(ids(), ['1', '3'])
+  await model.goToPage(2)
+  assert.deepEqual(ids(), ['4', '2'])
+  assert.deepEqual(options(), priorityOptions)
+
+  await group('assignee')
+  assert.deepEqual(options(), ['Ada', 'Zoe', ''].map(id => ({ id, name: id })))
+  assert.deepEqual(ids(), ['3', '4'])
+  await model.saveGroupOrder('assignee', ['', 'Zoe'])
+  assert.deepEqual(ids(), ['2', '1'])
+  await group('custom:57')
+  assert.deepEqual(ids(), ['1', '3'])
+  await model.saveGroupOrder('custom:57', [])
+  assert.deepEqual(ids(), ['4', '2'])
+  await group('assignee')
+  assert.deepEqual(ids(), ['2', '1'])
+  await model.saveGroupOrder('assignee', [])
+  assert.deepEqual(ids(), ['3', '4'])
+  await group(undefined)
+  assert.deepEqual(options(), [])
   assert.equal(model.recorded.filter(call => call.name === 'issues.search').length, 2)
   model.dispose()
 })

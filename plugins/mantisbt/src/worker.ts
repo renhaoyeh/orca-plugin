@@ -3,7 +3,7 @@ import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import type { HostMethods } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { commentFileChunkLength, commentFileLimit, commentFileLimitBytes, validIssueId, type CommentFile, type ConnectionState, type EditorIssue, type FieldOption, type Issue, type IssueChange, type IssueDetail, type IssueTarget, type Page, type Project } from './protocol'
+import { commentFileChunkLength, commentFileLimit, commentFileLimitBytes, isGroupKey, validIssueId, type CommentFile, type ConnectionState, type EditorIssue, type FieldOption, type Issue, type IssueChange, type IssueDetail, type IssueTarget, type Page, type Project } from './protocol'
 import { issueUrl } from './source.ts'
 import { readView } from './view-preferences.ts'
 import { storageKey } from './storage-key.ts'
@@ -154,11 +154,11 @@ export function createWorker(
     const subtasks = requestCache<Issue[]>(maxAge)
     const previews = requestCache<string>(30_000, 4)
     const storageWrites = new Map<string, Promise<unknown>>()
-    async function queueWrite(key: string, action: () => Promise<void>) {
+    async function queueWrite<T>(key: string, action: () => Promise<T>) {
       const previous = storageWrites.get(key) ?? Promise.resolve()
       const write = previous.catch(() => {}).then(action)
       storageWrites.set(key, write)
-      try { await write }
+      try { return await write }
       finally { if (storageWrites.get(key) === write) storageWrites.delete(key) }
     }
     let active: { config: ReturnType<typeof connection>; client: MantisClient; expires: number } | undefined
@@ -375,15 +375,29 @@ export function createWorker(
     orca.panels.handle('projects.list', async input => (await api()).projects(null, input?.query ?? ''))
     orca.panels.handle('fields.read', async input => {
       const config = await fieldProject(input)
-      const { value } = await orca.host.call('storage.get', { key: storageKey('fields', config.url, input.project) })
+      const key = storageKey('fields', config.url, input.project)
+      await storageWrites.get(key)?.catch(() => {})
+      const { value } = await orca.host.call('storage.get', { key })
       return normalizeLayout(value)
     })
     orca.panels.handle('fields.catalog', async input => clientFor(await fieldProject(input)).projectFields(input.project))
-    orca.panels.handle('fields.save', async input => {
+    const saveFieldLayout = async (input: { url: string; project: string }, update: (layout: ReturnType<typeof normalizeLayout>) => unknown) => {
       const config = await fieldProject(input)
-      const layout = normalizeLayout(input.layout)
-      await orca.host.call('storage.set', { key: storageKey('fields', config.url, input.project), value: layout })
-      return layout
+      const key = storageKey('fields', config.url, input.project)
+      return queueWrite(key, async () => {
+        const { value } = await orca.host.call('storage.get', { key })
+        const layout = normalizeLayout(update(normalizeLayout(value)))
+        await orca.host.call('storage.set', { key, value: layout })
+        return layout
+      })
+    }
+    orca.panels.handle('fields.save', input => saveFieldLayout(input, ({ groupOrders }) => ({
+      ...input.layout, statusGroupOrder: undefined, groupOrders,
+    })))
+    orca.panels.handle('fields.groupOrder.save', input => {
+      const { groupBy, order } = input
+      if (!isGroupKey(groupBy) || !Array.isArray(order)) throw Error('Invalid group order')
+      return saveFieldLayout(input, layout => ({ ...layout, groupOrders: { ...layout.groupOrders, [groupBy]: order } }))
     })
     async function readSelection(input: { scope: string; project: string }) {
       const key = storageKey('issue-selection', input.scope, input.project)
