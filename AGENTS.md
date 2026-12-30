@@ -12,6 +12,12 @@
   which platforms were exercised directly, which were covered by fixtures, and
   any platform checks that remain unverified.
 
+## MantisBT interface
+
+- Before designing or changing the interface in `plugins/mantisbt`, consult
+  `astryx.` as a design reference. Review the relevant layouts, components,
+  and interactions before choosing how to implement the change.
+
 ## TypeScript
 
 Before editing any `.ts` or `.tsx` file, read and apply
