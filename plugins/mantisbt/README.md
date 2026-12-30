@@ -115,12 +115,9 @@ opens connection settings on first use.
   inside the plugin; child reads exclude resolved/deleted issues. Back restores prior
   detail/list context. Reopening the sidebar restores the issue that was open for
   that workspace, server and project. Returning to the list clears that selection.
-  Issue details show the ID and status as read-only fields. Use **Open original**
-  to open the issue in the browser. Status changes remain available through MCP.
-- In issue details, click the assignee to see the current value and
-  choose a replacement. Review the change before confirming. **Assign to me**
-  appears when your account can take the issue. Choose **Unassigned** to clear
-  the assignee. Hidden fields stay hidden until enabled in **Field display**.
+  Issue details show the ID, status, and assignee as read-only fields in the sidebar
+  and editor. Use **Open original** to open the issue in the browser. MCP tools
+  support status and assignment changes. Use **Field display** to enable hidden fields.
 - Use **Add comment** under **Activities** to post as the connected account.
   MantisBT applies its default visibility and may hold the comment for review.
   If the result is uncertain, refresh before resubmitting. Use the original

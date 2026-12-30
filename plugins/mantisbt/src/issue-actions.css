@@ -1,13 +1,5 @@
-.metadata .issue-action { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; overflow-wrap: anywhere; }
-.metadata .issue-action svg { width: 13px; height: 13px; color: var(--accent); }
-.metadata .issue-action:enabled:hover { color: var(--accent); text-decoration: underline; }
 .comments .widget-title .issue-action { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: 12px; font-weight: 500; min-height: 28px; }
 .issue-action-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; border: 0; padding: 0; margin: 0; }
-.issue-action-list { max-height: min(36vh, 260px); overflow: auto; }
-.issue-action-list label { border-radius: var(--control-radius); display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 6px; overflow-wrap: anywhere; cursor: pointer; }
-.issue-action-list label:hover, .issue-action-list label:has(:checked) { background: var(--breadcrumb); }
-.issue-action-list input { margin: 0; accent-color: var(--accent); flex-shrink: 0; }
-.issue-change-preview { color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
 .issue-action-notice { color: var(--success); padding: 6px 8px; }
 .issue-action-error { color: var(--danger); overflow-wrap: anywhere; }
 .issue-action-notice:empty, .issue-action-error:empty { display: none; }

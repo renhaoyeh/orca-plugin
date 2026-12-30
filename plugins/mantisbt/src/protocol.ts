@@ -18,15 +18,7 @@ type ViewKey = IssueSelection & { tab: 'mine' | 'all' }
 type IssueView = { filters: import('./panel-state').Filters; query: string }
 type IssueSelection = { project: string; scope: string }
 export type IssueTarget = IssueSelection & { id: string; url: string }
-export type IssueChange =
-  | { kind: 'assignee'; previousId: number | null; targetId: number | null }
-  | { kind: 'comment'; text: string }
-export type IssueActionOptions = {
-  currentId: number | null
-  currentLabel: string
-  choices: { id: number; label: string }[]
-  meId?: number
-}
+export type IssueChange = { kind: 'comment'; text: string }
 export type SidebarIssue = IssueSelection & { id: string; workspaceId: string }
 export type EditorIssue = { id: string; project: string; source: string }
 export function validIssueId(value: unknown): value is string { return typeof value === 'string' && /^\d+$/.test(value) }
@@ -57,8 +49,7 @@ declare module 'orca' {
     'fields.save': { input: FieldProject & { layout: FieldLayout }; output: FieldLayout }
     'issues.subtasks': { input: { id: string; source?: string }; output: Issue[] }
     'issues.detail': { input: { id: string; project?: string; source?: string }; output: IssueDetail }
-    'issues.actionOptions': { input: IssueTarget & { kind: 'assignee' }; output: IssueActionOptions }
-    'issues.change': { input: IssueTarget & { change: IssueChange }; output: { status: 'updated' | 'posted' | 'pending_moderation' } }
+    'issues.change': { input: IssueTarget & { change: IssueChange }; output: { status: 'posted' | 'pending_moderation' } }
     'images.preview': {
       input: { issueId: string; fileId: string; source?: string; offset?: number }
       output: { data: string; next: number | null }

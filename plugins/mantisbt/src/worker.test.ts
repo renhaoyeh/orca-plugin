@@ -56,14 +56,19 @@ test('large previews fit the Orca reply limit and reuse a single image download'
   } finally { await worker.deactivate() }
 })
 
-test('the detail panel rejects legacy status options and status writes', async () => {
+test('the detail panel rejects legacy status and assignee actions', async () => {
   const { worker, target } = await actionWorker({})
   try {
-    // @ts-expect-error Simulate an older panel sending a removed action.
-    await assert.rejects(worker.request('issues.actionOptions', { ...target, kind: 'status' }), /Invalid MantisBT issue action/)
+    for (const kind of ['status', 'assignee']) {
+      // @ts-expect-error Simulate an older panel sending a removed request.
+      await assert.rejects(worker.request('issues.actionOptions', { ...target, kind }), /handler/i)
+    }
     const change = { kind: 'status', previousId: 10, targetId: 50, transition: { revision: 'old', values: {} } } as const
     // @ts-expect-error The worker must also reject this at runtime.
     await assert.rejects(worker.request('issues.change', { ...target, change }), /Invalid MantisBT issue change/)
+    const assignment = { kind: 'assignee', previousId: 7, targetId: null } as const
+    // @ts-expect-error An older panel can still send this payload at runtime.
+    await assert.rejects(worker.request('issues.change', { ...target, change: assignment }), /Invalid MantisBT issue change/)
   } finally { await worker.deactivate() }
 })
 
@@ -107,27 +112,6 @@ test('MCP status changes still validate transition fields and verify writes', as
     ...reverse, signal, transition: { revision: next.revision, values: { cf_12: '0' } },
   }), /Could not verify/)
   assert.equal(writes.length, 2)
-})
-
-test('assignee options expose numeric IDs and send the original assignment when unassigning', async () => {
-  const me = { id: '7', name: 'demo', real_name: 'Demo User' }
-  const assignments: unknown[] = []
-  const { worker, target } = await actionWorker({
-    issueAssignees: async () => ({ projectId: '12', title: detail.title, current: me, users: [me], me, etag: null }),
-    updateAssignee: async ({ issueId, projectId, previousId, targetId }) => {
-      assignments.push({ issueId, projectId, previousId, targetId })
-      return { issue_id: issueId, assignee_id: targetId, status: 'updated' }
-    },
-  })
-  try {
-    assert.deepEqual(await worker.request('issues.actionOptions', { ...target, kind: 'assignee' }), {
-      currentId: 7, currentLabel: 'Demo User (demo)', choices: [{ id: 7, label: 'Demo User (demo)' }], meId: 7,
-    })
-    assert.deepEqual(await worker.request('issues.change', {
-      ...target, change: { kind: 'assignee', previousId: 7, targetId: null },
-    }), { status: 'updated' })
-    assert.deepEqual(assignments, [{ issueId: '42', projectId: '12', previousId: '7', targetId: null }])
-  } finally { await worker.deactivate() }
 })
 
 test('comments require the original workspace, project and issue URL through submission', async () => {

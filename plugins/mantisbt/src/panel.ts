@@ -1314,8 +1314,7 @@ function details(entry: IssueDetail, loadingRelationships: boolean, actions: Iss
     const label = element('dt', '', field.id.startsWith('custom:') ? name : t(name))
     const multiline = value.some(part => typeof part === 'string' && /[\r\n]/.test(part))
     const cell = element('dd', multiline ? 'body-copy' : '')
-    if (field.id === 'assignee') cell.append(actions.control(entry, field.id, ...value, icon('down')))
-    else cell.append(...value)
+    cell.append(...value)
     const divider = cell.firstElementChild?.classList.contains('field-divider')
     if (divider) cell.setAttribute('aria-hidden', 'true')
     return element('div', divider ? 'detail-section-divider' : 'detail-field', label, cell)
@@ -1345,7 +1344,7 @@ function details(entry: IssueDetail, loadingRelationships: boolean, actions: Iss
     const children = state.children.length ? list : loadingRelationships ? skeleton('tasks', 2) : element('p', 'muted', state.problem ? '' : t('No open subtasks.'))
     related.append(children)
   }
-  const comments = element('section', 'widget comments', element('h2', 'widget-title', t('Activities'), actions.control(entry, 'comment', icon('comment'), t('Add comment'))))
+  const comments = element('section', 'widget comments', element('h2', 'widget-title', t('Activities'), actions.control(entry, icon('comment'), t('Add comment'))))
   if (entry.commentsError) comments.append(element('p', 'muted', t(entry.commentsError)))
   const uploads = new Map<string, { id: string; author: string; at?: string | null; text: string; attachments: NonNullable<IssueDetail['attachments']>; kind: 'upload' }>()
   for (const file of entry.attachments || []) {
