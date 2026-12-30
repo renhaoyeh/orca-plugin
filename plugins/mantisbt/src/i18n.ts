@@ -170,6 +170,7 @@ const messages = new Map([
   ['Unassigned', { 'zh-TW': '未指派', 'zh-CN': '未分配' }],
   ['Due date', { 'zh-TW': '到期日', 'zh-CN': '截止日期' }],
   ['Project', { 'zh-TW': '專案', 'zh-CN': '项目' }],
+  ['Issue number', { 'zh-TW': '編號', 'zh-CN': '编号' }],
   ['Description', { 'zh-TW': '描述', 'zh-CN': '描述' }],
   ['Summary', { 'zh-TW': '摘要', 'zh-CN': '摘要' }],
   ['Additional information', { 'zh-TW': '補充資訊', 'zh-CN': '补充信息' }],

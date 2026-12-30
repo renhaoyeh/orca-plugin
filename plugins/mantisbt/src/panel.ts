@@ -1310,7 +1310,8 @@ function details(entry: IssueDetail, loadingRelationships: boolean, actions: Iss
   const rows = fields.map(field => {
     const value = fieldContent(entry, field.id, 'detail')
     if (!value.length) value.push('—')
-    const label = element('dt', '', field.id.startsWith('custom:') ? field.name : t(field.name))
+    const name = field.id === 'id' ? 'Issue number' : field.name
+    const label = element('dt', '', field.id.startsWith('custom:') ? name : t(name))
     const multiline = value.some(part => typeof part === 'string' && /[\r\n]/.test(part))
     const cell = element('dd', multiline ? 'body-copy' : '')
     if (field.id === 'assignee') cell.append(actions.control(entry, field.id, ...value, icon('down')))
