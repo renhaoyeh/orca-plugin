@@ -3,7 +3,7 @@ import type { FieldLayout, FieldOption, FieldPreference, FieldSurface, PriorityC
 
 const fieldSurfaces = ['list', 'detail'] as const
 const standardFields: FieldOption[] = [
-  { id: 'id', name: 'ID' },
+  { id: 'id', name: 'Issue number' },
   { id: 'status', name: 'Status' }, { id: 'projectName', name: 'Project' },
   { id: 'assignee', name: 'Assignee' }, { id: 'due', name: 'Due date' },
   { id: 'priority', name: 'Priority' }, { id: 'severity', name: 'Severity' },

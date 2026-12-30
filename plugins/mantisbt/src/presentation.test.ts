@@ -2,14 +2,25 @@ import { assert, test } from 'orca/testing'
 import { statusTone, priorityTone, dueTone } from './presentation'
 import type { Issue } from './protocol'
 import { fieldOptions, normalizeLayout, resetFieldTab } from './fields'
+import { translate } from './i18n'
+import { displayChoices } from './search-panel'
 
 test('issue ID leads new and existing detail layouts until explicitly moved or hidden', () => {
   const status = { id: 'status', visible: true }
-  const id = { id: 'id', name: 'ID', visible: true }
+  const id = { id: 'id', name: 'Issue number', visible: true }
   assert.deepEqual(fieldOptions('detail', [])[0], id)
   assert.deepEqual(fieldOptions('detail', [], [status])[0], id)
   assert.deepEqual(fieldOptions('detail', [], [status, id])[1], id)
   assert.equal(fieldOptions('detail', [], [{ ...id, visible: false }])[0].visible, false)
+})
+
+test('the list, details and sort choices use the localized issue number label', () => {
+  for (const [locale, label] of [['zh-TW', '編號'], ['zh-CN', '编号'], ['en', 'Issue number']] as const) {
+    const t = (name: string) => translate(name, locale)
+    assert.equal(t(fieldOptions('list', [])[0].name), label)
+    assert.equal(t(fieldOptions('detail', [])[0].name), label)
+    assert.deepEqual(displayChoices([], {}, t).sort.find(choice => choice.key === 'id'), { key: 'id', label })
+  }
 })
 
 test('list and detail resets restore only their own built-in fields', () => {

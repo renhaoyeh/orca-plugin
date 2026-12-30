@@ -8,8 +8,8 @@ export const dates = {
 } as const
 
 const sorts = {
-  last_updated: 'Updated', date_submitted: 'Created', id: 'ID', priority: 'Priority', severity: 'Severity', status: 'Status',
-} satisfies Record<NonNullable<Filters['sort']>, string>
+  last_updated: true, date_submitted: true, id: true, priority: true, severity: true, status: true,
+} satisfies Record<NonNullable<Filters['sort']>, true>
 
 export const groupFields = {
   status: 'Status', assignee: 'Assignee', priority: 'Priority', severity: 'Severity',
@@ -29,7 +29,7 @@ export function displayChoices(custom: FieldOption[], layout: FieldLayout, t: (k
     } else {
       if (Object.hasOwn(groupFields, id)) group.push({ key: id, label: t(name) })
       const key = id === 'updatedAt' ? 'last_updated' : id === 'createdAt' ? 'date_submitted' : id
-      if (isSort(key)) sort.push({ key, label: t(sorts[key]) })
+      if (isSort(key)) sort.push({ key, label: t(name) })
     }
   }
   return { group, sort }
