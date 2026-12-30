@@ -34,6 +34,42 @@ test('issue details retain version names from references and strings', async () 
   assert.equal(detail.version, '1.0')
   assert.equal(detail.targetVersion, '2.0')
   assert.equal(detail.fixedVersion, '1.1')
+  assert.deepEqual(detail.narrative, { description: '', steps: '', additionalInformation: '' })
+})
+test('detail retains source narrative and custom field order before presentation', async () => {
+  const description = 'Literal text\n\nAdditional information:\nPart of the description'
+  const api = mantisClient(config(), async value => {
+    const url = new URL(value)
+    if (!url.pathname.endsWith('/issues/42')) return json(auxiliary(url))
+    return json({ issues: [{ ...row(), description, additional_information: 'Actual additional information', custom_fields: [
+      { field: { id: 21, name: 'For QA' }, value: '====' },
+      ...row().custom_fields,
+      { field: { id: 3, name: 'Reference' }, value: '' },
+    ] }] })
+  })
+  const detail = await api.detail('42')
+  assert.equal(detail.title, 'Issue 42')
+  assert.deepEqual(detail.narrative, { description, steps: '', additionalInformation: 'Actual additional information' })
+  assert.equal(detail.description, description + '\n\nAdditional information:\nActual additional information')
+  assert.deepEqual(detail.customFields.map(field => field.id), ['21', '7', '3'])
+  assert.equal(detail.customFields[0].displayValue, '====')
+  assert.equal(detail.customFields[2].displayValue, '')
+})
+test('long narrative rows are individually bounded and keep later content available', async () => {
+  const api = mantisClient(config(), async value => {
+    const url = new URL(value)
+    if (!url.pathname.endsWith('/issues/42')) return json(auxiliary(url))
+    return json({ issues: [{
+      ...row(), description: 'D'.repeat(16001), steps_to_reproduce: 'S'.repeat(16002), additional_information: 'A'.repeat(16003),
+    }] })
+  })
+  const detail = await api.detail('42')
+  assert.deepEqual(detail.narrative, {
+    description: 'D'.repeat(16000), steps: 'S'.repeat(16000), additionalInformation: 'A'.repeat(16000),
+  })
+  assert.equal(detail.description, 'D'.repeat(16000))
+  assert.equal(detail.reproductionSteps.length, 2001)
+  assert.equal(detail.truncated, true)
 })
 test('internal details retain notes, steps, custom fields, sorted comments and parent/child relationships', async () => {
   const api = mantisClient(config(), async value => {
@@ -60,6 +96,8 @@ test('internal details retain notes, steps, custom fields, sorted comments and p
   assert.deepEqual((await api.subtasks('42')).map(item => item.id), ['44'])
   const longDetail = await api.detail('44')
   assert.equal(longDetail.description.length, 16000)
+  assert.equal(longDetail.narrative.description.length, 16000)
+  assert.equal(longDetail.narrative.additionalInformation, 'Windows')
   assert.equal(longDetail.reproductionSteps, 'Open login')
   assert.equal((await api.detail('45', { includeResolved: true })).completed, true)
   await assert.rejects(api.detail('45'), /resolved or deleted/)

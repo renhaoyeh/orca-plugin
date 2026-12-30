@@ -390,6 +390,7 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   assert.equal(detail.url, baseUrl + '/view.php?id=42')
   assert.equal(full.issues[0].url, detail.url)
   assert.equal(detail.description, issue.description)
+  assert.equal(Object.hasOwn(detail, 'narrative'), false)
   assert.equal(detail.comments[0].text, 'Updated')
   assert.equal(detail.comments[0].attachments[0].name, log.filename)
   const files = await callTool('list_issue_attachments', { issue_id: 42 })
@@ -406,7 +407,9 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   assert.deepEqual((await callTool('get_issue', { issue_id: 42, comment_limit: 0 })).comments, [])
   assert.deepEqual(await callTool('get_current_issue', {}), { issue: null })
   selected = detail
-  assert.equal((await callTool('get_current_issue', {})).issue.id, '42')
+  const currentIssue = (await callTool('get_current_issue', {})).issue
+  assert.equal(currentIssue.id, '42')
+  assert.equal(Object.hasOwn(currentIssue, 'narrative'), false)
   const posted = await callTool('add_issue_comment', { text: '測試通過\nCompleted' })
   assert.deepEqual(posted,
     { issue_id: '42', status: 'posted', note_id: '2' })

@@ -54,7 +54,7 @@ opens connection settings on first use.
   clear that field without changing the other filters.
   Search by field name or collapse the custom fields section to make room for issues.
   The grid follows the **List fields** column in the **Custom fields** tab.
-  By default, the list and issue details show only one custom field,
+  By default, the list shows only one custom field,
   `PM Priority for CC4 & IC8`, when the project has it.
   Hiding a field leaves its active filter chips available for removal.
 - Search and filters run on the server across the selected project, including
@@ -96,16 +96,21 @@ opens connection settings on first use.
   set or reset colors for the numbered levels 00–12 and any additional project values.
   Both views support project custom fields, version, target version, fixed
   version, note count and subtask count. Selecting a version column loads full
-  records. Saved layouts show a dash for empty fields and preserve zero counts.
+  records. Issue details show a dash for empty fields and preserve zero counts.
   In **Field display**, use **List fields** and **Issue details** for built-in
   fields. The **Custom fields** tab lists each project field once. Check either
   or both columns to show the field in the list or details. Select a column
   heading before dragging to change the order for that view. **Save fields**
   saves all three tabs. **Restore default fields** resets only the current tab.
-- Internal details include status, priority, severity, category, resolution, reproducibility,
-  reporter, visibility, project, dates, tags, attachment count and custom fields. Original
-  project field definitions type custom values and convert timestamp date fields.
-- Description includes reproduction steps and additional information. Comments retain
+- The sidebar and editor show the same default issue detail fields. They start with
+  ID, Project, Category, Visibility, Created, Updated, Reporter, and Assignee.
+  Next come Priority, Severity, Reproducibility, Status, Version, Target version,
+  and Fixed in version. Other built-in fields are available in **Issue details**.
+- Summary and Description follow the default built-in fields. Steps to reproduce and
+  Additional information appear when available. All custom fields returned with the
+  issue follow in MantisBT order by default. Saved layouts control field order and
+  visibility. Project field definitions supply custom field types and date formatting.
+- Comments retain
   authors/dates and original chronological ordering. Parent/child relationships navigate
   inside the plugin; child reads exclude resolved/deleted issues. Back restores prior
   detail/list context. Reopening the sidebar restores the issue that was open for

@@ -141,7 +141,12 @@ export async function taskDetails(connection: Connection, gid: ResourceId, _proj
   const notes = [issue.description, issue.steps_to_reproduce && `Steps to reproduce:\n${issue.steps_to_reproduce}`,
     issue.additional_information && `Additional information:\n${issue.additional_information}`].filter(Boolean).join('\n\n');
   const reproductionSteps = issue.steps_to_reproduce?.slice(0, 2001) ?? '';
-  return { ...normalize(issue, connection, threshold), customFields: await typedCustomFields(issue, connection, request), notes, reproductionSteps, projects: [String(issue.project.id)], comments: comments(issue), attachments: issue.attachments };
+  const narrative = {
+    description: issue.description ?? '',
+    steps: issue.steps_to_reproduce ?? '',
+    additionalInformation: issue.additional_information ?? '',
+  };
+  return { ...normalize(issue, connection, threshold), customFields: await typedCustomFields(issue, connection, request), notes, narrative, reproductionSteps, projects: [String(issue.project.id)], comments: comments(issue), attachments: issue.attachments };
 }
 
 export async function taskComments(connection: Connection, gid: ResourceId, request: Fetch = fetch) {

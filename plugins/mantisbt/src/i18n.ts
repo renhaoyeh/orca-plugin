@@ -171,6 +171,8 @@ const messages = new Map([
   ['Due date', { 'zh-TW': '到期日', 'zh-CN': '截止日期' }],
   ['Project', { 'zh-TW': '專案', 'zh-CN': '项目' }],
   ['Description', { 'zh-TW': '描述', 'zh-CN': '描述' }],
+  ['Summary', { 'zh-TW': '摘要', 'zh-CN': '摘要' }],
+  ['Additional information', { 'zh-TW': '補充資訊', 'zh-CN': '补充信息' }],
   ['Include in Agent prompt', { 'zh-TW': '要帶給 Agent 的內容', 'zh-CN': '要带给 Agent 的内容' }],
   ['Agent prompt preview', { 'zh-TW': 'Agent 提示內容預覽', 'zh-CN': 'Agent 提示内容预览' }],
   ['Title and link', { 'zh-TW': '標題與連結', 'zh-CN': '标题与链接' }],

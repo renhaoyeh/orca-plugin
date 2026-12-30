@@ -3,12 +3,13 @@ import type { Attachment, ResourceId } from './schema.ts'
 import { createSearch } from './search.ts'
 type DetailRow = NonNullable<Awaited<ReturnType<typeof source.taskDetails>>>
 type ChildRow = Awaited<ReturnType<typeof source.openSubtasks>>[number]
-type IssueRow = Omit<ChildRow, 'parent'> & Pick<Partial<DetailRow>, 'notes' | 'comments' | 'reproductionSteps' | 'attachments'> & { parent: ChildRow['parent'] | DetailRow['parent'] }
+type IssueRow = Omit<ChildRow, 'parent'> & Pick<Partial<DetailRow>, 'notes' | 'comments' | 'narrative' | 'reproductionSteps' | 'attachments'> & { parent: ChildRow['parent'] | DetailRow['parent'] }
 import * as source from './source.ts'
 import * as api from './transport.ts'
 const id = (value: ResourceId) => { if (!/^\d+$/.test(String(value))) throw Error('Invalid MantisBT ID.'); return String(value) }
 const project = (item: { gid: string; name: string; workspace?: string }) => ({ id: String(item.gid), name: item.name, workspaceId: String(item.gid), workspaceName: item.workspace || '' })
 const maxAttachmentBytes = 8 * 1024 * 1024
+const maxDetailTextLength = 16000
 const imageType = /^image\/(png|jpeg|gif|webp|avif|bmp)$/
 const attachmentMime = (file: Attachment) => String(file.content_type ?? '').split(';')[0].trim().toLowerCase()
 const validFiles = (attachments: Attachment[] = []) => attachments.filter(file => /^\d+$/.test(String(file.id)))
@@ -22,7 +23,7 @@ const attachmentList = (attachments?: Attachment[]) => validFiles(attachments).m
   at: file.created_at || file.date_submitted || null, authorId: String(file.reporter?.id ?? file.user_id ?? ''),
   author: file.reporter?.real_name || file.reporter?.name || (file.user_id ? `User ${file.user_id}` : '') }))
 function issue(item: IssueRow) {
-  const { gid, name, notes, comments, customFields, parent, reproductionSteps, attachments, ...metadata } = item
+  const { gid, name, notes, comments, customFields, parent, narrative, reproductionSteps, attachments, ...metadata } = item
   return { ...metadata, id: gid, title: name, status: item.section, assignee: item.assignee || '', due: item.due || '',
     customFields: (customFields || []).map(field => ({ id: field.gid, name: field.name, type: field.type, displayValue: field.displayValue })),
     parent: parent ? { id: parent.gid, title: parent.name } : null }
@@ -107,12 +108,18 @@ export function mantisClient(config: Connection, request: Fetch = fetch) {
       }
       const comments = item.comments || []
       const attachments = attachmentList(item.attachments)
-      return { ...issue(item), description: item.notes.slice(0, 16000), reproductionSteps: item.reproductionSteps, commentsError: '',
+      const { description, steps, additionalInformation } = item.narrative
+      return { ...issue(item), description: item.notes.slice(0, maxDetailTextLength), reproductionSteps: item.reproductionSteps, commentsError: '',
+        narrative: {
+          description: description.slice(0, maxDetailTextLength),
+          steps: steps.slice(0, maxDetailTextLength),
+          additionalInformation: additionalInformation.slice(0, maxDetailTextLength),
+        },
         attachments,
         comments: comments.map(note => ({ id: note.gid, author: note.author, text: note.text, at: note.at,
           images: imageList(note.attachments), attachments: attachmentList(note.attachments) }))
           .filter(note => note.text || note.attachments.length),
-        truncated: item.notes.length > 16000 }
+        truncated: item.notes.length > maxDetailTextLength }
     },
   }
 }

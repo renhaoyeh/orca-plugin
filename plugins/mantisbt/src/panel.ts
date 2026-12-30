@@ -1306,22 +1306,32 @@ function fieldFinder(rows: HTMLElement) {
 
 function details(entry: IssueDetail, loadingRelationships: boolean, actions: IssueActions) {
   const content = element('article', 'detail-content')
-  const meta = element('dl', 'metadata')
-  for (const field of displayFields(entry, 'detail')) {
+  const fields = displayFields(entry, 'detail')
+  const rows = fields.map(field => {
     const value = fieldContent(entry, field.id, 'detail')
-    if (!value.length && state.fieldLayout.detail) value.push('—')
-    if (!value.length) continue
+    if (!value.length) value.push('—')
     const label = element('dt', '', field.id.startsWith('custom:') ? field.name : t(field.name))
-    const cell = element('dd')
+    const multiline = value.some(part => typeof part === 'string' && /[\r\n]/.test(part))
+    const cell = element('dd', multiline ? 'body-copy' : '')
     if (field.id === 'assignee') cell.append(actions.control(entry, field.id, ...value, icon('down')))
     else cell.append(...value)
     const divider = cell.firstElementChild?.classList.contains('field-divider')
     if (divider) cell.setAttribute('aria-hidden', 'true')
-    meta.append(element('div', divider ? 'detail-section-divider' : 'detail-field', label, cell))
-  }
-  content.append(meta, element('section', 'description', element('h2', '', t('Description')),
-    entry.description ? element('p', 'body-copy', ...linkPaths(entry.description, openLocalPath))
-      : element('p', 'muted', t('No description.'))))
+    return element('div', divider ? 'detail-section-divider' : 'detail-field', label, cell)
+  })
+  const narrative = entry.narrative
+  const narrativeRows = [
+    ['Summary', entry.title],
+    ['Description', (narrative?.description ?? entry.description) || t('No description.')],
+    ['Steps to reproduce', narrative?.steps],
+    ['Additional information', narrative?.additionalInformation],
+  ].flatMap(([label, value]) => label && value
+    ? [element('div', 'detail-field', element('dt', '', t(label)), element('dd', 'body-copy',
+      ...(label === 'Summary' ? [value] : linkPaths(value, openLocalPath))))]
+    : [])
+  const firstCustom = fields.findIndex(field => field.id.startsWith('custom:'))
+  rows.splice(firstCustom < 0 ? rows.length : firstCustom, 0, ...narrativeRows)
+  content.append(element('dl', 'metadata', ...rows))
   const related = element('section', 'widget related', element('h2', 'widget-title', t('Relationships')))
   if (entry.parent) {
     const { id, title } = entry.parent

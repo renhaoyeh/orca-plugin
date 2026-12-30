@@ -643,7 +643,7 @@ function formText(value, limit = 240) {
 }
 
 const commentLimit = z.number().int().min(0).max(10).default(5)
-function issueResult({ comments, attachments = [], ...issue }, comment_limit) {
+function issueResult({ comments, attachments = [], narrative, ...issue }, comment_limit) {
   const recent = comments.slice(Math.max(0, comments.length - comment_limit))
   return {
     ...issue,

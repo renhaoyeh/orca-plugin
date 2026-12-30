@@ -16,6 +16,10 @@ const standardFields: FieldOption[] = [
   { id: 'attachmentCount', name: 'Attachments' }, { id: 'tags', name: 'Tags' },
   { id: 'subtasks', name: 'Subtasks' },
 ]
+const defaultDetailFields = [
+  'id', 'projectName', 'category', 'viewStatus', 'createdAt', 'updatedAt', 'reporter', 'assignee',
+  'priority', 'severity', 'reproducibility', 'status', 'version', 'targetVersion', 'fixedVersion',
+]
 const defaultPriorityField = 'pm priority for cc4 & ic8'
 const numberedPriorities = [
   ['未分類', '#596779'], ['待討論', '#7653a6'], ['緊急 (Urgent)', '#b42318'],
@@ -76,10 +80,9 @@ export function priorityColor(value: string, overrides: readonly PriorityColor[]
 
 export function fieldOptions(surface: FieldSurface, custom: FieldOption[], saved: FieldPreference[] = []) {
   const customFields = custom.map(field => ({ ...field, id: `custom:${field.id}` }))
-  const priority = customFields.filter(isPmPriority).map(field => field.id)
   const defaults = surface === 'list'
-    ? ['id', ...priority, 'status', 'due', 'assignee']
-    : [...standardFields.map(field => field.id).filter(id => id !== 'subtasks' && id !== 'noteCount'), ...priority]
+    ? ['id', ...customFields.filter(isPmPriority).map(field => field.id), 'status', 'due', 'assignee']
+    : [...defaultDetailFields, ...customFields.map(field => field.id)]
   const fields = new Map([...standardFields, ...customFields].map(field => [field.id, field]))
   const preferences = new Map(saved.map(field => [field.id, field.visible]))
   const order = new Set([

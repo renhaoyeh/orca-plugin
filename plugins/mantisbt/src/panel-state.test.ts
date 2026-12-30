@@ -187,7 +187,7 @@ test('field preferences restore, keep independent order and expose new project f
   const fields = fieldOptions('list', custom, model.state.fieldLayout.list)
   assert.equal(fields[0].id, 'custom:version')
   assert.equal(fields[1].visible, false)
-  assert.equal(fieldOptions('detail', custom).find(field => field.id === 'custom:estimate')?.visible, false)
+  assert.equal(fieldOptions('detail', custom).find(field => field.id === 'custom:estimate')?.visible, true)
   await model.saveFields({ list, detail: [{ id: 'priority', visible: false }] })
   assert.equal(model.state.fieldEditor, false)
   assert.deepEqual(model.state.fieldLayout.detail, [{ id: 'priority', visible: false }])

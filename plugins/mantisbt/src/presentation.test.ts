@@ -40,14 +40,31 @@ test('custom reset restores custom defaults on both views and keeps built-ins an
   assert.deepEqual(fieldOptions('list', custom, reset.list).filter(field => field.visible).map(field => field.id),
     ['severity', 'id', 'custom:2', 'status', 'assignee'])
   assert.deepEqual(fieldOptions('detail', custom, reset.detail)
-    .filter(field => field.visible && field.id.startsWith('custom:')).map(field => field.id), ['custom:2'])
+    .filter(field => field.visible && field.id.startsWith('custom:')).map(field => field.id), ['custom:5', 'custom:2'])
 })
 
-test('only PM Priority is selected by default and explicit custom choices take precedence', () => {
+test('detail defaults show native fields followed by custom fields in server order', () => {
+  const custom = [{ id: '8', name: 'For PM' }, { id: '2', name: 'PM Priority for CC4 & IC8' }, { id: '1', name: 'Reference' }]
+  const fields = fieldOptions('detail', custom)
+  assert.deepEqual(fields.filter(field => field.visible).map(field => field.id), [
+    'id', 'projectName', 'category', 'viewStatus', 'createdAt', 'updatedAt', 'reporter', 'assignee',
+    'priority', 'severity', 'reproducibility', 'status', 'version', 'targetVersion', 'fixedVersion',
+    'custom:8', 'custom:2', 'custom:1',
+  ])
+  assert.deepEqual(fields.filter(field => !field.visible).map(field => field.id), [
+    'due', 'resolution', 'noteCount', 'attachmentCount', 'tags', 'subtasks',
+  ])
+  assert.deepEqual(fieldOptions('detail', custom, [
+    { id: 'id', visible: false }, { id: 'custom:1', visible: true }, { id: 'custom:8', visible: false },
+    { id: 'due', visible: true }, { id: 'custom:2', visible: true },
+  ]).filter(field => field.visible).slice(0, 3).map(field => field.id), ['custom:1', 'due', 'custom:2'])
+})
+
+test('list custom defaults and explicit choices on both views retain their behavior', () => {
   const custom = [{ id: '1', name: 'Iteration' }, { id: '2', name: 'PM Priority for CC4 & IC8' }]
+  assert.deepEqual(fieldOptions('list', custom).filter(field => field.id.startsWith('custom:'))
+    .map(field => [field.id, field.visible]), [['custom:2', true], ['custom:1', false]])
   for (const surface of ['list', 'detail'] as const) {
-    const defaults = fieldOptions(surface, custom).filter(field => field.id.startsWith('custom:'))
-    assert.deepEqual(defaults.map(field => [field.id, field.visible]), [['custom:2', true], ['custom:1', false]])
     const saved = [{ id: 'custom:1', visible: true }, { id: 'custom:2', visible: false }]
     assert.deepEqual(fieldOptions(surface, custom, saved)
       .filter(field => field.visible && field.id.startsWith('custom:')).map(field => field.id), ['custom:1'])
