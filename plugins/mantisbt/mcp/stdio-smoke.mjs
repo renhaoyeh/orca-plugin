@@ -122,7 +122,8 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   const issue = { id: 42, summary: 'Login redirect', project: { id: 12, name: 'Demo' },
     status: { id: 80, name: 'resolved' }, description: 'Redirect target is wrong.',
     attachments: [screenshot, { ...log, id: 73, size: 9000000 }, { ...log, id: 74 }, { ...log, id: 75 }],
-    notes: [{ id: 1, text: 'Updated', reporter: { name: 'Tester' }, attachments: [log] }] }
+    notes: [{ id: 1, text: 'Updated', reporter: { name: 'Tester' }, attachments: [log] }],
+    history: [{ created_at: '2026-12-29T10:00:00+00:00', user: { name: 'Tester' }, message: 'Status', change: 'new => resolved' }] }
   const requests = []
   const literalProjectName = '<strong>Private & QA</strong>'
   const comments = []
@@ -391,6 +392,7 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   assert.equal(full.issues[0].url, detail.url)
   assert.equal(detail.description, issue.description)
   assert.equal(Object.hasOwn(detail, 'narrative'), false)
+  assert.equal(Object.hasOwn(detail, 'history'), false)
   assert.equal(detail.comments[0].text, 'Updated')
   assert.equal(detail.comments[0].attachments[0].name, log.filename)
   const files = await callTool('list_issue_attachments', { issue_id: 42 })

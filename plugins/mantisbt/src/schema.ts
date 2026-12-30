@@ -1,7 +1,7 @@
 // MantisBT API response models. Each parser runs once, where a response enters; values that do
 // not match the model are dropped, and downstream code trusts the types.
 import { isRecord, record } from './json.ts'
-import type { Project as BoundProject } from './protocol'
+import type { IssueDetail, IssueHistoryEvent, Project as BoundProject } from './protocol'
 
 export type ResourceId = string | number
 type Person = { id?: ResourceId; name?: string; real_name?: string }
@@ -21,6 +21,7 @@ export type Issue = {
   version?: string; target_version?: string; fixed_in_version?: string
   steps_to_reproduce?: string; additional_information?: string; notes?: Note[]; attachments?: Attachment[]
   tags?: { name?: string }[]; custom_fields?: CustomField[]
+  history?: IssueDetail['history']
   relationships?: { type?: { name?: string }; issue: Ref & { summary?: string } }[]
 }
 export type ProjectsResponse = { projects?: Project[]; project?: Project }
@@ -79,6 +80,34 @@ const parseNote: Parse<Note> = value => {
     reporter: parsePerson(note.reporter), view_state: parseRef(note.view_state) }
 }
 
+function parseHistory(value: unknown): IssueDetail['history'] {
+  if (!Array.isArray(value)) return undefined
+  const events: IssueHistoryEvent[] = []
+  const maxEvents = 50
+  let truncated = value.length > maxEvents
+  // Fixed field limits leave room for the rest of the detail reply, even after JSON escaping.
+  const preview = (value: string, limit: number) => {
+    if (value.length <= limit) return value
+    truncated = true
+    return value.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '') + '…'
+  }
+  for (const item of value.slice(0, maxEvents)) {
+    const { created_at, user, field, message, change } = record(item)
+    const event = text(message) || text(record(field).label) || ''
+    const changed = text(change) ?? ''
+    if (!event && !changed) continue
+    const person = parsePerson(user)
+    events.push({
+      at: preview(text(created_at) ?? '', 48),
+      author: preview(person?.real_name || person?.name || '', 96),
+      event: preview(event, 192),
+      change: preview(changed, 384),
+    })
+  }
+  if (value.length > 0 && !events.length && !truncated) return undefined
+  return { events, truncated }
+}
+
 const parseIssue: Parse<Issue> = value => {
   const issue = record(value)
   const id = resourceId(issue.id), project = parseRef(issue.project)
@@ -91,7 +120,7 @@ const parseIssue: Parse<Issue> = value => {
     version: versionName(issue.version), target_version: versionName(issue.target_version), fixed_in_version: versionName(issue.fixed_in_version),
     description: text(issue.description), steps_to_reproduce: text(issue.steps_to_reproduce), additional_information: text(issue.additional_information),
     notes: list(issue.notes, parseNote), attachments: list(issue.attachments, parseAttachment), tags: list(issue.tags, parseNameOnly),
-    custom_fields: list(issue.custom_fields, parseCustomField),
+    custom_fields: list(issue.custom_fields, parseCustomField), history: parseHistory(issue.history),
     relationships: list(issue.relationships, relation => {
       const { type, issue: related } = record(relation)
       const target = parseRef(related)

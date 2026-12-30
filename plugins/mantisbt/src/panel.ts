@@ -1378,7 +1378,40 @@ function details(entry: IssueDetail, loadingRelationships: boolean, actions: Iss
     comments.append(activity)
   }
   if (entry.truncated) comments.append(element('p', 'muted', t('Preview shortened. Open original for the full content.')))
-  return [content, ...(entry.parent || entry.subtasks ? [related] : []), comments]
+  return [content, ...(entry.parent || entry.subtasks ? [related] : []), comments, issueHistory(entry.history)]
+}
+
+function issueHistory(history: IssueDetail['history']) {
+  const summary = element('summary', '', t('Issue history'), icon('down'))
+  const section = element('details', 'widget issue-history', summary)
+  if (!history?.events.length) {
+    section.append(element('p', 'muted', t(history ? 'No history events.' : 'Issue history unavailable.')))
+  } else {
+    section.append(element('ol', '', ...history.events.map(({ at, author, event, change }) => {
+      const metadata = element('div', 'history-meta', element('span', '', author || t('Unknown user')))
+      if (at) {
+        const date = new Date(at)
+        const label = Number.isFinite(date.getTime()) ? date.toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }) : at
+        const time = element('time', '', label)
+        time.dateTime = at
+        metadata.append(time)
+      }
+      const content = element('div', 'history-content')
+      if (event) content.append(element('strong', '', event))
+      content.append(metadata)
+      if (change) {
+        const [before, after, ...rest] = change.split(' => ')
+        const values = after !== undefined && !rest.length
+          ? [element('span', 'history-previous', before || '—'), element('span', 'history-arrow', '→'),
+            element('span', 'history-current', after || '—')]
+          : [change]
+        content.append(element('p', 'history-change body-copy', ...values))
+      }
+      return element('li', '', content)
+    })))
+  }
+  if (history?.truncated) section.append(element('p', 'muted', t('Preview shortened. Open original for the full content.')))
+  return section
 }
 
 function agentHandoff() {

@@ -146,7 +146,7 @@ export async function taskDetails(connection: Connection, gid: ResourceId, _proj
     steps: issue.steps_to_reproduce ?? '',
     additionalInformation: issue.additional_information ?? '',
   };
-  return { ...normalize(issue, connection, threshold), customFields: await typedCustomFields(issue, connection, request), notes, narrative, reproductionSteps, projects: [String(issue.project.id)], comments: comments(issue), attachments: issue.attachments };
+  return { ...normalize(issue, connection, threshold), customFields: await typedCustomFields(issue, connection, request), notes, narrative, reproductionSteps, projects: [String(issue.project.id)], comments: comments(issue), attachments: issue.attachments, history: issue.history };
 }
 
 export async function taskComments(connection: Connection, gid: ResourceId, request: Fetch = fetch) {
@@ -156,5 +156,6 @@ export async function taskComments(connection: Connection, gid: ResourceId, requ
 export async function openSubtasks(connection: Connection, gid: ResourceId, request: Fetch = fetch) {
   const issue = await readIssue(connection, gid, request);
   const children = await Promise.all(relationships(issue, 'parent-of').map(relation => taskDetails(connection, relation.issue.id, null, request)));
-  return children.filter((task): task is NonNullable<typeof task> => task !== null && !task.completed).map(listTask);
+  return children.filter((task): task is NonNullable<typeof task> => task !== null && !task.completed)
+    .map(({ history, ...task }) => listTask(task));
 }

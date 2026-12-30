@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mantisClient } from './client.ts'
+import { taskDetails } from './source.ts'
 let serial = 0
 const config = () => ({ url: `https://mantis-${++serial}.example.test`, token: 'test-only-token' })
 const json = (body: unknown) => new Response(JSON.stringify(body))
@@ -35,6 +36,43 @@ test('issue details retain version names from references and strings', async () 
   assert.equal(detail.targetVersion, '2.0')
   assert.equal(detail.fixedVersion, '1.1')
   assert.deepEqual(detail.narrative, { description: '', steps: '', additionalInformation: '' })
+})
+test('REST detail history preserves server order and localized changes', async () => {
+  const history = [
+    { created_at: '2026-12-29T12:00:00Z', user: { name: 'test', real_name: 'Test User' }, field: { label: 'État' }, change: 'Nouveau => Affecté' },
+    null,
+    { created_at: '2026-12-28T12:00:00Z', user: { name: 'reporter' }, message: 'Ticket créé' },
+  ]
+  let issueReads = 0
+  const api = mantisClient(config(), async value => {
+    const url = new URL(value)
+    if (!url.pathname.endsWith('/issues/42')) return json(auxiliary(url))
+    issueReads++
+    return json({ issues: [{ ...row(), history }] })
+  })
+  const detail = await api.detail('42')
+  assert.equal(issueReads, 1)
+  assert.deepEqual(detail.history, {
+    events: [
+      { at: '2026-12-29T12:00:00Z', author: 'Test User', event: 'État', change: 'Nouveau => Affecté' },
+      { at: '2026-12-28T12:00:00Z', author: 'reporter', event: 'Ticket créé', change: '' },
+    ],
+    truncated: false,
+  })
+})
+test('detail history distinguishes omitted and empty lists and bounds the preview', async () => {
+  const read = (history: unknown) => taskDetails(config(), '42', null, async value => {
+    const url = new URL(value)
+    return json(url.pathname.endsWith('/issues/42') ? { issues: [{ ...row(), history }] } : auxiliary(url))
+  })
+  assert.equal((await read(undefined))?.history, undefined)
+  assert.deepEqual((await read([]))?.history, { events: [], truncated: false })
+  assert.equal((await read([{ message: 'Localized event', change: 'x'.repeat(500) }]))?.history?.truncated, true)
+  const detail = await read(Array.from({ length: 51 }, (_, index) => ({ message: String(index), change: 'x'.repeat(500) })))
+  assert.equal(detail?.history?.events.length, 50)
+  assert.equal(detail?.history?.events[49]?.event, '49')
+  assert.equal(detail?.history?.events[0]?.change, 'x'.repeat(383) + '…')
+  assert.equal(detail?.history?.truncated, true)
 })
 test('detail retains source narrative and custom field order before presentation', async () => {
   const description = 'Literal text\n\nAdditional information:\nPart of the description'

@@ -546,6 +546,21 @@ main[data-screen="tasks"] > * { flex: none; }
 .activity-body { background: var(--note); border-top: 1px solid var(--table-rule); }
 .activity-body > p, .activity-body > .activity-files { padding-block: 7px; }
 .activity-body > p { padding-inline: 7px; }
+.issue-history > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; background: var(--category); cursor: pointer; font-weight: 600; }
+.issue-history > summary::-webkit-details-marker { display: none; }
+.issue-history > summary svg { width: 14px; height: 14px; color: var(--muted); }
+.issue-history[open] > summary svg { transform: rotate(180deg); }
+.issue-history > ol { list-style: none; margin: 0; padding: 12px 12px 10px; }
+.issue-history > p { border-top: 1px solid var(--rule); margin: 0; padding: 8px 10px; }
+.issue-history li { position: relative; padding-inline-start: 19px; overflow-wrap: anywhere; }
+.issue-history li:not(:last-child) { padding-block-end: 13px; }
+.issue-history li:not(:last-child)::before { content: ''; position: absolute; inset: 8px auto -8px 3px; border-inline-start: 1px solid var(--table-rule); }
+.issue-history li::after { content: ''; position: absolute; inset: 5px auto auto 0; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.history-content { display: grid; gap: 3px; min-width: 0; }
+.history-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 11px; color: var(--muted); }
+.history-meta time { font-variant-numeric: tabular-nums; }
+.history-change:has(.history-arrow) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.history-previous, .history-arrow { color: var(--muted); }
 .comments > p, .related > p { padding: 8px; }
 .connection { display: grid; gap: 12px; padding: 8px; }
 .connection-field { display: grid; min-width: 0; gap: 7px; }

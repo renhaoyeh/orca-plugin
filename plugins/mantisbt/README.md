@@ -122,6 +122,8 @@ opens connection settings on first use.
   MantisBT applies its default visibility and may hold the comment for review.
   If the result is uncertain, refresh before resubmitting. Use the original
   issue for changes to descriptions, attachments and custom fields outside a status change.
+- Expand **Issue history** below **Activities** to view changes returned by
+  MantisBT, including their dates, authors, and previous and new values when available.
 - **Start work** opens the instructions box while Orca looks up Agents for the
   focused workspace. Retry a failed lookup without losing your instructions.
   The title and link, description, reproduction steps and activities are checked

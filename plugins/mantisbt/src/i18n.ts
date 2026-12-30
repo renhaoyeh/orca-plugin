@@ -1,5 +1,8 @@
 const messages = new Map([
   ['Add comment', { 'zh-TW': '新增留言', 'zh-CN': '添加评论' }],
+  ['Issue history', { 'zh-TW': '問題歷史記錄', 'zh-CN': '问题历史记录' }],
+  ['No history events.', { 'zh-TW': '沒有歷史記錄。', 'zh-CN': '没有历史记录。' }],
+  ['Issue history unavailable.', { 'zh-TW': '無法取得問題歷史記錄。', 'zh-CN': '无法获取问题历史记录。' }],
   ['Write a comment…', { 'zh-TW': '輸入留言…', 'zh-CN': '输入评论…' }],
   ['Post comment', { 'zh-TW': '送出留言', 'zh-CN': '发表评论' }],
   ['Select an option', { 'zh-TW': '請選擇', 'zh-CN': '请选择' }],
