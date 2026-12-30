@@ -24,6 +24,18 @@ test('restores presets, built-in ordering and standalone saved filters', () => {
   }
 })
 
+test('accepts legacy views and views with collapsed or expanded sections', () => {
+  const legacy = { filters: { groupBy: 'category' }, query: '' }
+  assert.deepEqual(readView(legacy), legacy)
+  for (const collapsedSections of [[], ['category:', 'category:UI: Desktop']]) {
+    const view = { ...legacy, collapsedSections }
+    assert.deepEqual(readView(view), view)
+  }
+  for (const collapsedSections of [null, 'category:UI', [1], [''], Array(1)]) {
+    assert.equal(readView({ ...legacy, collapsedSections }), undefined)
+  }
+})
+
 test('rejects malformed views, extra keys and incompatible saved searches', () => {
   for (const value of [
     null, [], {}, { filters: {} }, { filters: [], query: '' }, { filters: new Date(), query: '' },

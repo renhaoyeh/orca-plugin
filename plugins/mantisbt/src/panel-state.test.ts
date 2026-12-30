@@ -740,6 +740,42 @@ test('filters survive reopening and tab changes, and Reset clears only the curre
   reopened.dispose()
 })
 
+test('collapsed groups survive reopening and can be expanded independently per tab', async () => {
+  const section = 'status:New'
+  const views = new Map<string, { filters: Filters; query: string }>()
+  const handlers: MockRequests = {
+    'connection.read': () => bound,
+    'view.remember': ({ tab, view }) => {
+      views.set(tab, view)
+      return { ok: true }
+    },
+    'view.read': ({ tab }) => views.get(tab) ?? null,
+  }
+  const model = createModel(handlers)
+  await model.reload()
+  await model.applyFilters({ groupBy: 'status' })
+  model.toggleSection(section)
+  const switching = model.selectTab('all')
+  model.toggleSection(section)
+  await switching
+  assert.equal(model.state.collapsedSections.has(section), false)
+  await model.selectTab('mine')
+  assert.equal(model.state.collapsedSections.has(section), true)
+  model.dispose()
+
+  const reopened = createModel(handlers)
+  await reopened.reload()
+  assert.equal(reopened.state.collapsedSections.has(section), true)
+  reopened.toggleSection(section)
+  reopened.dispose()
+
+  const expanded = createModel(handlers)
+  await expanded.reload()
+  assert.equal(expanded.state.collapsedSections.has(section), false)
+  assert.deepEqual(expanded.state.filters, { groupBy: 'status' })
+  expanded.dispose()
+})
+
 test('Mine and All send server presets and keep the keyword on tab changes', async () => {
   const model = createModel({
     'connection.read': () => bound,

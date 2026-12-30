@@ -33,7 +33,7 @@ export type FieldLayout = Partial<Record<FieldSurface, FieldPreference[]>> & {
 }
 type FieldProject = { project: string; url: string }
 type ViewKey = IssueSelection & { tab: 'mine' | 'all' }
-type IssueView = { filters: import('./panel-state').Filters; query: string }
+export type IssueView = { filters: import('./panel-state').Filters; query: string; collapsedSections?: string[] }
 type IssueSelection = { project: string; scope: string }
 export type IssueTarget = IssueSelection & { id: string; url: string }
 export type CommentFile = { name: string; content: string }

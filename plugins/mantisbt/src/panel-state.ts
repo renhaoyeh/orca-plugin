@@ -340,8 +340,8 @@ export function createPanelState(request: Request, changed: () => void, { editor
   function rememberView() {
     const context = selectionContext()
     if (!editor || !context) return
-    const { tab, filters, query } = state
-    void request('view.remember', { ...context, tab, view: { filters, query } })
+    const { tab, filters, query, collapsedSections } = state
+    void request('view.remember', { ...context, tab, view: { filters, query, collapsedSections: [...collapsedSections] } })
       .catch(error => console.warn('Could not save MantisBT view', error))
   }
 
@@ -354,7 +354,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
       return null
     })
     if (!current() || filters !== state.filters || query !== state.query) return
-    patch({ tab, filters: view?.filters ?? preset(tab), query: view?.query ?? query })
+    patch({ tab, filters: view?.filters ?? preset(tab), query: view?.query ?? query, collapsedSections: new Set(view?.collapsedSections) })
   }
 
   function setQuery(query: string, defer = false) {
@@ -513,7 +513,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
       if (!current()) return
       await restoreView(tab, current)
       if (!current()) return
-      if (state.tab !== tab) patch({ tab, filters: preset(tab) })
+      if (state.tab !== tab) patch({ tab, filters: preset(tab), collapsedSections: new Set() })
       await loadIssues()
     })
   }
@@ -717,7 +717,9 @@ export function createPanelState(request: Request, changed: () => void, { editor
       if (cache && reloadList) await loadIssues()
     }),
     toggleSection(section: string) {
+      if (state.busy) return
       if (!state.collapsedSections.delete(section)) state.collapsedSections.add(section)
+      rememberView()
       changed()
     },
     refresh: ({ includeList = false } = {}) => run(async current => {

@@ -1,5 +1,6 @@
 import { isRecord, type RecordValue } from './json'
 import type { Filters } from './panel-state'
+import type { IssueView } from './protocol'
 import { groupFields } from './search-panel'
 
 function plain(value: unknown): value is RecordValue {
@@ -45,8 +46,8 @@ function isFilters(value: unknown): value is Filters {
   return plain(value) && Reflect.ownKeys(value).every(key => typeof key === 'string' && checks.get(key)?.(value[key]))
 }
 
-export function readView(value: unknown): { filters: Filters; query: string } | undefined {
-  if (!plain(value) || Reflect.ownKeys(value).length !== 2) return
+export function readView(value: unknown): IssueView | undefined {
+  if (!plain(value) || !Reflect.ownKeys(value).every(key => key === 'filters' || key === 'query' || key === 'collapsedSections')) return
   const { filters, query } = value
   if (!isFilters(filters) || typeof query !== 'string') return
   if (filters.savedFilterId && (query || Reflect.ownKeys(filters).length !== 1)) return
@@ -55,5 +56,10 @@ export function readView(value: unknown): { filters: Filters; query: string } | 
   if (filters.direction && !filters.sort && !filters.customSortId) return
   if (filters.createdFrom && filters.createdTo && filters.createdFrom > filters.createdTo) return
   if (filters.updatedFrom && filters.updatedTo && filters.updatedFrom > filters.updatedTo) return
-  return { filters, query }
+  if (!Object.hasOwn(value, 'collapsedSections')) return { filters, query }
+  const { collapsedSections } = value
+  if (!Array.isArray(collapsedSections)) return
+  const sections = Array.from(collapsedSections)
+  if (!sections.every((section: unknown): section is string => typeof section === 'string' && !!section.trim())) return
+  return { filters, query, collapsedSections: sections }
 }
