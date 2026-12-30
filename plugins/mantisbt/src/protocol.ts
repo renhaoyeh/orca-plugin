@@ -14,6 +14,15 @@ export type FieldSurface = 'list' | 'detail'
 export type FieldOption = { id: string; name: string; choices?: string[] }
 export type FieldPreference = { id: string; visible: boolean }
 export type PriorityColor = { value: string; color: string }
+export const builtInFilterFields = {
+  statusIds: 'Status', handlerIds: 'Assignee', reporterIds: 'Reporter', categories: 'Category',
+  priorityIds: 'Priority', severityIds: 'Severity', resolutionIds: 'Resolution', versions: 'Version',
+  targetVersions: 'Target version', fixedVersions: 'Fixed in version', dates: 'Date range',
+} as const
+export type BuiltInFilterKey = keyof typeof builtInFilterFields
+export function isBuiltInFilterKey(key: string): key is BuiltInFilterKey {
+  return Object.hasOwn(builtInFilterFields, key)
+}
 export const groupFields = {
   status: 'Status', assignee: 'Assignee', priority: 'Priority', severity: 'Severity',
   category: 'Category', reporter: 'Reporter', resolution: 'Resolution', version: 'Version', targetVersion: 'Target version',
@@ -27,6 +36,7 @@ export function isGroupKey(key: unknown): key is GroupKey {
   return typeof key === 'string' && (isStandardGroupKey(key) || /^custom:.+/s.test(key))
 }
 export type FieldLayout = Partial<Record<FieldSurface, FieldPreference[]>> & {
+  hiddenFilterFields?: BuiltInFilterKey[]
   priorityColors?: PriorityColor[]
   groupOrders?: Partial<Record<GroupKey, string[]>>
   defaultStatusGroupOrder?: string[]

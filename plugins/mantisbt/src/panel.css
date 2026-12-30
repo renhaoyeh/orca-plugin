@@ -613,29 +613,21 @@ main[data-screen="tasks"] > * { flex: none; }
 .connection-save:enabled:hover, .field-save:enabled:hover { background: var(--accent); filter: brightness(.9); }
 .connection-save:disabled { background: var(--row); border-color: var(--rule); color: var(--muted); }
 .field-project { padding: 6px 8px; background: var(--breadcrumb); overflow-wrap: anywhere; }
-.priority-colors { padding: 0 8px; border-bottom: 1px solid var(--rule); }
-.priority-colors summary { padding: 7px 0; cursor: pointer; font-weight: 600; }
-.priority-colors summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.priority-color-rows { padding-bottom: 5px; }
-.priority-color-row, .priority-color-row label { display: grid; align-items: center; gap: 6px; overflow-wrap: anywhere; }
-.priority-color-row { grid-template-columns: minmax(0, 1fr) auto; padding: 4px 0; border-top: 1px solid var(--rule); }
-.priority-color-row label { grid-template-columns: 32px minmax(0, 1fr); }
-.priority-color-row .icon-button { color: var(--accent); }
-.priority-color-row .icon-button:enabled:hover { background: var(--hover); }
-.priority-color-input:disabled { opacity: .5; cursor: not-allowed; }
-.priority-color-input { border-radius: var(--control-radius); width: 32px; height: 28px; padding: 2px; cursor: pointer; }
 .field-row { display: flex; justify-content: space-between; align-items: center; gap: 5px; padding: 4px 7px; border-bottom: 1px solid var(--rule); }
 .field-row:nth-child(odd) { background: var(--row); }
 .field-row label { flex: 1; }
-.custom-columns, .field-row[data-custom] {
+.field-columns, .field-row.field-matrix-row {
   display: grid; grid-template-columns: 20px minmax(0, 1fr) repeat(2, clamp(60px, 20%, 110px));
   gap: 4px; align-items: center; padding: 3px 7px; overflow-wrap: anywhere;
 }
-.custom-columns { position: sticky; top: 0; z-index: 1; font-size: 12px; background: var(--category); font-weight: 600; }
-.custom-columns > span { grid-column: span 2; padding-left: 4px; }
-.field-order, .field-row[data-custom] label { min-height: 30px; display: grid; place-items: center; text-align: center; cursor: pointer; }
+.field-columns.with-filters, .field-row.with-filters { grid-template-columns: 20px minmax(0, 1fr) repeat(3, clamp(48px, 19%, 110px)); }
+.field-columns { position: sticky; top: 0; z-index: 1; font-size: 12px; background: var(--category); font-weight: 600; }
+.field-columns > span { grid-column: span 2; padding-left: 4px; }
+.field-order, .field-matrix-row label, .field-filter-heading { min-height: 30px; display: grid; place-items: center; text-align: center; }
+.field-order, .field-matrix-row label { cursor: pointer; }
+.field-unavailable { text-align: center; color: var(--muted); }
 .field-order[aria-pressed="true"] { cursor: default; color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
-.field-row[data-custom] label:has(input:enabled):hover, .field-order:enabled:hover { background: var(--breadcrumb); }
+.field-matrix-row label:has(input:enabled):hover, .field-order:enabled:hover { background: var(--breadcrumb); }
 .field-grip { color: var(--accent); padding: 3px 4px; user-select: none; }
 .field-grip[draggable="true"] { cursor: grab; }
 .field-grip[draggable="true"]:active { cursor: grabbing; }

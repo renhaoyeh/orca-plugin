@@ -92,16 +92,16 @@ opens connection settings on first use.
 - Field display saves visibility and order separately for list fields and issue
   details for each Mantis server and project. The default list shows the due
   date and the `PM Priority for CC4 & IC8` custom field beside the issue number
-  when available. Under Field display → Custom fields → PM Priority colors,
-  set or reset colors for the numbered levels 00–12 and any additional project values.
+  when available.
   Both views support project custom fields, version, target version, fixed
   version, note count and subtask count. Selecting a version column loads full
   records. Issue details show a dash for empty fields and preserve zero counts.
-  In **Field display**, use **List fields** and **Issue details** for built-in
-  fields. The **Custom fields** tab lists each project field once. Check either
-  or both columns to show the field in the list or details. Select a column
-  heading before dragging to change the order for that view. **Save fields**
-  saves all three tabs. **Restore default fields** resets only the current tab.
+  In **Field display**, each row has checkboxes for the places where that field
+  can appear. Use **Built-in fields** for list rows, issue details, and built-in
+  filters above the list. Use **Custom fields** for project fields. Custom
+  filters follow the **List fields** column. Select a list or detail column
+  heading before dragging to change its order. **Save fields** saves both tabs.
+  **Restore default fields** resets the current tab.
 - The sidebar and editor show the same default issue detail fields. They start with
   ID, Project, Category, Visibility, Created, Updated, Reporter, and Assignee.
   Next come Priority, Severity, Reproducibility, Status, Version, Target version,

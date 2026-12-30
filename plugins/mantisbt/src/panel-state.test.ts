@@ -4,7 +4,7 @@ import { createPanelState, needsFullList, type Filters } from './panel-state'
 import { catalog, connected, requests, projects, detail } from './fixtures'
 import { localeOf, translateError } from './i18n'
 import { fieldOptions, normalizeLayout } from './fields'
-import { cycleSort, displayChoices, searchFields, withoutSort } from './search-panel'
+import { cycleSort, displayChoices, filterGridFields, searchFields, withoutSort } from './search-panel'
 
 function createModel(overrides: MockRequests = {}, options: Parameters<typeof createPanelState>[2] = { editor: true }) {
   const handlers: MockRequests = { ...requests, ...overrides }
@@ -1117,4 +1117,13 @@ test('catalog options combine explicit statuses, people, versions and custom fie
   assert.deepEqual(fields.find(field => field.key === 'custom:5')?.change(['Yes']), {
     scope: 'open', customFields: [{ id: '5', values: ['Yes'] }],
   })
+})
+
+test('hiding built-in filter controls preserves custom controls and active selections', () => {
+  const fields = searchFields(catalog, { statusIds: [50], customFields: [{ id: '5', values: ['Yes'] }] }, key => key)
+  assert.deepEqual(filterGridFields(fields), fields)
+  const visible = filterGridFields(fields, ['statusIds', 'dates'])
+  assert.deepEqual(visible.map(field => field.key), fields.map(field => field.key).slice(1))
+  assert.deepEqual(visible.find(field => field.key === 'custom:5')?.selected, ['Yes'])
+  assert.deepEqual(fields.find(field => field.key === 'statusIds')?.selected, ['50'])
 })

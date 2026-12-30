@@ -7,7 +7,7 @@ import { mantisClient } from './client.ts'
 import type { MantisClient } from './worker'
 import type { TransitionInput } from './transition'
 import { catalog, detail } from './fixtures'
-import { pmPriorityOptions, priorityColor, priorityLabel } from './fields'
+import { normalizeLayout, pmPriorityOptions, priorityColor, priorityLabel } from './fields'
 import { createPanelState } from './panel-state'
 import { commentFileChunkLength, commentFileLimit, commentFileLimitBytes, readEditorIssue, type CommentFile, type IssueDetail } from './protocol'
 import { record } from './json'
@@ -472,6 +472,14 @@ test('issue selection is scoped to workspace, server and project and latest navi
   assert.deepEqual(await worker.request('issues.selection.read', project), { id: null })
   await worker.deactivate()
 })
+test('hidden filter fields normalize to known unique keys in grid order', () => {
+  assert.deepEqual(normalizeLayout({ hiddenFilterFields: ['dates', 'custom:5', 'statusIds', null, 'statusIds', 'constructor'] }), {
+    hiddenFilterFields: ['statusIds', 'dates'],
+  })
+  assert.deepEqual(normalizeLayout({ hiddenFilterFields: ['unknown'] }), {})
+  assert.deepEqual(normalizeLayout({ hiddenFilterFields: 'statusIds' }), {})
+})
+
 test('field layouts are independent per MantisBT project and server', async () => {
   const project = { url: input.url, project: '12' }
   const key = storageKey('fields', project.url, project.project)
@@ -487,11 +495,11 @@ test('field layouts are independent per MantisBT project and server', async () =
   await worker.request('fields.save', { ...project, layout })
   assert.deepEqual(host.callsOf('storage.set').at(-1), { key, value: migrated })
   assert.deepEqual(await worker.request('fields.read', project), migrated)
-  await worker.request('fields.save', { ...project, layout: { ...layout, priorityColors: [
+  await worker.request('fields.save', { ...project, layout: { ...layout, hiddenFilterFields: ['dates', 'statusIds'], priorityColors: [
     { value: ' 02. 緊急 (Urgent) ', color: '#8844CC' }, { value: 'invalid', color: 'transparent' },
   ] } })
   const saved = await worker.request('fields.read', project)
-  assert.deepEqual(saved, { ...migrated, priorityColors: [{ value: '02', color: '#8844cc' }] })
+  assert.deepEqual(saved, { ...migrated, hiddenFilterFields: ['statusIds', 'dates'], priorityColors: [{ value: '02', color: '#8844cc' }] })
   assert.equal(priorityColor('02. 緊急 (Urgent)', saved.priorityColors), '#8844cc')
   assert.equal(priorityColor('2', saved.priorityColors), '#8844cc')
   assert.equal(priorityLabel('3'), '03. 高 (High)')
@@ -521,6 +529,9 @@ test('field layouts are independent per MantisBT project and server', async () =
   await worker.request('fields.groupOrder.save', { ...project, groupBy: 'status', order: ['30'] })
   await worker.request('fields.groupOrder.save', { ...project, groupBy: 'status', order: [] })
   assert.deepEqual(await worker.request('fields.read', project), defaultLayout)
+  const { hiddenFilterFields, ...visibleLayout } = defaultLayout
+  assert.deepEqual(await worker.request('fields.save', { ...project, layout: { ...defaultLayout, hiddenFilterFields: [] } }), visibleLayout)
+  assert.deepEqual(await worker.request('fields.read', project), visibleLayout)
   assert.deepEqual(await worker.request('fields.read', { ...project, project: '13' }), {})
   const url = 'https://other.example.test'
   await worker.request('connection.save', { ...input, url })

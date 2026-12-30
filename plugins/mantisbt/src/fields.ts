@@ -1,6 +1,6 @@
 import { isRecord, record } from './json.ts'
 import type { FieldLayout, FieldOption, FieldPreference, FieldSurface, PriorityColor } from './protocol'
-import { isGroupKey, type GroupKey } from './protocol'
+import { builtInFilterFields, isBuiltInFilterKey, isGroupKey, type GroupKey } from './protocol'
 
 const fieldSurfaces = ['list', 'detail'] as const
 const standardFields: FieldOption[] = [
@@ -122,6 +122,11 @@ export function normalizeGroupOrder(key: GroupKey, order: unknown): string[] {
 export function normalizeLayout(value: unknown): FieldLayout {
   const result: FieldLayout = {}
   if (!isRecord(value)) return result
+  if (Array.isArray(value.hiddenFilterFields)) {
+    const hidden = new Set<unknown>(value.hiddenFilterFields)
+    const keys = Object.keys(builtInFilterFields).filter(isBuiltInFilterKey).filter(key => hidden.has(key))
+    if (keys.length) result.hiddenFilterFields = keys
+  }
   for (const surface of fieldSurfaces) {
     const entries = value[surface]
     if (!Array.isArray(entries)) continue
