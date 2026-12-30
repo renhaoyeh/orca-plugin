@@ -1,6 +1,6 @@
 import { isRecord, record } from './json.ts'
 import type { FieldLayout, FieldOption, FieldPreference, FieldSurface, PriorityColor } from './protocol'
-import { isGroupKey } from './protocol'
+import { isGroupKey, type GroupKey } from './protocol'
 
 const fieldSurfaces = ['list', 'detail'] as const
 const standardFields: FieldOption[] = [
@@ -108,6 +108,17 @@ export function resetFieldTab(layout: FieldLayout, tab: FieldSurface | 'custom')
   return result
 }
 
+export function normalizeGroupOrder(key: GroupKey, order: unknown): string[] {
+  if (!Array.isArray(order)) return []
+  const ids = new Set<string>()
+  for (const id of order) {
+    if (typeof id !== 'string') continue
+    if (key === 'status' && (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))) continue
+    if (id === id.trim()) ids.add(id)
+  }
+  return [...ids]
+}
+
 export function normalizeLayout(value: unknown): FieldLayout {
   const result: FieldLayout = {}
   if (!isRecord(value)) return result
@@ -135,15 +146,12 @@ export function normalizeLayout(value: unknown): FieldLayout {
   const stored = { status: value.statusGroupOrder, ...record(value.groupOrders) }
   const groupOrders: NonNullable<FieldLayout['groupOrders']> = {}
   for (const [key, order] of Object.entries(stored)) {
-    if (!isGroupKey(key) || !Array.isArray(order)) continue
-    const ids = new Set<string>()
-    for (const id of order) {
-      if (typeof id !== 'string') continue
-      if (key === 'status' && (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))) continue
-      if (id === id.trim()) ids.add(id)
-    }
-    if (ids.size) groupOrders[key] = [...ids]
+    if (!isGroupKey(key)) continue
+    const ids = normalizeGroupOrder(key, order)
+    if (ids.length) groupOrders[key] = ids
   }
   if (Object.keys(groupOrders).length) result.groupOrders = groupOrders
+  const defaultStatusGroupOrder = normalizeGroupOrder('status', value.defaultStatusGroupOrder)
+  if (defaultStatusGroupOrder.length) result.defaultStatusGroupOrder = defaultStatusGroupOrder
   return result
 }

@@ -570,7 +570,11 @@ function groupOrderEditor(close: () => void) {
       return Number(!x) - Number(!y) || (descending ? y - x : x - y)
     }) : [...renderedGroups]
     const rank = new Map(draft.map((id, index) => [id, index]))
-    groups.sort((a, b) => (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size))
+    const defaultOrder = groupBy === 'status' ? state.fieldLayout.defaultStatusGroupOrder : undefined
+    const defaultRank = new Map(defaultOrder?.map((id, index) => [id, index]))
+    groups.sort((a, b) =>
+      (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size) ||
+      (defaultRank.get(a.id) ?? defaultRank.size) - (defaultRank.get(b.id) ?? defaultRank.size))
     function move(from: number, to: number) {
       if (state.busy || to < 0 || to >= groups.length) return
       const [moved] = groups.splice(from, 1)

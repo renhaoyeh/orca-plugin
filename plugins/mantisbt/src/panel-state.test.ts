@@ -90,12 +90,14 @@ test('status group order normalizes stored layouts and omits empty preferences',
   }), { ...legacy, groupOrders: { assignee: ['', 'Ada'], 'custom:57': ['02', ''] } })
 })
 
-test('status group order resorts cached rows and is shared by Mine and All across reloads', async () => {
+test('status group order overrides the project default across reloads and resets to it', async () => {
   const mine: Filters = { scope: 'open', handlerIds: [-1], groupBy: 'status', sort: 'status', direction: 'DESC' }
   const all: Filters = { scope: 'all', groupBy: 'status', sort: 'id', direction: 'ASC' }
   const views = { mine: { filters: mine, query: '' }, all: { filters: all, query: '' } }
-  const legacy = normalizeLayout({ list: [{ id: 'status', visible: true }] })
-  let layout = legacy
+  const projectLayout = normalizeLayout({
+    list: [{ id: 'status', visible: true }], defaultStatusGroupOrder: ['30', '999', '80'],
+  })
+  let layout = projectLayout
   const items = [80, 50, 50, 30, 10].map((statusId, index) => ({
     ...detail, id: String(index + 1), statusId, status: String(statusId), section: statusId === 80 ? 'Resolved' : undefined,
   }))
@@ -114,16 +116,16 @@ test('status group order resorts cached rows and is shared by Mine and All acros
   const model = createModel(handlers)
   const ids = (panel: typeof model) => panel.state.issues.map(issue => issue.id)
   await model.reload()
-  assert.deepEqual(ids(model), ['1', '2', '3', '4', '5'])
+  assert.deepEqual(ids(model), ['4', '1', '2', '3', '5'])
   const options = [
-    { id: '80', name: 'Resolved' }, { id: '50', name: '50' }, { id: '30', name: '30' }, { id: '10', name: '10' },
+    { id: '30', name: '30' }, { id: '80', name: 'Resolved' }, { id: '50', name: '50' }, { id: '10', name: '10' },
   ]
   assert.deepEqual(model.state.groupOrderOptions, options)
   await model.saveGroupOrder('status', ['50', '10'])
-  assert.deepEqual(ids(model), ['2', '3', '5', '1', '4'])
+  assert.deepEqual(ids(model), ['2', '3', '5', '4', '1'])
   assert.deepEqual(model.state.groupOrderOptions, options)
   assert.equal(model.state.groupCounts.get('50'), 2)
-  assert.deepEqual(layout, { ...legacy, groupOrders: { status: ['50', '10'] } })
+  assert.deepEqual(layout, { ...projectLayout, groupOrders: { status: ['50', '10'] } })
   assert.equal(model.recorded.filter(call => call.name === 'issues.search').length, 1)
   assert.equal(model.recorded.filter(call => call.name === 'view.remember').length, 0)
   await model.selectTab('all')
@@ -134,16 +136,22 @@ test('status group order resorts cached rows and is shared by Mine and All acros
   const reopened = createModel(handlers)
   await reopened.reload()
   assert.deepEqual(reopened.state.filters, mine)
-  assert.deepEqual(ids(reopened), ['2', '3', '5', '1', '4'])
+  assert.deepEqual(ids(reopened), ['2', '3', '5', '4', '1'])
   await reopened.applyFilters({ scope: 'open', handlerIds: [-1], sort: 'status', direction: 'DESC' })
   assert.deepEqual(ids(reopened), ['1', '2', '3', '4', '5'])
   await reopened.applyFilters(mine)
   await reopened.saveGroupOrder('status', [])
-  assert.deepEqual(layout, legacy)
-  assert.deepEqual(ids(reopened), ['1', '2', '3', '4', '5'])
+  assert.deepEqual(layout, projectLayout)
+  assert.deepEqual(ids(reopened), ['4', '1', '2', '3', '5'])
+  assert.deepEqual(reopened.state.groupOrderOptions, options)
   await reopened.selectTab('all')
-  assert.deepEqual(ids(reopened), ['5', '4', '2', '3', '1'])
+  assert.deepEqual(ids(reopened), ['4', '1', '5', '2', '3'])
   reopened.dispose()
+
+  const afterReset = createModel(handlers)
+  await afterReset.reload()
+  assert.deepEqual(ids(afterReset), ['4', '1', '2', '3', '5'])
+  afterReset.dispose()
 })
 
 test('grouping spans pages, preserves PM order inside each group and keeps UI keys out of search', async () => {
@@ -186,7 +194,7 @@ test('PM Priority and assignee overrides are independent and reset to their defa
     ...detail, id: String(index + 1), assignee,
     customFields: [{ id: '57', name: 'PM Priority for CC4 & IC8', type: 'enum', displayValue }],
   }))
-  let layout = normalizeLayout({})
+  let layout = normalizeLayout({ defaultStatusGroupOrder: ['2', '5'] })
   const model = createModel({
     'connection.read': () => bound,
     'fields.read': () => layout,

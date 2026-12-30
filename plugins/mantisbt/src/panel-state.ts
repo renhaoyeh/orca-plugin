@@ -33,12 +33,17 @@ function sortCustom(issues: Issue[], id: string, descending: boolean) {
 
 type GroupOrderOption = { id: string; name: string }
 
-function arrange(rows: Issue[], filters: Filters, groupOrder?: string[]) {
+function orderGroups<T extends { id: string }>(groups: T[], order?: string[]) {
+  if (!order?.length) return
+  const ranks = new Map(order.map((id, index) => [id, index]))
+  groups.sort((a, b) => (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size))
+}
+
+function arrange(rows: Issue[], filters: Filters, orders: { projectDefault?: string[]; override?: string[] }) {
   const { customSortId, direction, groupBy } = filters
   const ordered = customSortId ? sortCustom(rows, customSortId, direction === 'DESC') : rows
   const counts = new Map<string, number>()
-  const groupOrderOptions: GroupOrderOption[] = []
-  if (!groupBy) return { items: ordered, counts, groupOrderOptions }
+  if (!groupBy) return { items: ordered, counts, groupOrderOptions: [] }
   const groups = new Map<string, Issue[]>()
   for (const issue of ordered) {
     const value = groupValue(issue, groupBy)
@@ -63,13 +68,11 @@ function arrange(rows: Issue[], filters: Filters, groupOrder?: string[]) {
     const value = groupValue(issue, groupBy)
     const id = groupBy === 'status' && issue.statusId ? String(issue.statusId) : value
     const name = groupBy === 'status' ? issue.section || issue.status || value : value
-    groupOrderOptions.push({ id, name })
-    return { id, value }
+    return { id, name, value }
   })
-  if (groupOrder?.length) {
-    const ranks = new Map(groupOrder.map((id, index) => [id, index]))
-    keyed.sort((a, b) => (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size))
-  }
+  orderGroups(keyed, orders.projectDefault)
+  const groupOrderOptions = keyed.map(({ id, name }) => ({ id, name }))
+  orderGroups(keyed, orders.override)
   const items = keyed.flatMap(({ value }) => groups.get(value) ?? [])
   return { items, counts, groupOrderOptions }
 }
@@ -312,9 +315,10 @@ export function createPanelState(request: Request, changed: () => void, { editor
       const page = Math.min(destination, Math.max(1, Math.ceil(rows.size / size)))
       const last = page * size
       const groupOrder = groupBy ? state.fieldLayout.groupOrders?.[groupBy] : undefined
-      const key = JSON.stringify([customSortId, direction, groupBy, groupOrder])
+      const defaultGroupOrder = groupBy === 'status' ? state.fieldLayout.defaultStatusGroupOrder : undefined
+      const key = JSON.stringify([customSortId, direction, groupBy, defaultGroupOrder, groupOrder])
       if (collect && list.sorted?.key !== key) {
-        list.sorted = { key, ...arrange([...rows.values()], state.filters, groupOrder) }
+        list.sorted = { key, ...arrange([...rows.values()], state.filters, { projectDefault: defaultGroupOrder, override: groupOrder }) }
       }
       const arranged = collect ? list.sorted : undefined
       const issues = arranged?.items ?? [...rows.values()]

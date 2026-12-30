@@ -29,6 +29,7 @@ export function isGroupKey(key: unknown): key is GroupKey {
 export type FieldLayout = Partial<Record<FieldSurface, FieldPreference[]>> & {
   priorityColors?: PriorityColor[]
   groupOrders?: Partial<Record<GroupKey, string[]>>
+  defaultStatusGroupOrder?: string[]
 }
 type FieldProject = { project: string; url: string }
 type ViewKey = IssueSelection & { tab: 'mine' | 'all' }
@@ -72,6 +73,7 @@ declare module 'orca' {
     'fields.catalog': { input: FieldProject; output: FieldOption[] }
     'fields.save': { input: FieldProject & { layout: FieldLayout }; output: FieldLayout }
     'fields.groupOrder.save': { input: FieldProject & { groupBy: GroupKey; order: string[] }; output: FieldLayout }
+    'fields.statusGroupOrder.default.save': { input: FieldProject & { order: string[] }; output: FieldLayout }
     'issues.subtasks': { input: { id: string; source?: string }; output: Issue[] }
     'issues.detail': { input: { id: string; project?: string; source?: string }; output: IssueDetail }
     'activities.order.read': { output: ActivityOrder }

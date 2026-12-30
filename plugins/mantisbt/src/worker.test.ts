@@ -508,8 +508,19 @@ test('field layouts are independent per MantisBT project and server', async () =
   assert.deepEqual(await worker.request('fields.read', project), {
     ...edited, groupOrders: { ...groupOrders, status: ['50', '10'] },
   })
+  const defaultOrder = 'fields.statusGroupOrder.default.save'
+  const customLayout = { ...edited, groupOrders: { ...groupOrders, status: ['50', '10'] } }
+  assert.deepEqual(await worker.request(defaultOrder, { ...project, order: ['10', '50'] }), {
+    ...customLayout, defaultStatusGroupOrder: ['10', '50'],
+  })
+  assert.deepEqual(await worker.request(defaultOrder, { ...project, order: [] }), customLayout)
+  const defaultLayout = { ...edited, groupOrders, defaultStatusGroupOrder: ['50', '10'] }
+  assert.deepEqual(await worker.request(defaultOrder, { ...project, order: ['50', '0', '10', '50', '01', '9007199254740992'] }), defaultLayout)
+  assert.deepEqual(host.callsOf('storage.set').at(-1), { key, value: defaultLayout })
+  await worker.request('fields.save', { ...project, layout: { ...edited, defaultStatusGroupOrder: ['30'] } })
+  await worker.request('fields.groupOrder.save', { ...project, groupBy: 'status', order: ['30'] })
   await worker.request('fields.groupOrder.save', { ...project, groupBy: 'status', order: [] })
-  assert.deepEqual(await worker.request('fields.read', project), { ...edited, groupOrders })
+  assert.deepEqual(await worker.request('fields.read', project), defaultLayout)
   assert.deepEqual(await worker.request('fields.read', { ...project, project: '13' }), {})
   const url = 'https://other.example.test'
   await worker.request('connection.save', { ...input, url })

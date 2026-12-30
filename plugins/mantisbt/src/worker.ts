@@ -10,7 +10,7 @@ import { storageKey } from './storage-key.ts'
 import { record } from './json.ts'
 import { openLocalPath } from './open-local-path.ts'
 import { parseBindings } from './schema.ts'
-import { normalizeLayout } from './fields'
+import { normalizeGroupOrder, normalizeLayout } from './fields'
 import { installedAgents, launchAgent, runOrcaCli } from './agent-launch.ts'
 import { requestCache } from './request-cache'
 import { mantisClient } from './client.ts'
@@ -391,13 +391,26 @@ export function createWorker(
         return layout
       })
     }
-    orca.panels.handle('fields.save', input => saveFieldLayout(input, ({ groupOrders }) => ({
-      ...input.layout, statusGroupOrder: undefined, groupOrders,
+    orca.panels.handle('fields.save', input => saveFieldLayout(input, ({ groupOrders, defaultStatusGroupOrder }) => ({
+      ...input.layout, statusGroupOrder: undefined, groupOrders, defaultStatusGroupOrder,
     })))
     orca.panels.handle('fields.groupOrder.save', input => {
       const { groupBy, order } = input
       if (!isGroupKey(groupBy) || !Array.isArray(order)) throw Error('Invalid group order')
       return saveFieldLayout(input, layout => ({ ...layout, groupOrders: { ...layout.groupOrders, [groupBy]: order } }))
+    })
+    orca.panels.handle('fields.statusGroupOrder.default.save', input => {
+      if (!Array.isArray(input.order)) throw Error('Invalid group order')
+      const defaultStatusGroupOrder = normalizeGroupOrder('status', input.order)
+      return saveFieldLayout(input, layout => {
+        const groupOrders = { ...layout.groupOrders }
+        const statusOrder = groupOrders.status
+        if (defaultStatusGroupOrder.length && statusOrder?.length === defaultStatusGroupOrder.length &&
+            defaultStatusGroupOrder.every((id, index) => id === statusOrder[index])) {
+          delete groupOrders.status
+        }
+        return { ...layout, defaultStatusGroupOrder, groupOrders }
+      })
     })
     async function readSelection(input: { scope: string; project: string }) {
       const key = storageKey('issue-selection', input.scope, input.project)
