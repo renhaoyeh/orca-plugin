@@ -351,16 +351,21 @@ select option:disabled { display: none; }
 .widget-title > h1 { min-width: 0; overflow-wrap: anywhere; }
 .widget-title > :is(h1, h2) { font-weight: inherit; }
 .issue-widget:has(.task-section) { border: 0; }
-.task-section { margin-top: 12px; border: 1px solid var(--table-rule); }
+.task-groups:has(> .task-section) { display: grid; gap: 16px; margin-top: 12px; }
+.task-section { min-width: 0; border: 1px solid var(--table-rule); border-radius: var(--control-radius); }
+.section-title { position: sticky; top: 0; z-index: 1; }
 .section-toggle {
-  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; padding: 3px 10px 3px 6px;
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 6px 10px;
   border-inline-start: 4px solid var(--group-color, var(--widget));
-  background: color-mix(in srgb, var(--group-color, var(--category)) 18%, var(--category));
-  color: var(--text); overflow-wrap: anywhere;
+  border-radius: var(--control-radius) var(--control-radius) 0 0;
+  background: color-mix(in srgb, var(--group-color, var(--widget)) 16%, var(--category));
+  color: var(--text); font-size: 14px; font-weight: 700;
 }
-button.section-toggle:hover { background: color-mix(in srgb, var(--group-color, var(--breadcrumb)) 26%, var(--breadcrumb)); }
-.section-count, .muted, .row-meta { color: var(--muted); }
-.section-count { font-size: 11px; font-weight: 400; }
+.section-toggle[aria-expanded="false"] { border-radius: var(--control-radius); }
+button.section-toggle:hover { background: color-mix(in srgb, var(--group-color, var(--widget)) 24%, var(--category)); }
+.section-label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.section-count { flex: none; padding: 1px 6px; border-radius: var(--control-radius); background: white; color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.muted, .row-meta { color: var(--muted); }
 .status-swatch { width: 13px; height: 13px; border: 1px solid #0002; flex: 0 0 auto; border-radius: 2px; }
 .task-list > li { border-top: 1px solid var(--rule); }
 .task-row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 100%; min-height: 46px; padding: 8px 10px 9px; }

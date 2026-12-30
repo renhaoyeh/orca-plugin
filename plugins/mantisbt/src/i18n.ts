@@ -41,6 +41,8 @@ const messages = new Map([
   ['Page {page}', { 'zh-TW': '第 {page} 頁', 'zh-CN': '第 {page} 页' }],
   ['Showing {first}–{last}', { 'zh-TW': '第 {first}–{last} 筆', 'zh-CN': '第 {first}–{last} 条' }],
   ['{first}–{last} of {total}', { 'zh-TW': '第 {first}–{last} 筆，共 {total} 筆', 'zh-CN': '第 {first}–{last} 条，共 {total} 条' }],
+  ['{count} issue', { 'zh-TW': '{count} 筆', 'zh-CN': '{count} 条' }],
+  ['{count} issues', { 'zh-TW': '{count} 筆', 'zh-CN': '{count} 条' }],
   ['Find a field', { 'zh-TW': '搜尋欄位名稱', 'zh-CN': '搜索字段名称' }],
   ['No matching fields.', { 'zh-TW': '找不到符合的欄位。', 'zh-CN': '找不到匹配的字段。' }],
   ['Custom fields', { 'zh-TW': '自訂欄位', 'zh-CN': '自定义字段' }],

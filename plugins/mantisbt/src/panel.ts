@@ -587,10 +587,12 @@ function issueDisplay() {
     }
   }
   function choose(key: string) {
-    closePicker()
     if (mode === 'sort') {
+      closePicker()
       if (key !== current) void model.applyFilters(cycleSort(withoutSort(state.filters), key))
     } else {
+      popup.hidePopover()
+      more.focus({ preventScroll: true })
       const { groupBy, ...rest } = state.filters
       if (key === (groupBy ?? '')) return
       if (!key) void model.applyFilters(rest)
@@ -1122,9 +1124,12 @@ function taskTable() {
         const id = key + ':' + section
         const expanded = !state.collapsedSections.has(id)
         const label = section || t(key === 'assignee' ? 'Unassigned' : 'No value')
-        const toggle = button('section-toggle', () => model.toggleSection(id), icon(expanded ? 'down' : 'right'),
-          ...(key === 'status' ? [statusSwatch(issues[0])] : []), element('span', '', label),
-          element('span', 'section-count', String(state.groupCounts.get(section) ?? issues.length)))
+        const content = key === 'status' ? fieldContent(issues[0], key, 'list') : [label]
+        const count = state.groupCounts.get(section) ?? issues.length
+        const toggle = button('section-toggle', () => model.toggleSection(id),
+          element('span', 'section-label', ...content),
+          element('span', 'section-count', t(count === 1 ? '{count} issue' : '{count} issues', { count })),
+          icon(expanded ? 'down' : 'right'))
         const color = section && groupColor(issues[0], key)
         if (color) toggle.style.setProperty('--group-color', color)
         toggle.dataset.focus = 'section-' + id
