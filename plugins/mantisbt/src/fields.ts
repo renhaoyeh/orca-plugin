@@ -96,14 +96,14 @@ export function fieldOptions(surface: FieldSurface, custom: FieldOption[], saved
   })
 }
 
-export function resetFieldTab(layout: FieldLayout, tab: FieldSurface | 'custom'): FieldLayout {
+export function resetFieldColumn(layout: FieldLayout, column: FieldSurface | 'filters', customOnly = false): FieldLayout {
   const result = { ...layout }
-  const keepCustom = tab !== 'custom'
-  for (const surface of fieldSurfaces) {
-    if (tab !== 'custom' && tab !== surface) continue
-    const remaining = layout[surface]?.filter(({ id }) => id.startsWith('custom:') === keepCustom)
-    if (remaining?.length) result[surface] = remaining
-    else delete result[surface]
+  if (column === 'filters') {
+    delete result.hiddenFilterFields
+  } else {
+    const remaining = layout[column]?.filter(({ id }) => id.startsWith('custom:') !== customOnly)
+    if (remaining?.length) result[column] = remaining
+    else delete result[column]
   }
   return result
 }

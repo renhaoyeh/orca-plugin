@@ -101,7 +101,7 @@ opens connection settings on first use.
   filters above the list. Use **Custom fields** for project fields. Custom
   filters follow the **List fields** column. Select a list or detail column
   heading before dragging to change its order. **Save fields** saves both tabs.
-  **Restore default fields** resets the current tab.
+  The reset button beneath a column heading restores only that column on the current tab.
 - The sidebar and editor show the same default issue detail fields. They start with
   ID, Project, Category, Visibility, Created, Updated, Reporter, and Assignee.
   Next come Priority, Severity, Reproducibility, Status, Version, Target version,

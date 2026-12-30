@@ -623,6 +623,9 @@ main[data-screen="tasks"] > * { flex: none; }
 .field-columns.with-filters, .field-row.with-filters { grid-template-columns: 20px minmax(0, 1fr) repeat(3, clamp(48px, 19%, 110px)); }
 .field-columns { position: sticky; top: 0; z-index: 1; font-size: 12px; background: var(--category); font-weight: 600; }
 .field-columns > span { grid-column: span 2; padding-left: 4px; }
+.field-column-heading { display: grid; justify-items: stretch; min-width: 0; }
+.field-column-heading .icon-button { justify-self: center; color: var(--accent); }
+.field-column-heading .icon-button:enabled:hover { background: var(--breadcrumb); }
 .field-order, .field-matrix-row label, .field-filter-heading { min-height: 30px; display: grid; place-items: center; text-align: center; }
 .field-order, .field-matrix-row label { cursor: pointer; }
 .field-unavailable { text-align: center; color: var(--muted); }

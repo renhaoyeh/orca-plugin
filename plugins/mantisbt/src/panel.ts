@@ -5,7 +5,7 @@ import { readEditorIssue, type ActivityOrder, type EditorIssue } from './protoco
 import { sortActivities } from './activities'
 import { builtInFilterFields, type BuiltInFilterKey, type FieldLayout, type FieldOption, type FieldSurface, type Issue, type IssueDetail, type SidebarIssue } from './protocol'
 import type { Option } from './search-types'
-import { resetFieldTab, fieldOptions, isPmPriority, priorityColor, priorityLabel } from './fields'
+import { resetFieldColumn, fieldOptions, isPmPriority, priorityColor, priorityLabel } from './fields'
 import { localeOf, translate, translateError } from './i18n'
 import { statusColor, issueNumber, priorityTone, fieldTone, dueTone, dateLabel } from './presentation'
 import { createPanelState, groupValue, type GroupKey } from './panel-state'
@@ -1894,45 +1894,49 @@ function fieldEditor() {
     tabs[next].tab.click()
     tabs[next].tab.focus()
   }
+  const resetLabel = (field: string) => t('Restore defaults for {field}', { field: t(field) })
   const columns = surfaces.map(key => {
     const control = button('field-order', () => { orderBy = key; scheduleRender() }, t(names[key]))
     control.title = t('Sort by') + ' · ' + t(names[key])
-    return { key, control }
+    const reset = iconButton('refresh', resetLabel(names[key]), () => resetColumn(key))
+    reset.dataset.focus = 'reset-field-' + key
+    return { key, control, reset, cell: element('div', 'field-column-heading', control, reset) }
   })
   const heading = element('span', '', t('Built-in fields'))
-  const filterHeading = element('div', 'field-filter-heading', t('Filter fields'))
-  const header = element('div', 'field-columns', heading, ...columns.map(item => item.control), filterHeading)
+  const resetFilters = iconButton('refresh', resetLabel('Filter fields'), () => resetColumn('filters'))
+  resetFilters.dataset.focus = 'reset-field-filters'
+  const filterHeading = element('div', 'field-column-heading', element('div', 'field-filter-heading', t('Filter fields')), resetFilters)
+  const header = element('div', 'field-columns', heading, ...columns.map(item => item.cell), filterHeading)
   const filterByField = new Map<string, BuiltInFilterKey>([
     ['status', 'statusIds'], ['assignee', 'handlerIds'], ['reporter', 'reporterIds'], ['category', 'categories'],
     ['priority', 'priorityIds'], ['severity', 'severityIds'], ['resolution', 'resolutionIds'], ['version', 'versions'],
     ['targetVersion', 'targetVersions'], ['fixedVersion', 'fixedVersions'],
   ])
   let custom: FieldOption[] = []
-  const reset = button('view-button', () => {
-    if (active === 'standard') delete draft.hiddenFilterFields
-    const restored = active === 'custom' ? resetFieldTab(draft, 'custom')
-      : resetFieldTab(resetFieldTab(draft, 'list'), 'detail')
-    for (const key of surfaces) {
-      const retained = restored[key]
-      if (!retained) {
-        delete draft[key]
-        continue
-      }
+  function resetColumn(column: FieldSurface | 'filters') {
+    if (state.busy) return
+    const customOnly = active === 'custom'
+    const restored = resetFieldColumn(draft, column, customOnly)
+    if (column === 'filters') {
+      delete draft.hiddenFilterFields
+    } else if (restored[column]) {
       // Persist the restored defaults so the filter grid and full-record query
       // see the same selections as the checkboxes.
-      const defaults = fieldOptions(key, custom)
-        .filter(field => field.id.startsWith('custom:') === (active === 'custom'))
+      const defaults = fieldOptions(column, custom)
+        .filter(field => field.id.startsWith('custom:') === customOnly)
         .map(({ id, visible }) => ({ id, visible }))
-      draft[key] = [...retained, ...defaults]
+      draft[column] = [...restored[column], ...defaults]
+    } else {
+      delete draft[column]
     }
     scheduleRender()
-  }, t('Restore default fields'))
+  }
   const panel = element('div', 'field-choices', finder.container, help, loading, header, rows)
   panel.id = 'field-choices'
   panel.setAttribute('role', 'tabpanel')
   main.append(element('section', 'widget',
     element('div', 'widget-title', back, element('h1', '', t('Field display'))), project,
-    nav, panel, element('div', 'field-actions', retry, reset, save)))
+    nav, panel, element('div', 'field-actions', retry, save)))
   return () => {
     for (const { key, tab } of tabs) {
       tab.setAttribute('aria-selected', String(key === active))
@@ -1949,7 +1953,7 @@ function fieldEditor() {
     help.textContent = t('Choose where each built-in field appears. Select a column heading before dragging to reorder its fields.')
     back.disabled = state.busy
     retry.hidden = !isCustom || !!state.fieldCatalog || state.busy
-    save.disabled = reset.disabled = true
+    save.disabled = true
     loading.hidden = !isCustom || !!state.fieldCatalog || !state.busy
     rows.hidden = finder.container.hidden = !loading.hidden
     heading.textContent = t(names[active])
@@ -1977,8 +1981,10 @@ function fieldEditor() {
     const filterVisibilityChanged = hiddenFilters.size !== savedHiddenFilters.size ||
       [...hiddenFilters].some(key => !savedHiddenFilters.has(key))
     save.disabled = state.busy || (!changed && !filterVisibilityChanged)
-    reset.disabled = state.busy || !(!isCustom && hiddenFilters.size || surfaces.some(key =>
-      signature(choices[key], isCustom) !== signature(fieldOptions(key, custom), isCustom)))
+    for (const { key, reset } of columns) {
+      reset.disabled = state.busy || signature(choices[key], isCustom) === signature(fieldOptions(key, custom), isCustom)
+    }
+    resetFilters.disabled = state.busy || !hiddenFilters.size
     const options = choices[surface].filter(field => field.id.startsWith('custom:') === isCustom)
     header.hidden = isCustom && !options.length
     const byId = {

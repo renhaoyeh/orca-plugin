@@ -149,7 +149,7 @@ const messages = new Map([
   ['Issue details', { 'zh-TW': '問題詳情', 'zh-CN': '问题详情' }],
   ['Resize issue details', { 'zh-TW': '調整問題詳情欄寬', 'zh-CN': '调整问题详情栏宽' }],
   ['Save fields', { 'zh-TW': '儲存欄位設定', 'zh-CN': '保存字段设置' }],
-  ['Restore default fields', { 'zh-TW': '恢復預設欄位', 'zh-CN': '恢复默认字段' }],
+  ['Restore defaults for {field}', { 'zh-TW': '恢復「{field}」的預設值', 'zh-CN': '恢复“{field}”的默认值' }],
   ['Move up', { 'zh-TW': '上移', 'zh-CN': '上移' }],
   ['Move down', { 'zh-TW': '下移', 'zh-CN': '下移' }],
   ['Retry', { 'zh-TW': '重試', 'zh-CN': '重试' }],
