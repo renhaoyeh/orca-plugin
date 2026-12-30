@@ -5,7 +5,8 @@ import type { Fetch } from './transport.ts'
 
 const connection = { url: 'https://mantis.example.test', token: 'test' }
 const settings: Record<string, unknown> = {
-  status_enum_string: [{ id: 10, name: 'new', label: 'New' }, { id: 45, name: 'review' }, { id: 50, name: 'verified' }, { id: 90, name: 'closed' }],
+  status_enum_string: [{ id: 10, name: 'new', label: 'New' }, { id: 45, name: 'review' }, { id: 50, name: 'verified', label: 'Verified' }, { id: 90, name: 'closed' }],
+  status_colors: { verified: '#ffcd85', closed: 'invalid' },
   bug_resolved_status_threshold: '50', handle_bug_threshold: 55,
   priority_enum_string: '10:low,50:high', severity_enum_string: '60:major', resolution_enum_string: '10:open',
 }
@@ -83,18 +84,20 @@ test('Mine resolves self, keeps unassigned and requests all open status IDs with
   assert.equal(item.url, 'https://mantis.example.test/view.php?id=1')
 })
 
-test('all and explicit statuses preserve verified and closed issues', async () => {
+test('all and explicit statuses preserve verified and closed issues and use the project palette', async () => {
   const sent: (number[] | undefined)[] = []
-  const { api } = fixture(async (_, query) => {
+  const { api, calls } = fixture(async (_, query) => {
     sent.push(query.statusIds)
     return [{ ...header, status: '50' }, { ...header, id: '2', status: '90' }]
   })
   const all = await api.searchIssues('12', null, { scope: 'all' })
-  assert.deepEqual(all.items.map(item => item.status), ['verified', 'closed'])
+  assert.deepEqual(all.items.map(item => item.status), ['Verified', 'closed'])
+  assert.deepEqual(all.items.map(item => item.statusColor), ['#ffcd85', ''])
   assert.ok(all.items.every(item => item.completed))
   await api.searchIssues('12', null, { statusIds: [90] })
   await api.searchIssues('12', null, { scope: 'resolved' })
   assert.deepEqual(sent, [undefined, [90], [50, 90]])
+  assert.equal(calls.filter(call => call === 'status_colors').length, 1)
 })
 
 test('saved filters bypass default scope for full data and count using exact-project headers', async () => {

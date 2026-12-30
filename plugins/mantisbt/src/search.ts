@@ -53,15 +53,20 @@ function validate(project: string, query: SearchQuery) {
       (query.updatedFrom && query.updatedTo && query.updatedFrom > query.updatedTo)) throw Error('Invalid MantisBT date range.')
 }
 
-function options(value: unknown): Option[] {
+function enumOptions(value: unknown) {
   const entries = typeof value === 'string' ? value.split(',') : list(value)
   return entries.map(entry => {
     const match = typeof entry === 'string' && /^\s*(\d+)\s*:(.+)$/.exec(entry)
     const id = match ? match[1] : text(record(entry).id)
-    const name = (match ? match[2] : text(record(entry).label) || text(record(entry).name)).trim()
+    const rawName = (match ? match[2] : text(record(entry).name)).trim()
+    const name = text(record(entry).label).trim() || rawName
     if (!validId(id) || !name) throw Error('Invalid MantisBT enumeration.')
-    return { id, name }
+    return { id, name, rawName }
   })
+}
+
+function options(value: unknown): Option[] {
+  return enumOptions(value).map(({ id, name }) => ({ id, name }))
 }
 
 function projectData(body: unknown, project: string) {
@@ -87,7 +92,8 @@ const label = (value: unknown, choices: Option[]) => {
   const id = ref(value)
   return choices.find(choice => choice.id === id)?.name || name(value) || id
 }
-type Metadata = Omit<SearchCatalog, 'filters' | 'users'> & { projectName: string }
+type StatusPolicy = Pick<SearchCatalog, 'statuses' | 'resolvedThreshold'> & { statusColors: Map<number, string> }
+type Metadata = Omit<SearchCatalog, 'filters' | 'users'> & StatusPolicy & { projectName: string }
 
 function fieldValue(value: unknown, type: string) {
   const display = Array.isArray(value) ? value.join(', ') : text(value)
@@ -109,7 +115,8 @@ function normalize(config: Connection, row: RecordValue, meta: Metadata): Issue 
   const parentId = text(parent?.target_id)
   return {
     id, title: text(row.summary) || 'Issue #' + id, url: issueUrl(config, id),
-    status, statusId, statusName: name(row.status) || status, statusColor: text(record(row.status).color),
+    status, statusId, statusName: name(row.status) || status,
+    statusColor: text(record(row.status).color) || meta.statusColors.get(statusId) || '',
     completed: statusId >= meta.resolvedThreshold,
     projectName: name(row.project) || meta.projectName,
     assignee: handler === '0' ? '' : name(row.handler) || label(row.handler, meta.reporters),
@@ -164,7 +171,7 @@ export function createSearch(config: Connection, request: Fetch, backend?: Soap)
     return pending ??= loadSoap(config, request)
   }
 
-  const policies = requestCache<Pick<SearchCatalog, 'statuses' | 'resolvedThreshold'>>()
+  const policies = requestCache<StatusPolicy>()
   const metadata = requestCache<Metadata>()
   const catalogs = requestCache<SearchCatalog>()
   const filters = requestCache<Option[]>()
@@ -184,11 +191,18 @@ export function createSearch(config: Connection, request: Fetch, backend?: Soap)
 
   function policy(project: string) {
     return policies.load(project, async () => {
-      const [statuses, resolvedThreshold] = await Promise.all([
-        setting(project, 'status_enum_string').then(options), threshold(project, 'bug_resolved_status_threshold'),
+      const [entries, resolvedThreshold, colors] = await Promise.all([
+        setting(project, 'status_enum_string').then(enumOptions), threshold(project, 'bug_resolved_status_threshold'),
+        setting(project, 'status_colors').catch(() => undefined).then(record),
       ])
+      const statuses = entries.map(({ id, name }) => ({ id, name }))
       if (!statuses.length || new Set(statuses.map(item => item.id)).size !== statuses.length) throw Error('Invalid MantisBT status list.')
-      return { statuses, resolvedThreshold }
+      const statusColors = new Map<number, string>()
+      for (const { id, rawName } of entries) {
+        const color = text(colors[rawName]).trim()
+        if (/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(color)) statusColors.set(Number(id), color)
+      }
+      return { statuses, resolvedThreshold, statusColors }
     })
   }
 
@@ -218,7 +232,7 @@ export function createSearch(config: Connection, request: Fetch, backend?: Soap)
   async function searchCatalog(project: string): Promise<SearchCatalog> {
     if (!validId(project)) throw Error('Invalid MantisBT project ID.')
     return catalogs.load(project, async () => {
-      const [{ projectName, ...data }, handlers, saved] = await Promise.all([
+      const [{ projectName, statusColors, ...data }, handlers, saved] = await Promise.all([
         details(project), threshold(project, 'handle_bug_threshold').then(access => accounts(project, access)), savedFilters(project),
       ])
       return { ...data, users: handlers, filters: saved }
