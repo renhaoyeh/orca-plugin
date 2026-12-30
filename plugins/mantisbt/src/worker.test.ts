@@ -488,6 +488,7 @@ test('search caches isolate filters and pages, and refresh clears the client and
   const host = mockHost({ capabilities, secrets: { 'connection.v1': JSON.stringify(input) } })
   let clients = 0
   let loads = 0
+  let counts = 0
   const worker = await mountWorker({ default: createWorker(() => {
     clients++
     return {
@@ -496,6 +497,7 @@ test('search caches isolate filters and pages, and refresh clears the client and
         loads++
         return { items: [{ ...detail, title: query.search ?? '' }], next: cursor ? null : '2' }
       },
+      countIssues: async () => ++counts,
       detail: async (_id, options) => {
         assert.equal(options?.includeResolved, true)
         return detail
@@ -511,11 +513,14 @@ test('search caches isolate filters and pages, and refresh clears the client and
     await worker.request('issues.search', { ...first, cursor: '2' })
     assert.equal(loads, 3)
     assert.deepEqual(await worker.request('issues.catalog', { project: '12' }), catalog)
-    assert.equal(await worker.request('issues.count', first), 0)
+    assert.equal(await worker.request('issues.count', first), 1)
+    assert.equal(await worker.request('issues.count', first), 1)
+    assert.equal(await worker.request('issues.count', { ...first, query: { search: 'redirect' } }), 2)
     await worker.request('issues.detail', { id: '42' })
     assert.equal(clients, 1)
     await worker.request('data.refresh')
     await worker.request('issues.search', first)
+    assert.equal(await worker.request('issues.count', first), 3)
     assert.equal(loads, 4)
     assert.equal(clients, 2)
   } finally {

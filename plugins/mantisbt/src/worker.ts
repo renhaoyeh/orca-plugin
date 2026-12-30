@@ -148,6 +148,7 @@ export function createWorker(
     let saving = false
     const maxAge = 2 * 60_000
     const issues = requestCache<Page<Issue>>(maxAge, 24)
+    const issueCounts = requestCache<number>(maxAge, 24)
     const details = requestCache<IssueDetail>(maxAge)
     const subtasks = requestCache<Issue[]>(maxAge)
     const previews = requestCache<string>(30_000, 4)
@@ -170,6 +171,7 @@ export function createWorker(
     function clearRequests() {
       active = undefined
       issues.clear()
+      issueCounts.clear()
       details.clear()
       subtasks.clear()
       previews.clear()
@@ -495,7 +497,8 @@ export function createWorker(
     orca.panels.handle('issues.search', ({ project, cursor, query }) =>
       issues.load(JSON.stringify([project, cursor, query]), async () => (await api()).searchIssues(project, cursor, query)))
     orca.panels.handle('issues.catalog', async ({ project }) => (await api()).searchCatalog(project))
-    orca.panels.handle('issues.count', async ({ project, query }) => (await api()).countIssues(project, query))
+    orca.panels.handle('issues.count', ({ project, query }) =>
+      issueCounts.load(JSON.stringify([project, query]), async () => (await api()).countIssues(project, query)))
     orca.panels.handle('agent.options', async () => {
       if (!orca.grantedCapabilities.includes('agent:launch')) throw Error('Allow Agent launch in this plugin\'s access review first.')
       const workspaceId = await agentWorkspace()
