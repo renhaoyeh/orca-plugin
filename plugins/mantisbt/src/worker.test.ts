@@ -19,6 +19,8 @@ const fake = { addIssueComment: unexpectedComment, editIssueComment: unexpectedC
   issueAssignees: async () => { throw Error('Unexpected assignee lookup') },
   updateAssignee: async () => { throw Error('Unexpected assignment') },
   updateIssueStatus: async () => { throw Error('Unexpected status update') },
+  previewIssueEdit: async () => { throw Error('Unexpected issue edit preview') },
+  updateIssueFields: async () => { throw Error('Unexpected issue update') },
   listAttachments: async () => [], readAttachment: async () => { throw Error('Unexpected attachment request') },
   image: async () => { throw Error('Unexpected image request') }, subtasks: async () => [], projects: async () => ({ items: [], next: null }),
   searchIssues: async () => ({ items: [], next: null }), searchCatalog: async () => catalog,
@@ -295,7 +297,7 @@ test('legacy IDs resolve uniquely and switching to an unlisted host never inheri
   await worker.deactivate()
 })
 
-test('MCP uses the calling workspace selection and refreshes cached issue data after comment writes', async () => {
+test('MCP uses the calling workspace selection and refreshes cached issue data after writes', async () => {
   const workspaces = [
     { id: 'ws-1', path: 'C:/first', hostId: 'local', kind: 'worktree' as const, name: 'First', branch: 'main' },
     { id: 'ws-2', path: 'C:/second', hostId: 'local', kind: 'worktree' as const, name: 'Second', branch: 'main' },
@@ -308,11 +310,12 @@ test('MCP uses the calling workspace selection and refreshes cached issue data a
   let current: (caller: { cwd: string; workspaceId?: string }) => Promise<unknown> = async () => { throw Error('Bridge not started') }
   let mcpApi: () => Promise<MantisClient> = async () => { throw Error('Bridge not started') }
   let notes: IssueDetail['comments'] = detail.comments
+  let title = detail.title
   const worker = await mountWorker({ default: async orca => {
     await createWorker(config => ({
       ...fake, detail: async id => {
         assert.equal(config.token, input.token)
-        return { ...detail, id, comments: notes }
+        return { ...detail, id, title, comments: notes }
       },
       addIssueComment: async ({ issueId, text }) => {
         assert.equal(issueId, '42')
@@ -328,6 +331,11 @@ test('MCP uses the calling workspace selection and refreshes cached issue data a
         assert.equal(issueId, '42')
         notes = notes.filter(note => note.id !== noteId)
         return { status: 'deleted' }
+      },
+      updateIssueFields: async ({ issueId }) => {
+        assert.equal(issueId, '42')
+        title = 'Edited summary'
+        return { issue_id: issueId, status: 'updated', fields: ['summary'] }
       },
     }), undefined, undefined, async (api, currentIssue) => {
       mcpApi = api
@@ -354,11 +362,15 @@ test('MCP uses the calling workspace selection and refreshes cached issue data a
   assert.equal((await worker.request('issues.detail', { id: '42' })).comments.at(-1)?.text, 'Edited result')
   await (await mcpApi()).deleteIssueComment({ issueId: '42', noteId: '2' })
   assert.deepEqual((await worker.request('issues.detail', { id: '42' })).comments, detail.comments)
+  const edit = { issueId: '42', fields: { summary: 'Edited summary' }, revision: 'test-revision', signal: new AbortController().signal }
+  await (await mcpApi()).updateIssueFields(edit)
+  assert.equal((await worker.request('issues.detail', { id: '42' })).title, 'Edited summary')
   const beforeConnectionChange = await mcpApi()
   await worker.request('issues.selection.save', { ...selection, id: null })
   assert.equal(await current(caller), null)
   await worker.request('connection.save', { ...input, token: 'replacement-token' })
   await assert.rejects(beforeConnectionChange.deleteIssueComment({ issueId: '42', noteId: '2' }), /connection changed/)
+  await assert.rejects(beforeConnectionChange.updateIssueFields(edit), /connection changed/)
   await worker.deactivate()
 })
 test('macOS MCP matches a physical cwd to the local workspace alias', async () => {

@@ -15,6 +15,8 @@ description: 修完 Bug 後，使用者呼叫此技能或要求將修正結果�
 
 ## 依專案表單代填
 
+如果使用者只要求編輯欄位，或工單已達目標狀態而只需補填欄位，用 `update_issue` 傳 `issue_id` 和 `fields`。例如只補已修正版本就傳 `fields: { "fixed_in_version": "next" }`。用 `list_project_fields` 核對版本選項及自訂欄位 ID，並用 `cf_<id>` 填自訂欄位。Orca 會在寫入前顯示欄位差異並要求確認。成功後以 `get_issue` 回讀。
+
 用 `list_issue_statuses` 找到目標狀態的 ID，再呼叫 `get_issue_transition` 取得這張單的 `revision` 和 `fields`。已達目標狀態時，先回讀現有資料，避免為了補欄位來回切換狀態。
 
 依這次表單的欄位和選項判斷，保留適用的預設值。優先補齊 `needs_input` 的欄位。長清單用相同的 `issue_id`、`status_id` 加上 `field_key` 和 `query` 搜尋，必要時用欄位的 `next_page` 繼續查。核對時顯示 `label`，寫入選項完整的 `value`，保留前導零與排序前綴。

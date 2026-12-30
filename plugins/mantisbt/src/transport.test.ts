@@ -3,6 +3,137 @@ import assert from 'node:assert/strict'
 import { client, connection, normalizeServer } from './transport.ts'
 const saved = { url: 'https://mantis.example.test', token: 'test-only-token' }
 const response = (body: unknown) => new Response(JSON.stringify(body))
+
+test('an independent fixed version edit reviews the diff, conditionally patches only the version and verifies with GET', async () => {
+  const version = { id: 17, name: 'next' }
+  let issue: Record<string, unknown> = { id: 42, project: { id: 12 }, summary: 'Title', status: { id: 10 },
+    handler: { id: 7 }, description: 'Keep me', fixed_in_version: { id: 7, name: 'previous' } }
+  const methods: string[] = []
+  const api = client(saved, async (url, init) => {
+    if (url.endsWith('/projects/12')) return response({ projects: [{ id: 12, versions: [version] }] })
+    assert.ok(url.endsWith('/issues/42'))
+    methods.push(String(init.method))
+    if (init.method === 'PATCH') {
+      assert.equal(new Headers(init.headers).get('If-Match'), 'original')
+      assert.deepEqual(JSON.parse(String(init.body)), { fixed_in_version: { id: 17 } })
+      issue = { ...issue, fixed_in_version: version }
+      return new Response(null, { status: 204 })
+    }
+    return Response.json({ issues: [issue] }, { headers: { ETag: 'original' } })
+  })
+  const input = { issueId: '42', fields: { fixed_in_version: 'next' } }
+  const preview = await api.previewIssueEdit(input)
+  assert.equal(preview.title, 'Title')
+  assert.deepEqual(preview.changes, [{ field: 'fixed_in_version', label: 'Fixed in Version', before: 'previous', after: 'next' }])
+  assert.deepEqual(await api.updateIssueFields({ ...input, revision: preview.revision, signal: new AbortController().signal }),
+    { issue_id: '42', status: 'updated', fields: ['fixed_in_version'] })
+  assert.deepEqual(methods, ['GET', 'GET', 'PATCH', 'GET'])
+  assert.equal(issue.description, 'Keep me')
+})
+
+test('standalone enums, date and custom fields are validated and encoded using the 2.18 API forms', async () => {
+  const custom = (id: number, value: string) => ({ field: { id }, value })
+  let issue = { id: 42, project: { id: 12 }, summary: 'Title', status: { id: 10 }, resolution: { id: 10 },
+    due_date: '2026-12-29T00:00:00+00:00', additional_information: 'old', custom_fields: [custom(5, ''), custom(6, ''), custom(99, 'keep')] }
+  let writes = 0
+  const api = client(saved, async (url, init) => {
+    const path = new URL(url)
+    if (path.pathname.endsWith('/config')) {
+      const option = path.searchParams.get('option')
+      return response({ configs: [{ option, value: option === 'resolution_enum_string'
+        ? [{ id: 10, name: 'open' }, { id: 20, name: 'fixed', label: 'Fixed' }]
+        : 50 }] })
+    }
+    if (path.pathname.endsWith('/projects/12')) {
+      return response({ projects: [{ id: 12, access_level: { id: 55 }, custom_fields: [
+        { id: 5, name: 'Platforms', type: 'checkbox', possible_values: 'Windows|macOS', access_level_rw: { id: 25 }, require_update: true },
+        { id: 6, name: 'Verified Date', type: 'date' },
+      ] }] })
+    }
+    if (init.method === 'PATCH') {
+      writes++
+      assert.deepEqual(JSON.parse(String(init.body)), {
+        resolution: { id: 20 }, additional_information: '', due_date: null,
+        custom_fields: [{ field: { id: 5 }, value: 'Windows|macOS' }, { field: { id: 6 }, value: '1798588800' }],
+      })
+      issue = { ...issue, resolution: { id: 20 }, additional_information: '', due_date: '',
+        custom_fields: [custom(5, 'Windows|macOS'), custom(6, '1798588800'), custom(99, 'keep')] }
+    }
+    return Response.json({ issues: [issue] }, { headers: { ETag: 'original' } })
+  })
+  const input = { issueId: '42', fields: {
+    resolution: 'Fixed', additional_information: null, due_date: null, cf_5: ['Windows', 'macOS'], cf_6: '2026-12-30',
+  } }
+  const preview = await api.previewIssueEdit(input)
+  assert.equal(preview.changes.find(change => change.field === 'cf_6')?.after, '2026-12-30T00:00:00Z')
+  await api.updateIssueFields({ ...input, revision: preview.revision, signal: new AbortController().signal })
+  for (const [fields, message] of [
+    [{ resolution: 999 }, /Invalid value/],
+    [{ cf_5: ['Linux'] }, /Invalid value/],
+    [{ cf_5: [] }, /required on update/],
+    [{ cf_5: null }, /required on update/],
+    [{ cf_6: '2026-02-30' }, /Invalid value/],
+    [{ due_date: '2026-02-30' }, /Invalid value/],
+    [{ status: 20 }, /unavailable/],
+    [{ summary: { text: 'arbitrary JSON' } }, /Invalid value/],
+  ] satisfies [unknown, RegExp][]) {
+    await assert.rejects(api.previewIssueEdit({ issueId: '42', fields }), message)
+  }
+  assert.equal(writes, 1)
+})
+
+test('generic editing rejects changed reviews, sends no second PATCH, and detects readback status and value mismatches', async () => {
+  const input = { issueId: '42', fields: { summary: 'new summary' } }
+  const signal = new AbortController().signal
+  for (const cause of ['stale', 'tampered', 'missing ETag', 'conflict', 'unauthorized', 'status', 'value']) {
+    const issue = { id: 42, project: { id: 12 }, summary: 'Title', status: { id: 10 }, description: 'Original description' }
+    let writes = 0
+    const api = client(saved, async (_url, init) => {
+      if (init.method === 'PATCH') {
+        writes++
+        if (cause === 'conflict') return new Response(null, { status: 412 })
+        if (cause === 'unauthorized') return new Response(null, { status: 401 })
+        if (cause === 'status') {
+          issue.summary = 'new summary'
+          issue.status.id = 20
+        }
+        return new Response(null, { status: 204 })
+      }
+      return Response.json({ issues: [issue] }, { headers: cause === 'missing ETag' ? {} : { ETag: 'original' } })
+    })
+    if (cause === 'missing ETag') {
+      await assert.rejects(api.previewIssueEdit(input), /ETag/)
+      assert.equal(writes, 0)
+      continue
+    }
+    const { revision } = await api.previewIssueEdit(input)
+    if (cause === 'stale') issue.description = 'Concurrent edit'
+    const target = cause === 'tampered' ? { ...input, fields: { summary: 'unreviewed' } } : input
+    await assert.rejects(api.updateIssueFields({ ...target, revision, signal }), /changed|verify|denied/)
+    assert.equal(writes, cause === 'stale' || cause === 'tampered' ? 0 : 1, cause)
+  }
+})
+
+test('a 2.18 version clear or an edit that would drop a visible due date stops before PATCH', async () => {
+  let writes = 0
+  const api = client(saved, async (url, init) => {
+    if (init.method === 'PATCH') writes++
+    if (url.endsWith('/projects/12')) return response({ projects: [{ id: 12, access_level: { id: 55 } }] })
+    if (url.includes('/config?')) return response({ configs: [{ option: 'due_date_update_threshold', value: 70 }] })
+    return Response.json({ issues: [{ id: 42, project: { id: 12 }, summary: 'Title', status: { id: 10 },
+      due_date: '2026-12-29T00:00:00Z' }] }, { headers: { ETag: 'original' } })
+  })
+  await assert.rejects(api.previewIssueEdit({ issueId: '42', fields: { summary: 'new summary' } }), /cannot preserve/)
+  const noDueDate = client(saved, async (url, init) => {
+    if (init.method === 'PATCH') writes++
+    if (url.endsWith('/projects/12')) return response({ projects: [{ id: 12 }] })
+    return Response.json({ issues: [{ id: 42, project: { id: 12 }, summary: 'Title', status: { id: 10 },
+      version: { id: 3, name: 'current' } }] }, { headers: { ETag: 'original' } })
+  })
+  await assert.rejects(noDueDate.previewIssueEdit({ issueId: '42', fields: { version: null } }), /cannot clear/)
+  assert.equal(writes, 0)
+})
+
 test('status changes reject stale previews before loading the form', async () => {
   const changes: RequestInit[] = []
   const issue = { id: 42, project: { id: 12 }, status: { id: 10 } }

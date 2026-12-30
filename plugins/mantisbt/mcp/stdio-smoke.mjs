@@ -113,7 +113,7 @@ test('project resolution settings apply on resolve and on close below the fixed 
   await assert.rejects(form(80), /Inconsistent MantisBT resolution list/)
 })
 
-test('Orca launch command reads sidebar state and manages issue status, assignees and comments through the MCP bridge', { timeout: 15_000 }, async t => {
+test('Orca launch command reads sidebar state and edits issues through the MCP bridge', { timeout: 15_000 }, async t => {
   const token = 'local-fixture-token&<test'
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
   const screenshot = { id: 71, filename: 'QA.png', content_type: 'image/png', size: Buffer.from(png, 'base64').length }
@@ -132,6 +132,7 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   const soapPath = '/api/soap/mantisconnect.php'
   const soapBodies = []
   const projectUsers = [account]
+  const versions = [{ id: 1, name: '2.1' }, { id: 2, name: 'next' }]
   const statuses = [{ id: 10, name: 'new', label: 'New' }, { id: 80, name: 'resolved', label: 'Resolved' }]
   const settings = { status_enum_string: statuses, handle_bug_threshold: 40, bug_resolved_status_threshold: 80,
     bug_closed_status_threshold: 90, priority_enum_string: '30:normal', severity_enum_string: '50:minor',
@@ -189,14 +190,23 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
           issue.status = status
           if (body.resolution) issue.resolution = body.resolution
           if (body.custom_fields) issue.custom_fields = body.custom_fields
-          if (body.fixed_in_version) issue.fixed_in_version = body.fixed_in_version
           if (body.notes) issue.notes.push({ id: 3, ...body.notes[0] })
+        } else if (body.custom_fields) {
+          const fields = new Map((issue.custom_fields ?? []).map(entry => [entry.field.id, entry]))
+          for (const entry of body.custom_fields) fields.set(entry.field.id, entry)
+          issue.custom_fields = [...fields.values()]
         }
+        if (body.fixed_in_version) {
+          const version = versions.find(({ id, name }) => id === body.fixed_in_version.id || name === body.fixed_in_version.name)
+          if (!version) return response.writeHead(400).end()
+          issue.fixed_in_version = version
+        }
+        if (body.description !== undefined) issue.description = body.description
         if (body.handler) {
           if (body.handler.id === 0) delete issue.handler
           else if (body.handler.id === account.id) issue.handler = account
           else return response.writeHead(400).end()
-        } else if (!body.status) {
+        } else if (!body.status && body.notes) {
           const [edit] = body.notes
           const note = issue.notes.find(note => note.id === edit.id)
           if (!note) return response.writeHead(404).end()
@@ -230,7 +240,7 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
       ] },
       '/api/rest/config': { configs: [{ option, value: settings[option] }] },
       '/api/rest/projects/12': { projects: [{ id: 12, name: 'Demo', categories: [{ name: 'Web' }],
-        versions: [{ version: '2.1' }],
+        versions,
         custom_fields: [{ field: { id: 3, name: 'Release' },
           possible_values: Array.from({ length: 31 }, (_, i) => 'R' + i).join('|') },
           { field: { id: 128, name: '驗證結果' }, type: { name: 'enum' }, require_update: true,
@@ -738,6 +748,48 @@ test('Orca launch command reads sidebar state and manages issue status, assignee
   assert.ok(requests.some(request => request.method === 'GET' && request.path === '/api/rest/users/me'))
   assert.deepEqual(edits, [7, 0, 7, 0, 7].map(id => ({ body: { handler: { id } }, ifMatch: issueEtag })))
   assert.equal(issue.status.id, 80)
+
+  edits.length = 0
+  delete issue.fixed_in_version
+  const editVersion = { issue_id: 42, fields: { fixed_in_version: 'next' } }
+  assert.equal((await unsupported.callTool({ name: 'update_issue', arguments: editVersion })).isError, true)
+  for (const args of [
+    { ...editVersion, status_id: 10 },
+    { ...editVersion, assignee_id: null },
+    { ...editVersion, fields: {} },
+    { ...editVersion, fields: { id: 43 } },
+  ]) {
+    assert.equal((await client.callTool({ name: 'update_issue', arguments: args })).isError, true)
+  }
+  respond = ({ message }) => {
+    assert.match(message, /#42.*Login redirect/)
+    assert.match(message, /→.*next/)
+    assert.deepEqual(edits, [])
+    return { action: 'accept', content: { confirm: false } }
+  }
+  assert.deepEqual(await callTool('update_issue', editVersion), { issue_id: '42', updated: false })
+  respond = () => {
+    issue.fixed_in_version = { name: 'next' }
+    return { action: 'accept', content: { confirm: true } }
+  }
+  assert.equal((await client.callTool({ name: 'update_issue', arguments: editVersion })).isError, true)
+  assert.deepEqual(edits, [])
+  delete issue.fixed_in_version
+  respond = () => ({ action: 'accept', content: { confirm: true } })
+  assert.deepEqual(await callTool('update_issue', editVersion), {
+    issue_id: '42', status: 'updated', fields: ['fixed_in_version'],
+  })
+  assert.deepEqual(edits, [{ body: { fixed_in_version: { id: 2 } }, ifMatch: issueEtag }])
+  assert.equal(issue.status.id, 80)
+  assert.equal(issue.handler.id, 7)
+  assert.deepEqual(await callTool('update_issue', {
+    issue_id: 42, fields: { description: 'Revised description.', cf_318: 'Verified independently' },
+  }), { issue_id: '42', status: 'updated', fields: ['cf_318', 'description'] })
+  assert.deepEqual(edits[1], { body: { description: 'Revised description.',
+    custom_fields: [{ field: { id: 318 }, value: 'Verified independently' }] }, ifMatch: issueEtag })
+  assert.equal(issue.custom_fields.find(({ field }) => field.id === 165).value, 'Member 61')
+  assert.equal(issue.status.id, 80)
+  assert.equal((await callTool('get_issue', { issue_id: 42 })).fixedVersion, 'next')
 
   selected = { ...detail, url: 'https://another-mantis.example/view.php?id=42' }
   const wrongServer = await client.callTool({ name: 'add_issue_comment', arguments: { text: 'Wrong server' } })

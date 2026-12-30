@@ -116,6 +116,7 @@ async function workspaceSnapshot(orca: OrcaWorkerApi, row: Workspace) {
 export type MantisClient = Pick<ReturnType<typeof mantisClient>,
   'listAttachments' | 'readAttachment' | 'transitionForm' |
   'addIssueComment' | 'editIssueComment' | 'deleteIssueComment' | 'issueStatuses' | 'updateIssueStatus' |
+  'previewIssueEdit' | 'updateIssueFields' |
   'issueAssignees' | 'updateAssignee' | 'searchIssues' | 'countIssues' | 'searchCatalog' | 'savedFilters'> & {
   image(issueId: string, fileId: string): Promise<string>
   projects(cursor: null, query: string): Promise<Page<Project>>
@@ -535,6 +536,10 @@ export function createWorker(
           async updateIssueStatus(input) {
             await checkConnection()
             return mantis.updateIssueStatus(input).finally(clearRequests)
+          },
+          async updateIssueFields(input) {
+            await checkConnection()
+            return mantis.updateIssueFields(input).finally(clearRequests)
           },
           addIssueComment: input => mantis.addIssueComment(input).finally(clearRequests),
           editIssueComment: input => mantis.editIssueComment(input).finally(clearRequests),

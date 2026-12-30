@@ -64,6 +64,8 @@ export function mantisClient(config: Connection, request: Fetch = fetch) {
     updateAssignee: transport.updateAssignee,
     issueStatuses: (issueId: string) => transport.issueStatuses(id(issueId)),
     updateIssueStatus: transport.updateIssueStatus,
+    previewIssueEdit: transport.previewIssueEdit,
+    updateIssueFields: transport.updateIssueFields,
     transitionForm: transport.transitionForm,
     async addIssueComment({ issueId, text, expectedIssueUrl, files }: { issueId: string; text: string; expectedIssueUrl?: string; files?: CommentFile[] }) {
       if (expectedIssueUrl !== undefined && expectedIssueUrl !== source.issueUrl(config, issueId)) {

@@ -1,21 +1,24 @@
+import { createHash } from 'node:crypto'
 import { isRecord, record } from './json.ts'
 import { parseConfig, parseFiles, parseIssues, parseProjects } from './schema.ts'
 import type { ResourceId } from './schema.ts'
 import { commentFilesUncertain, type CommentFile } from './protocol.ts'
 import { buildTransition, transitionPatch, matchesTransition, type TransitionInput, type TransitionPatch, type TransitionTarget } from './transition.ts'
+import { buildIssueEdit, editMetadata, readEditFields, type IssueEditInput, type IssueFieldsPatch } from './issue-edit.ts'
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>
 type Query = Record<string, string | number | boolean | null | undefined>
 type Operation =
-  | { method: 'GET' }
+  | { method: 'GET'; signal?: AbortSignal }
   | { method: 'POST'; body: { text: string; files?: CommentFile[] }; uncertain: string }
-  | { method: 'PATCH'; body: PatchBody; etag: string | null; uncertain: string; signal?: AbortSignal }
+  | { method: 'PATCH'; body: PatchBody; etag: string | null; uncertain: string; signal?: AbortSignal; once?: true }
   | { method: 'DELETE'; uncertain: string; signal?: AbortSignal }
 type CommentTarget = { issueId: string; noteId: string }
 type PatchBody =
   | { notes: [{ id: number; text: string; view_state: { id: 10 | 50 } }] }
   | TransitionPatch
   | { handler: { id: number } }
+  | IssueFieldsPatch
 type AssigneeChange = {
   issueId: string
   projectId: string
@@ -93,7 +96,7 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
     }
     let response = await send()
     if (!bearer && (response.status === 401 || (method === 'GET' && response.status === 403)) &&
-        !(operation.method === 'PATCH' && 'status' in operation.body)) {
+        !(operation.method === 'PATCH' && (operation.once || 'status' in operation.body))) {
       await response.body?.cancel()
       bearer = true
       response = await send()
@@ -119,7 +122,7 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
       if (response.status === 429) throw Error('API rate limit reached. Wait before refreshing.')
       if (response.status === 412 && method === 'PATCH') throw Error('The issue changed. Read it before trying again.')
       if (response.status >= 300 && response.status < 400) throw Error('The API redirected the request. Enter the final server URL; tokens are never forwarded to redirects.')
-      if (operation.method === 'PATCH' && 'status' in operation.body) throw Error(operation.uncertain)
+      if (operation.method === 'PATCH' && (operation.once || 'status' in operation.body)) throw Error(operation.uncertain)
       if ('uncertain' in operation && response.status >= 500) throw Error(operation.uncertain)
       throw Error(`API request failed (${response.status}).`)
     }
@@ -131,8 +134,8 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
     if (!issue) throw Error('Could not read the MantisBT issue.')
     return { issue, etag: response.headers.get('etag') }
   }
-  async function projectSetting(projectId: string, option: string) {
-    const settings = await request('/config', { option, project_id: projectId })
+  async function projectSetting(projectId: string, option: string, signal?: AbortSignal) {
+    const settings = await request('/config', { option, project_id: projectId }, { method: 'GET', signal })
     return parseConfig(await readJson(settings, 4)).configs?.find(item => item.option === option)?.value
   }
   async function statusSnapshot(issueId: string) {
@@ -146,19 +149,16 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
     const preview = { issue_id: issueId, project_id: projectId, title: issue.summary ?? '', current, statuses }
     return { preview, etag, issue }
   }
-  async function currentAccount() {
-    return account(await readJson(await request('/users/me', {}), 4))
+  async function currentAccount(signal?: AbortSignal) {
+    return account(await readJson(await request('/users/me', {}, { method: 'GET', signal }), 4))
   }
-  async function assigneeSnapshot(issueId: string, snapshot?: Awaited<ReturnType<typeof issueSnapshot>>) {
+  async function projectUsers(projectId: string, access: number, me: Awaited<ReturnType<typeof currentAccount>>, signal?: AbortSignal) {
     const { projectUsersRequest, projectUsersResponse } = await import('../mcp/soap.ts')
-    const { issue, etag } = snapshot ?? await issueSnapshot(issueId)
-    const projectId = String(issue.project.id)
-    const access = Number(await projectSetting(projectId, 'handle_bug_threshold'))
-    if (!Number.isSafeInteger(access) || access < 1) throw Error('MantisBT did not provide a valid assignment threshold.')
-    const me = await currentAccount()
     const endpoint = config.url + '/api/soap/mantisconnect.php'
+    signal?.throwIfAborted()
+    const deadline = AbortSignal.timeout(12000)
     const response = await fetcher(endpoint, {
-      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(12000),
+      method: 'POST', redirect: 'manual', signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
       headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: `"${endpoint}/mc_project_get_users"` },
       body: projectUsersRequest({ username: me.name, token: config.token, projectId, access }),
     }).catch(() => { throw Error('Could not reach the MantisBT SOAP API.') })
@@ -166,9 +166,52 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
       await response.body?.cancel()
       throw Error(`MantisBT SOAP project user lookup failed (${response.status}).`)
     }
-    const users = projectUsersResponse(await readText(response, 12))
+    return projectUsersResponse(await readText(response, 12))
+  }
+  async function assigneeSnapshot(issueId: string, snapshot?: Awaited<ReturnType<typeof issueSnapshot>>) {
+    const { issue, etag } = snapshot ?? await issueSnapshot(issueId)
+    const projectId = String(issue.project.id)
+    const access = Number(await projectSetting(projectId, 'handle_bug_threshold'))
+    if (!Number.isSafeInteger(access) || access < 1) throw Error('MantisBT did not provide a valid assignment threshold.')
+    const me = await currentAccount()
+    const users = await projectUsers(projectId, access, me)
     const current = issue.handler?.id ? account(issue.handler) : null
     return { projectId, title: issue.summary ?? '', current, users, etag, me }
+  }
+  async function editIssueSnapshot(issueId: string, signal?: AbortSignal) {
+    if (!/^[1-9]\d*$/.test(issueId) || !Number.isSafeInteger(Number(issueId))) throw Error('Invalid MantisBT issue ID.')
+    const response = await request(`/issues/${id(issueId)}`, {}, { method: 'GET', signal })
+    const { issues } = await readJson(response, 4)
+    const raw = Array.isArray(issues) ? issues.find(item => String(record(item).id) === issueId) : undefined
+    const issue = record(raw)
+    const projectId = String(record(issue.project).id)
+    const statusId = Number(record(issue.status).id)
+    if (!/^[1-9]\d*$/.test(projectId) || !Number.isSafeInteger(Number(projectId)) ||
+        !Number.isSafeInteger(statusId) || statusId <= 0 || typeof issue.summary !== 'string') {
+      throw Error('Could not read the current MantisBT issue.')
+    }
+    return { issue, projectId, statusId, title: issue.summary, etag: response.headers.get('etag') }
+  }
+  async function issueEditContext({ issueId, fields }: IssueEditInput, signal?: AbortSignal) {
+    const input = readEditFields(fields)
+    const snapshot = await editIssueSnapshot(issueId, signal)
+    const { issue, projectId, title, etag } = snapshot
+    if (!etag || etag === '*') throw Error('MantisBT did not provide an issue ETag. No changes were sent.')
+    const metadata = editMetadata(input, issue)
+    const [project, settings, reporters] = await Promise.all([
+      metadata.project ? request(`/projects/${id(projectId)}`, {}, { method: 'GET', signal }).then(async response => {
+        const data = await readJson(response, 12)
+        const project = record(Array.isArray(data.projects) ? data.projects.find(item => String(record(item).id) === projectId) : data.project)
+        if (String(project.id) !== projectId) throw Error('Could not read the MantisBT issue project.')
+        return project
+      }) : {},
+      Promise.all(metadata.settings.map(async option => [option, await projectSetting(projectId, option, signal)] satisfies [string, unknown])),
+      metadata.reporters ? currentAccount(signal).then(me => projectUsers(projectId, 0, me, signal)) : [],
+    ])
+    const plan = buildIssueEdit(input, issue, { project, settings: new Map(settings), reporters })
+    const revision = createHash('sha256')
+      .update(JSON.stringify([config.url, issueId, etag, issue, plan.patch, plan.changes])).digest('hex')
+    return { snapshot, etag, plan, preview: { issue_id: issueId, title, revision, changes: plan.changes } }
   }
   async function transitionContext({ issueId, projectId, statusId, previousStatusId }: TransitionTarget) {
     const snapshot = await statusSnapshot(issueId)
@@ -197,6 +240,28 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
     return { ...context, resolution: { fixed, options } }
   }
   return {
+    async previewIssueEdit(input: IssueEditInput) {
+      return (await issueEditContext(input)).preview
+    },
+    async updateIssueFields(input: IssueEditInput & { revision: string; signal: AbortSignal }): Promise<{ issue_id: string; status: 'updated'; fields: string[] }> {
+      const { issueId, revision, signal } = input
+      signal.throwIfAborted()
+      if (!/^[a-f0-9]{64}$/.test(revision)) throw Error('Invalid MantisBT issue edit revision. Review the issue again.')
+      const { snapshot, etag, plan, preview } = await issueEditContext(input, signal)
+      if (revision !== preview.revision) throw Error('The issue or edit changed. Review the issue again.')
+      if (!plan.changes.length) throw Error('The MantisBT issue already has these values.')
+      const uncertain = 'Could not verify the issue edit. Some fields may have changed. Read the issue before trying again.'
+      const response = await request(`/issues/${id(issueId)}`, {}, {
+        method: 'PATCH', body: plan.patch, etag, signal, once: true, uncertain,
+      })
+      const updated = await Promise.resolve(response.body?.cancel())
+        .then(() => editIssueSnapshot(issueId, signal)).catch(() => undefined)
+      if (!updated || updated.projectId !== snapshot.projectId || updated.statusId !== snapshot.statusId ||
+          String(record(updated.issue.handler).id ?? 0) !== String(record(snapshot.issue.handler).id ?? 0) ||
+          (!Object.hasOwn(plan.patch, 'due_date') && updated.issue.due_date !== snapshot.issue.due_date) ||
+          !plan.matches(updated.issue)) throw Error(uncertain)
+      return { issue_id: issueId, status: 'updated', fields: plan.changes.map(change => change.field) }
+    },
     issueAssignees: assigneeSnapshot,
     async updateAssignee({ issueId, projectId, previousId, targetId, signal }: AssigneeChange) {
       signal.throwIfAborted()

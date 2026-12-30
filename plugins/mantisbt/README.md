@@ -5,7 +5,7 @@ widget headers, issue table, and activities use herdr-zed's MantisBT styling
 adapted for the sidebar width. Requires Orca 1.4.276+.
 
 The plugin supports **MantisBT 2.18.0** for browsing issues, managing comments,
-and changing issue status and assignment. Search and assignee lookup require
+and editing issues. Search and assignee lookup require
 MantisConnect at `/api/soap/mantisconnect.php`. The plugin reads the project's
 `handle_bug_threshold` over REST and passes it to the SOAP method
 `mc_project_get_users` to find eligible users. Assignment changes use REST.
@@ -117,7 +117,7 @@ opens connection settings on first use.
   that workspace, server and project. Returning to the list clears that selection.
   Issue details show the ID, status, and assignee as read-only fields in the sidebar
   and editor. Use **Open original** to open the issue in the browser. MCP tools
-  support status and assignment changes. Use **Field display** to enable hidden fields.
+  support field edits, status changes and assignment. Use **Field display** to enable hidden fields.
 - Use **Add comment** under **Activities** to post as the connected account.
   Choose attachment files in the comment dialog to send them with the comment.
   Orca accepts up to 10 files totaling 8 MiB. The server may enforce lower limits.
@@ -224,7 +224,22 @@ worker. The worker passes only tool results back to the Agent.
   without opening a prompt or writing changes. Each field includes its key, type,
   suggested value and `needs_input` flag. For long choice lists, pass `field_key`
   and a name or login in `query`, or follow that field's `next_page` as `page`.
-- `update_issue` changes status or performs a standalone assignment. Always provide `issue_id`.
+- `update_issue` edits fields, changes status or changes assignment. Always provide `issue_id`.
+  - To edit fields without changing status, pass `fields` with the keys and values
+    you want to change. For example, `{"issue_id":101826,"fields":{"fixed_in_version":"next"}}`
+    updates only the fixed version. Orca shows the before and after values for approval,
+    checks for changes made during review, and verifies the fields after saving.
+  - Field keys include `summary`, `description`, `steps_to_reproduce`,
+    `additional_information`, `category`, `version`, `fixed_in_version`,
+    `target_version`, `reporter`, `priority`, `severity`, `reproducibility`,
+    `resolution`, `projection`, `eta`, `view_state`, `os`, `os_build`,
+    `platform`, `build`, `sticky`, `due_date`, and `cf_<id>` for custom fields.
+    Use exact project values from `list_project_fields` where available. Pass multiple
+    selections for a custom field as an array of strings. Send dates as `YYYY-MM-DD`
+    for midnight UTC or provide an ISO 8601 timestamp with a time zone. Use `null`
+    to clear optional text, dates, or custom fields. MantisBT applies the connected
+    account's permissions. In MantisBT 2.18, clearing a version requires the web
+    editor. Status and assignee have their own arguments below.
   - For a known status, the Agent reads the issue and transition fields. It can
     suggest a classification and draft required explanations using the user's
     instructions, issue facts and verified work. Leave uncertain values out.
@@ -268,7 +283,7 @@ worker. The worker passes only tool results back to the Agent.
     standalone assignment checkbox allow 40 seconds. The client may time out sooner.
     The tool returns `updated: false` if
     you decline or cancel. On success, it returns `status: "updated"`, `issue_id`,
-    and the new `status_id` or `assignee_id`.
+    and either the edited `fields`, new `status_id`, or new `assignee_id`.
 - `add_issue_comment` posts `text` as the connected MantisBT account. Omit `issue_id` to
   use the selected issue in the Agent's workspace, or provide it to target a specific issue.
   MantisBT applies the account's permissions and the server's default comment visibility.
