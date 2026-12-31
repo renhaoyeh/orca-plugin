@@ -321,14 +321,18 @@ test('Orca launch command reads sidebar state and edits issues through the MCP b
   const { tools } = await client.listTools()
   assert.deepEqual(tools.map(tool => tool.name), [
     'get_current_issue', 'list_projects', 'list_issues', 'count_issues', 'list_filters', 'list_project_fields',
-    'get_issue', 'list_issue_attachments', 'read_issue_attachment', 'list_issue_statuses', 'list_issue_assignees',
+    'get_issue', 'add_issue_relationship', 'delete_issue_relationship',
+    'list_issue_attachments', 'read_issue_attachment', 'list_issue_statuses', 'list_issue_assignees',
     'get_issue_transition', 'update_issue', 'add_issue_comment', 'edit_issue_comment', 'delete_issue_comment',
   ])
-  assert.ok(tools.slice(0, 12).every(tool => tool.annotations.readOnlyHint))
-  for (const tool of tools.slice(12)) {
-    assert.equal(tool.annotations.readOnlyHint, false)
-    assert.equal(tool.annotations.destructiveHint, tool.name !== 'add_issue_comment')
-    assert.equal(tool.annotations.idempotentHint, false)
+  const writes = new Set(['add_issue_relationship', 'delete_issue_relationship', 'update_issue',
+    'add_issue_comment', 'edit_issue_comment', 'delete_issue_comment'])
+  for (const tool of tools) {
+    assert.equal(tool.annotations.readOnlyHint, !writes.has(tool.name))
+    if (writes.has(tool.name)) {
+      assert.equal(tool.annotations.destructiveHint, tool.name !== 'add_issue_comment')
+      assert.equal(tool.annotations.idempotentHint, false)
+    }
   }
 
   async function callTool(name, args) {

@@ -4,7 +4,7 @@ import type { CommentFile } from './protocol.ts'
 import { createSearch } from './search.ts'
 type DetailRow = NonNullable<Awaited<ReturnType<typeof source.taskDetails>>>
 type ChildRow = Awaited<ReturnType<typeof source.openSubtasks>>[number]
-type IssueRow = Omit<ChildRow, 'parent'> & Pick<Partial<DetailRow>, 'notes' | 'comments' | 'narrative' | 'reproductionSteps' | 'attachments' | 'history'> & { parent: ChildRow['parent'] | DetailRow['parent'] }
+type IssueRow = Omit<ChildRow, 'parent'> & Pick<Partial<DetailRow>, 'notes' | 'comments' | 'narrative' | 'reproductionSteps' | 'attachments' | 'history' | 'relationships'> & { parent: ChildRow['parent'] | DetailRow['parent'] }
 import * as source from './source.ts'
 import * as api from './transport.ts'
 const id = (value: ResourceId) => { if (!/^\d+$/.test(String(value))) throw Error('Invalid MantisBT ID.'); return String(value) }
@@ -24,7 +24,7 @@ const attachmentList = (attachments?: Attachment[]) => validFiles(attachments).m
   at: file.created_at || file.date_submitted || null, authorId: String(file.reporter?.id ?? file.user_id ?? ''),
   author: file.reporter?.real_name || file.reporter?.name || (file.user_id ? `User ${file.user_id}` : '') }))
 function issue(item: IssueRow) {
-  const { gid, name, notes, comments, customFields, parent, narrative, reproductionSteps, attachments, history, ...metadata } = item
+  const { gid, name, notes, comments, customFields, parent, narrative, reproductionSteps, attachments, history, relationships, ...metadata } = item
   return { ...metadata, id: gid, title: name, status: item.section, assignee: item.assignee || '', due: item.due || '',
     customFields: (customFields || []).map(field => ({ id: field.gid, name: field.name, type: field.type, displayValue: field.displayValue })),
     parent: parent ? { id: parent.gid, title: parent.name } : null }
@@ -75,6 +75,8 @@ export function mantisClient(config: Connection, request: Fetch = fetch) {
     },
     editIssueComment: transport.editIssueComment,
     deleteIssueComment: transport.deleteIssueComment,
+    addIssueRelationship: transport.addIssueRelationship,
+    deleteIssueRelationship: transport.deleteIssueRelationship,
     async listAttachments(issueId: string) {
       return Array.from((await issueAttachments(issueId)).values(), ({ file, noteId }) => ({
         id: String(file.id), name: file.filename, size: file.size, content_type: attachmentMime(file), note_id: noteId,
@@ -112,7 +114,7 @@ export function mantisClient(config: Connection, request: Fetch = fetch) {
       const comments = item.comments || []
       const attachments = attachmentList(item.attachments)
       const { description, steps, additionalInformation } = item.narrative
-      return { ...issue(item), projectId: item.projects[0], description: item.notes.slice(0, maxDetailTextLength), reproductionSteps: item.reproductionSteps, history: item.history, commentsError: '',
+      return { ...issue(item), projectId: item.projects[0], description: item.notes.slice(0, maxDetailTextLength), reproductionSteps: item.reproductionSteps, history: item.history, ...(item.relationships && { relationships: item.relationships }), commentsError: '',
         narrative: {
           description: description.slice(0, maxDetailTextLength),
           steps: steps.slice(0, maxDetailTextLength),

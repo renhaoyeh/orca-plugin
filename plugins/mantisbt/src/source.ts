@@ -1,6 +1,6 @@
 // Tasks source projection: caches, open-issue policy and display data.
 import * as mantisApi from './transport.ts';
-import { isNotFound, normalizeServer as normalizeUrl } from './transport.ts';
+import { isNotFound, issueRelationships, issueUrl, normalizeServer as normalizeUrl } from './transport.ts';
 import type { Connection, Fetch } from './transport.ts';
 import type { CustomField, Issue, Project, ResourceId } from './schema.ts';
 
@@ -11,7 +11,6 @@ type Field = ReturnType<typeof customField>;
 const configurations = new Map<string, Promise<number>>();
 const projectLists = new Map<string, ProjectCacheEntry>();
 const fieldDefinitions = new Map<string, Promise<Field[]>>();
-const id = (value: ResourceId) => encodeURIComponent(String(value));
 
 export async function searchProjects(connection: Connection, query: string, request: Fetch = fetch) {
   const key = JSON.stringify([normalizeUrl(connection.url), connection.token]);
@@ -60,7 +59,7 @@ async function resolvedThreshold(connection: Connection, project: ResourceId, re
 }
 
 const relationships = (issue: Issue, type: string) => (issue.relationships || []).filter(relation => relation.type?.name === type);
-export const issueUrl = (connection: Connection, issue: ResourceId) => `${normalizeUrl(connection.url)}/view.php?id=${id(issue)}`;
+export { issueUrl };
 const customField = (entry: CustomField) => ({ gid: String(entry.field?.id ?? entry.id), name: entry.field?.name || entry.name || 'Custom field',
   type: entry.type || 'text', value: entry.value ?? null,
   displayValue: Array.isArray(entry.value) ? entry.value.join(', ') : String(entry.value ?? ''),
@@ -146,7 +145,7 @@ export async function taskDetails(connection: Connection, gid: ResourceId, _proj
     steps: issue.steps_to_reproduce ?? '',
     additionalInformation: issue.additional_information ?? '',
   };
-  return { ...normalize(issue, connection, threshold), customFields: await typedCustomFields(issue, connection, request), notes, narrative, reproductionSteps, projects: [String(issue.project.id)], comments: comments(issue), attachments: issue.attachments, history: issue.history };
+  return { ...normalize(issue, connection, threshold), customFields: await typedCustomFields(issue, connection, request), notes, narrative, reproductionSteps, projects: [String(issue.project.id)], comments: comments(issue), attachments: issue.attachments, history: issue.history, relationships: issueRelationships(connection, issue.relationships) };
 }
 
 export async function taskComments(connection: Connection, gid: ResourceId, request: Fetch = fetch) {
@@ -157,5 +156,5 @@ export async function openSubtasks(connection: Connection, gid: ResourceId, requ
   const issue = await readIssue(connection, gid, request);
   const children = await Promise.all(relationships(issue, 'parent-of').map(relation => taskDetails(connection, relation.issue.id, null, request)));
   return children.filter((task): task is NonNullable<typeof task> => task !== null && !task.completed)
-    .map(({ history, ...task }) => listTask(task));
+    .map(({ history, relationships, ...task }) => listTask(task));
 }

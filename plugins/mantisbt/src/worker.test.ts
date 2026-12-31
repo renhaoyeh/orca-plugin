@@ -15,6 +15,8 @@ import { sortActivities } from './activities'
 import { storageKey } from './storage-key'
 const unexpectedComment = async () => { throw Error('Unexpected comment request') }
 const fake = { addIssueComment: unexpectedComment, editIssueComment: unexpectedComment, deleteIssueComment: unexpectedComment,
+  addIssueRelationship: async () => { throw Error('Unexpected relationship creation') },
+  deleteIssueRelationship: async () => { throw Error('Unexpected relationship deletion') },
   issueStatuses: async () => { throw Error('Unexpected status lookup') },
   transitionForm: async () => { throw Error('Unexpected transition lookup') },
   issueAssignees: async () => { throw Error('Unexpected assignee lookup') },

@@ -1,16 +1,19 @@
 import { createHash } from 'node:crypto'
 import { isRecord, record } from './json.ts'
-import { parseConfig, parseFiles, parseIssues, parseProjects } from './schema.ts'
-import type { ResourceId } from './schema.ts'
-import { commentFilesUncertain, type CommentFile } from './protocol.ts'
+import { parseConfig, parseFiles, parseIssues, parseProjects, parseRelationshipSnapshot, relationshipFields, relationshipResourceId } from './schema.ts'
+import type { Issue, ResourceId } from './schema.ts'
+import { commentFilesUncertain, type CommentFile, type IssueRelationship } from './protocol.ts'
 import { buildTransition, transitionPatch, matchesTransition, type TransitionInput, type TransitionPatch, type TransitionTarget } from './transition.ts'
 import { buildIssueEdit, editMetadata, readEditFields, type IssueEditInput, type IssueFieldsPatch } from './issue-edit.ts'
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>
 type Query = Record<string, string | number | boolean | null | undefined>
+type RelationshipBody = { issue: { id: number }; type: { name: string } }
+type RelationshipRequest = { issueId: string; signal?: AbortSignal }
+const writableRelationshipTypes = new Set(['related-to', 'parent-of', 'child-of', 'duplicate-of', 'has-duplicate'])
 type Operation =
   | { method: 'GET'; signal?: AbortSignal }
-  | { method: 'POST'; body: { text: string; files?: CommentFile[] }; uncertain: string }
+  | { method: 'POST'; body: { text: string; files?: CommentFile[] } | RelationshipBody; uncertain: string; signal?: AbortSignal }
   | { method: 'PATCH'; body: PatchBody; etag: string | null; uncertain: string; signal?: AbortSignal; once?: true }
   | { method: 'DELETE'; uncertain: string; signal?: AbortSignal }
 type CommentTarget = { issueId: string; noteId: string }
@@ -64,6 +67,18 @@ export function normalizeServer(value: unknown) {
     return url.href.replace(/\/+$/, '')
   } catch { throw Error('Enter a MantisBT server URL, such as https://mantis.example.com.') }
 }
+export const issueUrl = (connection: Connection, issue: ResourceId) => `${normalizeServer(connection.url)}/view.php?id=${id(issue)}`
+
+function linkRelationship(config: Connection, relation: NonNullable<ReturnType<typeof relationshipFields>>): IssueRelationship {
+  return { ...relation, target: { ...relation.target, url: issueUrl(config, relation.target.id) } }
+}
+
+export function issueRelationships(config: Connection, relations: Issue['relationships']): IssueRelationship[] | undefined {
+  if (!relations) return undefined
+  const complete = relations.flatMap(relation => relationshipFields(relation) ?? [])
+  return relations.length && !complete.length ? undefined : complete.map(relation => linkRelationship(config, relation))
+}
+
 export function connection(input: unknown): Connection {
   const { token: candidate, url } = record(input)
   const token = typeof candidate === 'string' ? candidate.trim() : ''
@@ -102,7 +117,7 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
       response = await send()
     }
     if (!response.ok) {
-      if (operation.method === 'POST' && operation.body.files?.length) {
+      if (operation.method === 'POST' && 'files' in operation.body && operation.body.files?.length) {
         if (response.status === 413) {
           await response.body?.cancel()
           throw Error('The server rejected the comment because the upload is too large.')
@@ -303,6 +318,39 @@ export function client(saved: { token?: unknown; url?: unknown }, fetcher: Fetch
       // MantisBT returns the entire accessible project tree with metadata in one response.
       const isIssueFile = /^\/issues\/\d+\/files\/\d+$/.test(resource)
       return readJson(await request(resource, query), resource === '/projects' ? 32 : isIssueFile ? 12 : 4)
+    },
+    async addIssueRelationship({ issueId, targetIssueId, type, signal }: RelationshipRequest & { targetIssueId: string; type: string }): Promise<{ relationship: IssueRelationship }> {
+      const sourceId = relationshipResourceId(issueId), targetId = relationshipResourceId(targetIssueId)
+      if (!sourceId || !targetId) throw Error('Invalid MantisBT issue ID.')
+      if (sourceId === targetId) throw Error('An issue cannot have a relationship to itself.')
+      if (!writableRelationshipTypes.has(type)) throw Error('Invalid MantisBT relationship type.')
+
+      const resource = `/issues/${sourceId}`
+      const { issues } = await readJson(await request(resource, {}, { method: 'GET', signal }), 4)
+      const original = Array.isArray(issues) ? issues.find(item => String(record(item).id) === sourceId) : undefined
+      const relations = parseRelationshipSnapshot(original, sourceId)
+      if (!relations) throw Error('Could not read the current MantisBT relationships. Read the issue before trying again.')
+      if (relations.some(relation => relation.target.id === targetId)) throw Error('A relationship to this issue already exists.')
+
+      const uncertain = 'The relationship addition could not be confirmed. Read the issue before trying again.'
+      const response = await request(`${resource}/relationships`, {}, {
+        method: 'POST', body: { issue: { id: Number(targetId) }, type: { name: type } }, signal, uncertain,
+      })
+      const body = await readJson(response, 4).catch(() => null)
+      const updated = parseRelationshipSnapshot(body?.issue, sourceId)
+      const relation = updated?.find(item => item.target.id === targetId && item.type === type)
+      if (response.status !== 201 || !relation) throw Error(uncertain)
+      return { relationship: linkRelationship(config, relation) }
+    },
+    async deleteIssueRelationship({ issueId, relationshipId, signal }: RelationshipRequest & { relationshipId: string }): Promise<{ deleted: true }> {
+      const sourceId = relationshipResourceId(issueId), relationId = relationshipResourceId(relationshipId)
+      if (!sourceId || !relationId) throw Error('Invalid MantisBT issue or relationship ID.')
+      const uncertain = 'The relationship deletion could not be confirmed. Read the issue before trying again.'
+      const response = await request(`/issues/${sourceId}/relationships/${relationId}`, {}, { method: 'DELETE', signal, uncertain })
+      const body = await readJson(response, 4).catch(() => null)
+      const updated = parseRelationshipSnapshot(body?.issue, sourceId)
+      if (response.status !== 200 || !updated || updated.some(item => item.id === relationId)) throw Error(uncertain)
+      return { deleted: true }
     },
     async addIssueComment(issueId: ResourceId, text: string, files?: CommentFile[]): Promise<CommentResult> {
       const uncertain = 'The comment may have been posted. Read the issue before trying again.'

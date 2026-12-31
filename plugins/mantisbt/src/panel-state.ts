@@ -525,7 +525,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
       const detail = prefetched ?? await request('issues.detail', { id, project: state.project?.id, ...(source ? { source } : {}) })
       if (!current()) return
       patch({ detail })
-      if (detail.subtasks) {
+      if (!detail.relationships && detail.subtasks) {
         const children = await request('issues.subtasks', { id, ...(source ? { source } : {}) })
         if (current()) patch({ children })
       }

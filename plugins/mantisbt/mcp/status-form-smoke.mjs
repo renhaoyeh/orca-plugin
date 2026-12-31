@@ -5,6 +5,56 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { createMcpServer } from './server.mjs'
 
+test('issue relationships are readable and writes require confirmation', async t => {
+  const relation = { id: '9', type: 'related-to', typeId: 1, target: { id: '43', title: 'Target', url: 'https://mantis.example.test/view.php?id=43' } }
+  const issue = (id, title, relationships = []) => ({ id, title, relationships, comments: [] })
+  let relationships = []
+  let confirm = false
+  let writes = 0
+  const detail = id => id === '42' ? issue(id, 'Source', relationships) : issue(id, 'Target')
+  const server = createMcpServer(async () => ({
+    detail,
+    addIssueRelationship: async ({ issueId, targetIssueId, type }) => {
+      assert.deepEqual([issueId, targetIssueId, type], ['42', '43', 'related-to'])
+      writes++
+      relationships = [relation]
+      return { relationship: relation }
+    },
+    deleteIssueRelationship: async ({ issueId, relationshipId }) => {
+      assert.deepEqual([issueId, relationshipId], ['42', '9'])
+      writes++
+      relationships = []
+      return { deleted: true }
+    },
+  }), async () => detail('42'))
+  const [local, remote] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'test', version: '1' }, { capabilities: { elicitation: { form: {} } } })
+  t.after(() => client.close())
+  client.setRequestHandler(ElicitRequestSchema, () => ({ action: 'accept', content: { confirm } }))
+  await server.connect(remote)
+  await client.connect(local)
+  const add = { issue_id: 42, target_issue_id: 43, type: 'related-to' }
+  const remove = { issue_id: 42, relationship_id: 9 }
+  async function call(name, args = {}) {
+    const result = await client.callTool({ name, arguments: args })
+    assert.ok(!result.isError, result.content[0].text)
+    return JSON.parse(result.content[0].text)
+  }
+  assert.equal((await call('add_issue_relationship', add)).added, false)
+  assert.equal(writes, 0)
+  confirm = true
+  assert.deepEqual((await call('add_issue_relationship', add)).relationship, relation)
+  assert.deepEqual((await call('get_issue', { issue_id: 42 })).relationships, [relation])
+  assert.deepEqual((await call('get_current_issue')).issue.relationships, [relation])
+  confirm = false
+  assert.equal((await call('delete_issue_relationship', remove)).deleted, false)
+  assert.equal(writes, 1)
+  confirm = true
+  assert.equal((await call('delete_issue_relationship', remove)).deleted, true)
+  assert.deepEqual((await call('get_issue', { issue_id: 42 })).relationships, [])
+  assert.equal(writes, 2)
+})
+
 test('Back preserves drafts across required pages and edits return to review without writing', async t => {
   const current = { id: 50, label: 'Assigned' }
   const fields = [

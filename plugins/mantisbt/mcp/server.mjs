@@ -403,11 +403,66 @@ export function createMcpServer(api, currentIssue) {
     }
     return result
   })
-  register('get_issue', 'Read an issue by ID, including resolved issues, description, and recent comments.', {
+  register('get_issue', 'Read an issue by ID, including resolved issues, description, recent comments, and all visible issue relationships with their relationship IDs.', {
     issue_id: id,
     comment_limit: commentLimit,
   }, async ({ issue_id, comment_limit }) =>
     issueResult(await (await api()).detail(String(issue_id), { includeResolved: true }), comment_limit))
+  register('add_issue_relationship', 'Add a relationship from issue_id to target_issue_id after user confirmation. The type is read from the source issue perspective. Use get_issue to check existing relationships first. Never retry automatically.', z.strictObject({
+    issue_id: safeId, target_issue_id: safeId,
+    type: z.enum(['related-to', 'parent-of', 'child-of', 'duplicate-of', 'has-duplicate']),
+  }), async ({ issue_id, target_issue_id, type }, extra) => {
+    const issueId = String(issue_id), targetIssueId = String(target_issue_id)
+    if (issueId === targetIssueId) throw Error('Choose two different issues.')
+    const { signal } = extra
+    requireForm(signal)
+    const mantis = await api()
+    async function readIssues() {
+      signal.throwIfAborted()
+      const [source, target] = await Promise.all([
+        mantis.detail(issueId, { includeResolved: true }),
+        mantis.detail(targetIssueId, { includeResolved: true }),
+      ])
+      signal.throwIfAborted()
+      if (source?.id !== issueId || target?.id !== targetIssueId || !source.relationships) throw Error('Could not verify both issues and their relationships.')
+      if (source.relationships.some(relation => relation.target.id === targetIssueId)) throw Error('These issues already have a relationship. Nothing was changed.')
+      return [source, target]
+    }
+    const [source, target] = await readIssues()
+    const reply = await confirmChange(extra,
+      `新增 MantisBT 問題關聯？\n#${issueId}「${formText(source.title)}」 → ${type} → #${targetIssueId}「${formText(target.title)}」`, '確認新增關聯')
+    if (!reply) return { issue_id: issueId, target_issue_id: targetIssueId, added: false }
+    await readIssues()
+    const result = await mantis.addIssueRelationship({ issueId, targetIssueId, type, signal })
+    return { issue_id: issueId, added: true, ...result }
+  }, destructiveWrite)
+  register('delete_issue_relationship', 'Remove an issue relationship after user confirmation. Read the exact relationship_id from get_issue for issue_id. This removes the relationship only. Never retry automatically.', z.strictObject({
+    issue_id: safeId, relationship_id: safeId,
+  }), async ({ issue_id, relationship_id }, extra) => {
+    const issueId = String(issue_id), relationshipId = String(relationship_id)
+    const { signal } = extra
+    requireForm(signal)
+    const mantis = await api()
+    async function readRelationship() {
+      signal.throwIfAborted()
+      const issue = await mantis.detail(issueId, { includeResolved: true })
+      signal.throwIfAborted()
+      const relation = issue?.id === issueId && issue.relationships?.find(relation => relation.id === relationshipId)
+      if (!relation) throw Error('Relationship not found on this issue. Nothing was deleted.')
+      return relation
+    }
+    const relation = await readRelationship()
+    const reply = await confirmChange(extra,
+      `移除 MantisBT 問題關聯 #${relationshipId}？\n#${issueId} → ${formText(relation.type)} → #${relation.target.id}「${formText(relation.target.title)}」`, '確認移除關聯')
+    const target = { issue_id: issueId, relationship_id: relationshipId }
+    if (!reply) return { ...target, deleted: false }
+    const current = await readRelationship()
+    if (current.type !== relation.type || current.typeId !== relation.typeId || current.target.id !== relation.target.id) {
+      throw Error('The relationship changed while awaiting confirmation. Nothing was deleted.')
+    }
+    const result = await mantis.deleteIssueRelationship({ issueId, relationshipId, signal })
+    return { ...target, ...result }
+  }, destructiveWrite)
   register('list_issue_attachments', 'List visible issue and comment attachments. Follow next_page. Use id with read_issue_attachment.', z.strictObject({
     issue_id: safeId, page,
   }), async ({ issue_id, page }) => catalogPage(await (await api()).listAttachments(String(issue_id)), { page }))

@@ -204,7 +204,13 @@ worker. The worker passes only tool results back to the Agent.
   Supply `custom_field_id` to page through that field's choices. Both lookup
   tools accept a name substring in `query` and a one-based `page`.
 - `get_issue` reads an issue by ID, including a resolved issue, with its description,
-  reproduction steps, recent comments and attachment names.
+  reproduction steps, recent comments, attachment names, and visible relationships.
+  `get_current_issue` returns the same relationship information for the selected issue.
+- `add_issue_relationship` takes `issue_id`, `target_issue_id`, and `type`. Use
+  `related-to`, `parent-of`, `child-of`, `duplicate-of`, or `has-duplicate` from the
+  perspective of `issue_id`. An existing relationship to that issue is preserved.
+- `delete_issue_relationship` takes `issue_id` and the `relationship_id` returned
+  by `get_issue`. Both relationship write tools require confirmation in Orca.
 - `list_issue_attachments` takes `issue_id` and returns visible files from the issue
   and its comments, with `note_id` for comment files. Follow `next_page` for more
   than 30 files. This list is independent of the recent comment limit.

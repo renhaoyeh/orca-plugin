@@ -1544,13 +1544,26 @@ function details(entry: IssueDetail, loadingRelationships: boolean, actions: Iss
   rows.splice(firstCustom < 0 ? rows.length : firstCustom, 0, ...narrativeRows)
   content.append(element('dl', 'metadata', ...rows))
   const related = element('section', 'widget related', element('h2', 'widget-title', t('Relationships')))
-  if (entry.parent) {
+  if (entry.relationships) {
+    const names = new Map([
+      ['related-to', 'Related to'], ['parent-of', 'Parent of'], ['child-of', 'Child of'],
+      ['duplicate-of', 'Duplicate of'], ['has-duplicate', 'Has duplicate'],
+    ])
+    related.append(element('ul', 'task-list', ...entry.relationships.map(({ type, target }) => {
+      const label = t(names.get(type) ?? type)
+      const open = button('task-row', () => navigateIssue(open, target.id),
+        element('span', 'task-summary', target.title),
+        element('span', 'row-meta', element('span', 'issue-id', issueNumber(target.id)), element('span', '', label)))
+      open.dataset.issue = target.id
+      return element('li', '', open)
+    })))
+  } else if (entry.parent) {
     const { id, title } = entry.parent
     const parent = button('parent-task', () => navigateIssue(parent, id), icon('back'), element('span', 'issue-id', issueNumber(id)), title)
     parent.dataset.issue = id
     related.append(parent)
   }
-  if (entry.subtasks) {
+  if (!entry.relationships && entry.subtasks) {
     const list = element('ul', 'task-list', ...state.children.map(task => element('li', '', taskRow(task))))
     const children = state.children.length ? list : loadingRelationships ? skeleton('tasks', 2) : element('p', 'muted', state.problem ? '' : t('No open subtasks.'))
     related.append(children)
@@ -1617,7 +1630,8 @@ function details(entry: IssueDetail, loadingRelationships: boolean, actions: Iss
     }
   }
   if (entry.truncated) comments.append(element('p', 'muted', t('Preview shortened. Open original for the full content.')))
-  return [content, ...(entry.parent || entry.subtasks ? [related] : []), comments, issueHistory(entry.history)]
+  const hasRelationships = entry.relationships ? entry.relationships.length > 0 : entry.parent || entry.subtasks
+  return [content, ...(hasRelationships ? [related] : []), comments, issueHistory(entry.history)]
 }
 
 function issueHistory(history: IssueDetail['history']) {

@@ -14,6 +14,7 @@ export type CustomField = {
 export type Project = Ref & { subProjects?: Project[]; subprojects?: Project[]; custom_fields?: CustomField[] }
 export type Attachment = { id: ResourceId; filename: string; size?: number | string; content_type?: string; content?: string; created_at?: string; date_submitted?: string; reporter?: Person; user_id?: ResourceId }
 type Note = { id: ResourceId; text?: string; created_at?: string; attachments?: Attachment[]; reporter?: Person; view_state?: Ref }
+type Relationship = { id?: ResourceId; type?: { id?: number; name?: string }; issue: Ref & { summary?: string } }
 export type Issue = {
   id: ResourceId; summary?: string; project: Ref; due_date?: string; handler?: Person; reporter?: Person
   status?: Status; priority?: Status; severity?: Status; resolution?: Status; reproducibility?: Status; view_state?: Status
@@ -22,7 +23,7 @@ export type Issue = {
   steps_to_reproduce?: string; additional_information?: string; notes?: Note[]; attachments?: Attachment[]
   tags?: { name?: string }[]; custom_fields?: CustomField[]
   history?: IssueDetail['history']
-  relationships?: { type?: { name?: string }; issue: Ref & { summary?: string } }[]
+  relationships?: Relationship[]
 }
 export type ProjectsResponse = { projects?: Project[]; project?: Project }
 export type IssuesResponse = { issues?: Issue[] }
@@ -48,6 +49,45 @@ const parseStatus: Parse<Status> = value => {
   return isRecord(value) ? { id: finite(value.id), name: text(value.name), label: text(value.label), color: text(value.color) } : undefined
 }
 const parseNameOnly: Parse<{ name?: string }> = value => isRecord(value) ? { name: text(value.name) } : undefined
+const parseRelationship: Parse<Relationship> = value => {
+  const { id, type, issue } = record(value)
+  const target = parseRef(issue)
+  const kind = record(type)
+  return target && { id: resourceId(id), type: { id: finite(kind.id), name: text(kind.name) },
+    issue: { ...target, summary: text(record(issue).summary) } }
+}
+
+export function relationshipResourceId(value: ResourceId | undefined) {
+  const numeric = Number(value)
+  return /^\d+$/.test(String(value)) && Number.isSafeInteger(numeric) && numeric > 0 ? String(numeric) : undefined
+}
+
+export function relationshipFields(relation: Relationship) {
+  const id = relationshipResourceId(relation.id)
+  const targetId = relationshipResourceId(relation.issue.id)
+  const type = relation.type?.name
+  const typeId = relation.type?.id
+  if (!id || !targetId || !type?.trim()) return undefined
+  return { id, type, ...(typeId !== undefined ? { typeId } : {}),
+    target: { id: targetId, title: relation.issue.summary || `Issue #${targetId}` } }
+}
+
+function parseRelationships(value: unknown) {
+  // Full issue responses can omit the field or emit null when no links are visible.
+  if (value === undefined || value === null) return []
+  const relationships = list(value, parseRelationship)
+  return Array.isArray(value) && value.length && !relationships?.length ? undefined : relationships
+}
+
+export function parseRelationshipSnapshot(value: unknown, issueId: string) {
+  const issue = record(value)
+  if (relationshipResourceId(resourceId(issue.id)) !== issueId || !parseRef(issue.project)) return undefined
+  const relations = parseRelationships(issue.relationships)
+  if (!relations) return undefined
+  const fields = relations.flatMap(relation => relationshipFields(relation) ?? [])
+  const expected = Array.isArray(issue.relationships) ? issue.relationships.length : 0
+  return fields.length === expected ? fields : undefined
+}
 const versionName = (value: unknown) => text(value) ?? text(record(value).version) ?? text(record(value).name)
 
 const parseCustomField: Parse<CustomField> = value => {
@@ -121,11 +161,7 @@ const parseIssue: Parse<Issue> = value => {
     description: text(issue.description), steps_to_reproduce: text(issue.steps_to_reproduce), additional_information: text(issue.additional_information),
     notes: list(issue.notes, parseNote), attachments: list(issue.attachments, parseAttachment), tags: list(issue.tags, parseNameOnly),
     custom_fields: list(issue.custom_fields, parseCustomField), history: parseHistory(issue.history),
-    relationships: list(issue.relationships, relation => {
-      const { type, issue: related } = record(relation)
-      const target = parseRef(related)
-      return target && { type: parseNameOnly(type), issue: { ...target, summary: text(record(related).summary) } }
-    }),
+    relationships: parseRelationships(issue.relationships),
   }
 }
 

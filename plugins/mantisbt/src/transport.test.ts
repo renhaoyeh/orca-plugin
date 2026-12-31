@@ -4,6 +4,80 @@ import { client, connection, normalizeServer } from './transport.ts'
 const saved = { url: 'https://mantis.example.test', token: 'test-only-token' }
 const response = (body: unknown) => new Response(JSON.stringify(body))
 
+const relation = { id: 17, type: { id: 0, name: 'duplicate-of' }, issue: { id: 43, summary: 'Duplicate target' } }
+const issueWithRelationships = (relationships: unknown) => ({ id: 42, project: { id: 12 }, relationships })
+const addRelationship = { issueId: '42', targetIssueId: '43', type: 'duplicate-of' }
+const deleteRelationship = { issueId: '42', relationshipId: '17' }
+
+test('relationship writes use the installation REST routes and verify the returned issue', async () => {
+  const server = { ...saved, url: saved.url + '/tracker/api/rest/index.php' }
+  const methods: string[] = []
+  const api = client(server, async (url, init) => {
+    methods.push(String(init.method))
+    switch (init.method) {
+      case 'GET':
+        assert.equal(url, saved.url + '/tracker/api/rest/issues/42')
+        return response({ issues: [issueWithRelationships(undefined)] })
+      case 'POST':
+        assert.equal(url, saved.url + '/tracker/api/rest/issues/42/relationships')
+        assert.deepEqual(JSON.parse(String(init.body)), { issue: { id: 43 }, type: { name: 'duplicate-of' } })
+        return Response.json({ issue: issueWithRelationships([relation]) }, { status: 201 })
+      case 'DELETE':
+        assert.equal(url, saved.url + '/tracker/api/rest/issues/42/relationships/17')
+        assert.equal(init.body, undefined)
+        return response({ issue: issueWithRelationships(undefined) })
+      default:
+        throw Error('Unexpected method.')
+    }
+  })
+  assert.deepEqual(await api.addIssueRelationship(addRelationship), {
+    relationship: { id: '17', type: 'duplicate-of', typeId: 0,
+      target: { id: '43', title: 'Duplicate target', url: saved.url + '/tracker/view.php?id=43' } },
+  })
+  assert.deepEqual(await api.deleteIssueRelationship(deleteRelationship), { deleted: true })
+  assert.deepEqual(methods, ['GET', 'POST', 'DELETE'])
+})
+
+test('relationship add rejects unsupported types and refuses to upsert an existing target', async () => {
+  const methods: string[] = []
+  const api = client(saved, async (_url, init) => {
+    methods.push(String(init.method))
+    return response({ issues: [issueWithRelationships([relation])] })
+  })
+  await assert.rejects(api.addIssueRelationship({ ...addRelationship, type: 'unknown' }), /invalid.*type/i)
+  await assert.rejects(api.addIssueRelationship({ ...addRelationship, targetIssueId: '00042' }), /itself/i)
+  await assert.rejects(api.addIssueRelationship({ ...addRelationship, type: 'related-to' }), /already exists/i)
+  assert.deepEqual(methods, ['GET'])
+})
+
+test('relationship writes require verifiable data and do not repeat uncertain writes', async () => {
+  const methods: string[] = []
+  let before: unknown = 'invalid'
+  const api = client(saved, async (_url, init) => {
+    methods.push(String(init.method))
+    if (init.method === 'GET') return response({ issues: [issueWithRelationships(before)] })
+    if (init.method === 'POST') throw Error('Connection closed after sending.')
+    return response({ issue: issueWithRelationships([relation]) })
+  })
+  await assert.rejects(api.addIssueRelationship(addRelationship), /could not read/i)
+  before = [null]
+  await assert.rejects(api.addIssueRelationship(addRelationship), /could not read/i)
+  before = []
+  await assert.rejects(api.addIssueRelationship(addRelationship), /could not be confirmed/i)
+  await assert.rejects(api.deleteIssueRelationship(deleteRelationship), /could not be confirmed/i)
+  assert.deepEqual(methods, ['GET', 'GET', 'GET', 'POST', 'DELETE'])
+})
+
+test('relationship verification rejects the wrong type and an incomplete issue response', async () => {
+  const api = client(saved, async (_url, init) => {
+    if (init.method === 'GET') return response({ issues: [issueWithRelationships([])] })
+    if (init.method === 'POST') return Response.json({ issue: issueWithRelationships([relation]) }, { status: 201 })
+    return response({ issue: { id: 42 } })
+  })
+  await assert.rejects(api.addIssueRelationship({ ...addRelationship, type: 'related-to' }), /could not be confirmed/i)
+  await assert.rejects(api.deleteIssueRelationship(deleteRelationship), /could not be confirmed/i)
+})
+
 test('an independent fixed version edit reviews the diff, conditionally patches only the version and verifies with GET', async () => {
   const version = { id: 17, name: 'next' }
   let issue: Record<string, unknown> = { id: 42, project: { id: 12 }, summary: 'Title', status: { id: 10 },

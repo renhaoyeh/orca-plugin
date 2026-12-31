@@ -7,6 +7,36 @@ const config = () => ({ url: `https://mantis-${++serial}.example.test`, token: '
 const json = (body: unknown) => new Response(JSON.stringify(body))
 const row = (id = 42, status = 45, project = 12) => ({ id, summary: `Issue ${id}`, project: { id: project, name: 'Project' }, status: { id: status, name: 'assigned', label: 'Assigned', color: '#c2dfff' }, priority: { id: 50, name: 'high' }, severity: { name: 'major' }, category: { name: 'Login' }, handler: { name: 'demo', real_name: 'Demo User' }, reporter: { name: 'reporter' }, resolution: { name: 'open' }, reproducibility: { name: 'always' }, view_state: { name: 'private' }, tags: [{ name: 'regression' }], custom_fields: [{ field: { id: 7, name: 'Release date' }, value: '1704067200' }] })
 const auxiliary = (url: URL) => url.pathname.endsWith('/config') ? { configs: [{ option: 'bug_resolved_status_threshold', value: 50 }] } : { projects: [{ id: 12, name: 'Project', custom_fields: [{ field: { id: 7, name: 'Release date' }, type: { name: 'date' } }] }] }
+test('detail retains all relationship types with installation URLs and distinguishes unavailable from empty', async () => {
+  const base = config()
+  const api = mantisClient({ ...base, url: base.url + '/tracker/api/rest' }, async value => {
+    const url = new URL(value)
+    const match = /\/issues\/(\d+)$/.exec(url.pathname)
+    if (!match) return json(auxiliary(url))
+    const id = Number(match[1])
+    const relationships = id === 42 ? [
+      { id: 5, type: { id: 0, name: 'duplicate-of' }, issue: { id: 41, summary: 'Duplicate' } },
+      { id: '6', type: { name: 'custom-type' }, issue: { id: '40' } },
+      { id: 7, type: { id: 3, name: 'child-of' }, issue: { id: 39, summary: 'Parent' } },
+      { id: 8, type: { id: 2, name: 'parent-of' }, issue: { id: 38, summary: 'Child' } },
+    ] : id === 43 ? null : id === 44 ? [] : id === 46 ? 'invalid' : undefined
+    return json({ issues: [{ ...row(id), relationships }] })
+  })
+  const detail = await api.detail('42')
+  const target = (id: string, title: string) => ({ id, title, url: base.url + '/tracker/view.php?id=' + id })
+  assert.deepEqual(detail.relationships, [
+    { id: '5', type: 'duplicate-of', typeId: 0, target: target('41', 'Duplicate') },
+    { id: '6', type: 'custom-type', target: target('40', 'Issue #40') },
+    { id: '7', type: 'child-of', typeId: 3, target: target('39', 'Parent') },
+    { id: '8', type: 'parent-of', typeId: 2, target: target('38', 'Child') },
+  ])
+  assert.deepEqual(detail.parent, { id: '39', title: 'Parent' })
+  assert.equal(detail.subtasks, 1)
+  assert.deepEqual((await api.detail('43')).relationships, [])
+  assert.deepEqual((await api.detail('44')).relationships, [])
+  assert.deepEqual((await api.detail('45')).relationships, [])
+  assert.equal(Object.hasOwn(await api.detail('46'), 'relationships'), false)
+})
 test('project search flattens and deduplicates nested subprojects', async () => {
   let projectReads = 0
   const api = mantisClient(config(), async value => {
