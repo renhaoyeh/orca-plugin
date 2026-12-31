@@ -207,20 +207,30 @@ const openError = element('div', 'error')
 openError.setAttribute('role', 'alert')
 openError.hidden = true
 async function openInEditor(control: HTMLButtonElement, id?: string) {
-  if (control.disabled) return
+  if (control.disabled) return false
   const { project, config } = state
-  if (id && (!project || !config?.scope || !config.workspaceId)) return
+  if (id && (!project || !config?.scope || !config.workspaceId)) return false
   control.disabled = true
   openError.hidden = true
   try {
     const issue = id && project && config?.scope && config.workspaceId ? { id, project: project.id, scope: config.scope, workspaceId: config.workspaceId } : undefined
     await frame.plugin.request('view.openEditor', issue)
+    return true
   } catch (error) {
     openError.textContent = error instanceof Error ? t(error.message) : t('Could not open the editor.')
     openError.hidden = false
+    return false
   } finally {
     control.disabled = false
   }
+}
+const openedSidebarHomes = new Map<string, boolean>()
+async function openSidebarHome(control: HTMLButtonElement) {
+  const workspaceId = state.config?.workspaceId
+  if (!await openInEditor(control) || !workspaceId) return
+  openedSidebarHomes.set(workspaceId, true)
+  void frame.storage.set('sidebar.homeOpened.' + workspaceId, true).catch(() => {})
+  if (state.config?.workspaceId === workspaceId) scheduleRender()
 }
 function navigateIssue(control: HTMLButtonElement, id: string) {
   return linkedIssue?.id === state.detailId ? openInEditor(control, id) : model.openTask(id)
@@ -1844,11 +1854,14 @@ function agentHandoff() {
 
 function taskDetail(pane = main) {
   const inInspector = pane === inspector
-  const back = button('detail-back', () => linkedIssue?.id === state.detailId ? openInEditor(back) : model.back(), icon('back'))
+  const back = button('detail-back', () => {
+    if (!editorDocument && !state.history.length) return openSidebarHome(back)
+    return linkedIssue?.id === state.detailId ? openInEditor(back) : model.back()
+  }, icon('back'))
   const toolbarTitle = element('h1', 'detail-toolbar-title task-title')
   toolbarTitle.tabIndex = -1
   const listLabel = t(editorDocument ? 'Issue list' : 'Close issue details')
-  const list = button('detail-list', () => model.back(true), icon('list'), element('span', 'detail-list-label', listLabel))
+  const list = button('detail-list', () => editorDocument ? model.back(true) : openSidebarHome(list), icon('list'), element('span', 'detail-list-label', listLabel))
   list.title = listLabel
   list.setAttribute('aria-label', listLabel)
   const external = iconButton('external', t('Open original'), () => {
@@ -1871,7 +1884,7 @@ function taskDetail(pane = main) {
     loading: boolean
   } | undefined
   return () => {
-    const currentBackLabel = t(state.history.length ? 'Previous issue' : editorDocument ? 'Back to issues' : 'Close issue details')
+    const currentBackLabel = t(state.history.length ? 'Previous issue' : editorDocument ? 'Back to issues' : 'Open MantisBT in editor')
     back.setAttribute('aria-label', currentBackLabel)
     back.title = currentBackLabel
     back.disabled = list.disabled = inInspector && state.busy
@@ -2159,12 +2172,20 @@ function connectionSettings() {
 }
 
 function waitingForIssue() {
-  const open = button('view-button sidebar-open-editor', () => openInEditor(open), icon('editor'), t('Open MantisBT in editor'))
+  const open = button('view-button sidebar-open-editor', () => openSidebarHome(open), icon('editor'), t('Open MantisBT in editor'))
   const hint = element('span', '', t('Open a local workspace before opening this in the editor.'))
   main.append(element('div', 'sidebar-waiting', open, hint))
+  let reading: string | undefined
   return () => {
+    const id = state.config?.workspaceId ?? undefined
+    if (id && !openedSidebarHomes.has(id) && reading !== id) {
+      reading = id
+      void frame.storage.get('sidebar.homeOpened.' + id).then(value => {
+        if (!openedSidebarHomes.has(id)) openedSidebarHomes.set(id, value === true)
+      }).catch(() => { if (!openedSidebarHomes.has(id)) openedSidebarHomes.set(id, false) }).finally(scheduleRender)
+    }
     const unavailable = state.config?.workspaceId === null
-    open.hidden = unavailable
+    open.hidden = unavailable || (!!id && openedSidebarHomes.get(id) !== false)
     hint.hidden = !unavailable
   }
 }
@@ -2303,7 +2324,7 @@ document.addEventListener('keydown', event => {
     model.back(true)
   } else if (screen === 'detail' && linkedIssue?.id !== state.detailId) {
     event.preventDefault()
-    model.back()
+    main.querySelector<HTMLButtonElement>('.detail-back')?.click()
   }
 })
 window.addEventListener('pagehide', () => {

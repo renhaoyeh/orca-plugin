@@ -110,11 +110,10 @@ opens connection settings on first use.
   Additional information appear when available. All custom fields returned with the
   issue follow in MantisBT order by default. Saved layouts control field order and
   visibility. Project field definitions supply custom field types and date formatting.
-- Comments retain
-  authors/dates and original chronological ordering. Parent/child relationships navigate
-  inside the plugin; child reads exclude resolved/deleted issues. Back restores prior
-  detail/list context. Reopening the sidebar restores the issue that was open for
-  that workspace, server and project. Returning to the list clears that selection.
+- Comments retain their authors, dates, and original chronological order. **Relationships**
+  lists all related issues returned by MantisBT, including resolved issues. Select an
+  entry to open it. Back returns to the previous issue when there is one. From the
+  first issue in the sidebar, Back opens the editor list and keeps the issue visible in the sidebar.
   Issue details show the ID, status, and assignee as read-only fields in the sidebar
   and editor. Use **Open original** to open the issue in the browser. MCP tools
   support field edits, status changes and assignment. Use **Field display** to enable hidden fields.
