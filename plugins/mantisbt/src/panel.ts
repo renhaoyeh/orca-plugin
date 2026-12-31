@@ -13,6 +13,7 @@ import { handoffContent, handoffPrompt } from './handoff'
 import { monthDays, shiftDays, shiftMonths, today } from './calendar'
 import { cycleSort, dates, searchFields, displayChoices, filterGridFields, groupFields, withoutSort } from './search-panel'
 import { linkPaths } from './path-links'
+import { droppedIssueId } from './issue-link'
 
 const icons = {
   grip: 'M7 5h.01M13 5h.01M7 10h.01M13 10h.01M7 15h.01M13 15h.01',
@@ -247,6 +248,34 @@ const bar = element('header', 'panel-bar', brand, element('div', 'actions', refr
 const error = element('div', 'error')
 error.setAttribute('role', 'alert')
 const main = element('main', 'panel-main')
+if (!editorDocument) {
+  main.dataset.dropHint = t('Drop to open a MantisBT issue')
+  main.addEventListener('dragover', event => {
+    const transfer = event.dataTransfer
+    if (!state.config?.configured || state.settings || !transfer ||
+        !transfer.types.some(type => type === 'text/uri-list' || type === 'text/plain')) return
+    event.preventDefault()
+    transfer.dropEffect = state.busy ? 'none' : 'copy'
+    main.toggleAttribute('data-issue-drop', !state.busy)
+  })
+  main.addEventListener('dragleave', event => {
+    if (!(event.relatedTarget instanceof Node) || !main.contains(event.relatedTarget)) main.removeAttribute('data-issue-drop')
+  })
+  main.addEventListener('drop', event => {
+    if (!main.hasAttribute('data-issue-drop')) return
+    event.preventDefault()
+    main.removeAttribute('data-issue-drop')
+    const transfer = event.dataTransfer
+    const text = transfer?.getData('text/uri-list').split(/\r?\n/).find(line => line && !line.startsWith('#'))
+      || transfer?.getData('text/plain') || ''
+    const id = droppedIssueId({ text, server: state.config?.url ?? '' })
+    const problem = !id ? 'Drop an issue link from the connected MantisBT server.'
+      : !state.project ? 'Choose a MantisBT project in the editor first.' : ''
+    openError.textContent = problem ? t(problem) : ''
+    openError.hidden = !problem
+    if (!problem && id) void model.openTask(id, { fromLink: true })
+  })
+}
 const inspector = element('aside', 'panel-main issue-inspector')
 inspector.id = 'mantisbt-issue-details'
 inspector.dataset.screen = 'detail'

@@ -1,4 +1,8 @@
 const messages = new Map([
+  ['Drop to open a MantisBT issue', { 'zh-TW': '放開以開啟 MantisBT 問題', 'zh-CN': '松开以打开 MantisBT 问题' }],
+  ['Drop an issue link from the connected MantisBT server.', { 'zh-TW': '請拖入已連線的 MantisBT 伺服器的問題連結。', 'zh-CN': '请拖入已连接的 MantisBT 服务器的问题链接。' }],
+  ['The issue belongs to a different MantisBT project.', { 'zh-TW': '這個問題屬於其他 MantisBT 專案。', 'zh-CN': '此问题属于其他 MantisBT 项目。' }],
+  ['Choose a MantisBT project in the editor first.', { 'zh-TW': '請先在編輯器選擇 MantisBT 專案。', 'zh-CN': '请先在编辑器选择 MantisBT 项目。' }],
   ['Add comment', { 'zh-TW': '新增留言', 'zh-CN': '添加评论' }],
   ['Attach files', { 'zh-TW': '附加檔案', 'zh-CN': '添加附件' }],
   ['Remove attachment {name}', { 'zh-TW': '移除附件 {name}', 'zh-CN': '移除附件 {name}' }],

@@ -112,7 +112,7 @@ export function mantisClient(config: Connection, request: Fetch = fetch) {
       const comments = item.comments || []
       const attachments = attachmentList(item.attachments)
       const { description, steps, additionalInformation } = item.narrative
-      return { ...issue(item), description: item.notes.slice(0, maxDetailTextLength), reproductionSteps: item.reproductionSteps, history: item.history, commentsError: '',
+      return { ...issue(item), projectId: item.projects[0], description: item.notes.slice(0, maxDetailTextLength), reproductionSteps: item.reproductionSteps, history: item.history, commentsError: '',
         narrative: {
           description: description.slice(0, maxDetailTextLength),
           steps: steps.slice(0, maxDetailTextLength),

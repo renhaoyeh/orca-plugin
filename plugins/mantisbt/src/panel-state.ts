@@ -518,11 +518,11 @@ export function createPanelState(request: Request, changed: () => void, { editor
     })
   }
 
-  async function loadDetail(current: () => boolean, id: string) {
+  async function loadDetail(current: () => boolean, id: string, prefetched?: IssueDetail) {
     const source = state.config?.editorSource
     patch({ detailLoading: true })
     try {
-      const detail = await request('issues.detail', { id, project: state.project?.id, ...(source ? { source } : {}) })
+      const detail = prefetched ?? await request('issues.detail', { id, project: state.project?.id, ...(source ? { source } : {}) })
       if (!current()) return
       patch({ detail })
       if (detail.subtasks) {
@@ -534,9 +534,17 @@ export function createPanelState(request: Request, changed: () => void, { editor
     }
   }
 
-  function openTask(id: string, { fromList = false } = {}) {
+  function openTask(id: string, { fromList = false, fromLink = false } = {}) {
     if (id === state.detailId && state.detail) return
     return run(async current => {
+      let prefetched: IssueDetail | undefined
+      if (fromLink) {
+        const project = state.project?.id
+        const source = state.config?.editorSource
+        prefetched = await request('issues.detail', { id, project, ...(source ? { source } : {}) })
+        if (!current()) return
+        if (!project || prefetched.projectId !== project) throw Error('The issue belongs to a different MantisBT project.')
+      }
       closeProjectPicker()
       const { detail, children, history } = state
       patch({
@@ -544,7 +552,7 @@ export function createPanelState(request: Request, changed: () => void, { editor
         history: fromList ? [] : detail ? [...history.slice(-29), { detail, children }] : history,
       })
       const saved = saveSelection(id)
-      await loadDetail(current, id)
+      await loadDetail(current, id, prefetched)
       await saved
     })
   }

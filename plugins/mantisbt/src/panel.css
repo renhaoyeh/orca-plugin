@@ -415,6 +415,11 @@ button.section-toggle:hover { background: color-mix(in srgb, var(--group-color, 
 .subtask-count svg { width: 12px; height: 12px; }
 .empty { padding: 14px 10px; color: var(--muted); }
 .sidebar-waiting { display: grid; place-items: center; min-height: 100%; padding: 16px; text-align: center; }
+.panel-main[data-issue-drop]::after {
+  content: attr(data-drop-hint); position: fixed; inset: 48px 8px 8px; z-index: 3;
+  display: grid; place-items: center; padding: 12px; text-align: center; color: var(--accent);
+  background: var(--breadcrumb); border: 2px dashed var(--accent); pointer-events: none;
+}
 .sidebar-open-editor { display: inline-flex; align-items: center; gap: 7px; }
 main[data-screen="tasks"] { display: flex; flex-direction: column; scroll-padding-bottom: 90px; container: issue-list / inline-size; }
 main[data-screen="tasks"] > * { flex: none; }
