@@ -16,14 +16,28 @@ panel to pick up the same shared file and existing connections.
 
 ## Agent Skills
 
-Open **Agent Setup → Skills**, check `mantis-update-defect` and click
-**Save** to install the skill for both Codex and Claude Code. In a new
-session with the MantisBT MCP server enabled, invoke `$mantis-update-defect`
-in Codex or `/mantis-update-defect` in Claude Code. Review the proposed
-update in Chinese before confirming submission.
+Open **Agent Setup → Skills**, select the skills you want and click
+**Save**. Start a new session in any project with the MantisBT MCP server enabled.
+
+| Task | Codex | Claude Code |
+| --- | --- | --- |
+| Prioritize issues, group candidates for a shared fix and review reopened reports | `$mantis-triage` | `/mantis-triage` |
+| Fill in the Resolve form from a completed fix and test results | `$mantis-resolve` | `/mantis-resolve` |
+| Change fields, assignment or status | `$mantis-update` | `/mantis-update` |
+| Find, add or remove issue relationships | `$mantis-link` | `/mantis-link` |
+
+Select each skill separately. Give triage a list of issue IDs or a saved filter
+and ask which bugs to tackle together. It recommends work one engineer can
+handle in a session, flags pending decisions and separately assesses whether
+one change could fix several issues. It leaves issue relationships untouched.
+
+After selecting a project, ask `$mantis-triage 幫我撿單` or
+`/mantis-triage What should I pick up?` to compare your unresolved assignments
+with unassigned issues in Open status. Triage recommends work and retests
+without assigning issues or starting a work session.
 
 On startup and panel refresh, Agent Setup checks the copies under
-`~/.agents/skills/mantis-update-defect` and `~/.claude/skills/mantis-update-defect`.
+`~/.agents/skills/<skill>` and `~/.claude/skills/<skill>` independently for each skill.
 A managed installation on one side enables both, including upgrades from
 the previous Codex-only version. Local edits or personal copies on either
 side pause changes to both. With neither installed, setup stays manual.

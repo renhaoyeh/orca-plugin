@@ -2,6 +2,7 @@ import type { OrcaFrameApi } from 'orca/frame'
 import type { Disposable, PluginEvents } from 'orca/host'
 import type { AgentSkillStatus, InstructionPreview, InstructionsView, McpServerView, McpToolAction, McpToolId, McpToolStatus, McpToolTest, McpToolVersion, PluginUpdate } from './protocol'
 import { translate } from './i18n'
+import { agentSkillIds, type AgentSkillId } from './protocol'
 import { skillGroups, skills, defaultSkills, updateWorkflowPreset, updateWorkflowSkills, workflowSkills, workflowUpdateDiff, type SkillId, type SkillChoices } from './instructions-preset'
 
 const stateLabels = {
@@ -32,6 +33,12 @@ const skillControls = {
   modified: { label: 'Modified locally', action: null },
   unavailable: { label: 'Unavailable', action: null },
 } satisfies Record<AgentSkillStatus['state'], { label: string; action: 'install' | 'uninstall' | null }>
+const agentSkillDescriptions = {
+  'mantis-triage': 'Prioritizes MantisBT issues and summarizes reopened reports without changing them.',
+  'mantis-resolve': 'Prepares the MantisBT Resolve form from your fix and test results for review.',
+  'mantis-update': 'Prepares changes to an existing MantisBT issue for review.',
+  'mantis-link': 'Checks relationships between MantisBT issues and prepares changes for review.',
+} satisfies Record<AgentSkillId, string>
 const macKeysRelease = 'https://github.com/renhaoyeh/mac-keys/releases/latest'
 const pluginRepo = 'https://github.com/renhaoyeh/orca-plugin'
 const skillSource = 'https://github.com/cursor/plugins/blob/ab87fbc2134ca71833bfb23e44ac4cb398960053/harness/pstack/claude-code/skills'
@@ -66,7 +73,7 @@ export function createInstructionsPanel({
   let mcpServers: McpServerView[] = []
   const toolTests: Partial<Record<McpToolId, McpToolTest>> = {}
   let tab: 'general' | 'pstack' | 'skills' = 'general'
-  let pendingSkill: 'install' | 'uninstall' | undefined
+  const pendingSkills = new Map<AgentSkillId, 'install' | 'uninstall'>()
   let othersOpen = true
   const expandedSkills = new Set<string>(['Core workflow', 'Use when relevant', 'Advanced skills'])
   let testing: McpToolId | undefined
@@ -168,23 +175,23 @@ export function createInstructionsPanel({
       ${tab === 'skills' ? `<section>
         <header class="row"><h2>${t('Agent Skills')}</h2></header>
         <div class="row actions skill-actions">
-          ${button('cancel-skills', 'Cancel', '', busy || !pendingSkill)}
-          ${button('save-skills', 'Save', 'primary', busy || !pendingSkill)}
+          ${button('cancel-skills', 'Cancel', '', busy || !pendingSkills.size)}
+          ${button('save-skills', 'Save', 'primary', busy || !pendingSkills.size)}
         </div>
         <fieldset class="card preferences" ${busy ? 'disabled' : ''}>
           <legend>${t('Codex and Claude Code')}</legend>
           ${agentSkills.map(({ id, state }) => {
             const { label, action } = skillControls[state]
-            const checked = pendingSkill ? pendingSkill === 'install' : state === 'installed'
+            const checked = pendingSkills.has(id) ? action === 'install' : state === 'installed'
             return `<div class="row">
               <label class="item-main"><input type="checkbox" id="agent-${escapeHtml(id)}" ${checked ? 'checked' : ''} ${action ? '' : 'disabled'}>
                 <span>${escapeHtml(id)}</span>
               </label>
               ${badge(state === 'modified' ? 'partial' : state, label)}
             </div>
-            <span class="item-desc">${t('Fills in the MantisBT Resolve form from your fix and test results for you to review.')}</span>`
+            <span class="item-desc">${t(agentSkillDescriptions[id])}</span>`
           }).join('')}
-          <p class="muted">${t(pendingSkill === 'uninstall' ? 'Saving will uninstall this skill from both agents.' : 'Agent Setup automatically updates installed skills unless you edit them locally.')}</p>
+          <p class="muted">${t([...pendingSkills.values()].includes('uninstall') ? 'Saving will uninstall unchecked skills from both agents.' : 'Agent Setup automatically updates installed skills unless you edit them locally.')}</p>
         </fieldset>
       </section>` : `<section>
         <header class="row"><h2>${t(onSkills ? 'pstack skills' : 'Shared instructions')}</h2>
@@ -336,7 +343,7 @@ export function createInstructionsPanel({
         plugin.request('windows-tools.available', undefined, { signal }),
         plugin.request('tools.status', undefined, { signal }),
         plugin.request('mcp.servers', undefined, { signal }),
-        plugin.request('skills.status', undefined, { signal }).catch((): AgentSkillStatus[] => [{ id: 'mantis-update-defect', state: 'unavailable' }]),
+        plugin.request('skills.status', undefined, { signal }).catch(() => agentSkillIds.map((id): AgentSkillStatus => ({ id, state: 'unavailable' }))),
       ])
       if (signal.aborted || id !== refreshId) return
       if (!background || (!draftState && !preview)) current = instructions
@@ -346,7 +353,9 @@ export function createInstructionsPanel({
       toolStatuses = tools
       mcpServers = servers
       agentSkills = statuses
-      if (!statuses.some(skill => skillControls[skill.state].action === pendingSkill)) pendingSkill = undefined
+      for (const [key, change] of pendingSkills) {
+        if (!statuses.some(skill => skill.id === key && skillControls[skill.state].action === change)) pendingSkills.delete(key)
+      }
       return id
     }
     if (background) {
@@ -401,26 +410,34 @@ export function createInstructionsPanel({
       }
       if (action === 'refresh') return refresh()
       if (tab === 'skills' && action === 'cancel-skills') {
-        pendingSkill = undefined
+        pendingSkills.clear()
         return render()
       }
       for (const { id, state } of agentSkills) {
         const change = skillControls[state].action
         if (!change || tab !== 'skills') continue
         if (action === 'toggle-' + id) {
-          pendingSkill = pendingSkill ? undefined : change
+          if (!pendingSkills.delete(id)) pendingSkills.set(id, change)
           notice = ''
           return render()
         }
-        if (pendingSkill === change && action === 'save-skills') {
-          return run(async () => {
+      }
+      if (tab === 'skills' && action === 'save-skills' && pendingSkills.size) {
+        return run(async () => {
+          const multiple = pendingSkills.size > 1
+          for (const [id, change] of pendingSkills) {
+            if (!agentSkills.some(skill => skill.id === id && skillControls[skill.state].action === change)) {
+              pendingSkills.delete(id)
+              return
+            }
             agentSkills = await plugin.request('skills.manage', { id, action: change }, { signal })
-            pendingSkill = undefined
+            pendingSkills.delete(id)
             const expected = change === 'install' ? 'installed' : 'missing'
             if (!agentSkills.some(skill => skill.id === id && skill.state === expected)) return
-            notice = change === 'install' ? 'Skill installed for Codex and Claude Code. Start a new session to use it.' : 'Skill removed from Codex and Claude Code. The change takes effect in new sessions.'
-          }, 'Could not change the skill. Refresh and try again.')
-        }
+            if (!multiple) notice = change === 'install' ? 'Skill installed for Codex and Claude Code. Start a new session to use it.' : 'Skill removed from Codex and Claude Code. The change takes effect in new sessions.'
+          }
+          if (multiple) notice = 'Skills saved for Codex and Claude Code. Start a new session to use the changes.'
+        }, 'Could not change the skill. Refresh and try again.')
       }
       if (action === 'upgrade-plugin') {
         return run(async () => {

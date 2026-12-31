@@ -1,4 +1,0 @@
-interface:
-  display_name: "修正完成後更新 MantisBT"
-  short_description: "依本次程式修改與驗證結果代填 MantisBT 工單，核對後正式送出"
-  default_prompt: "請用 $mantis-update-defect 根據這次修正和驗證結果代填 Resolve 欄位，讓我核對後正式更新工單。"

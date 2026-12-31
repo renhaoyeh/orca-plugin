@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert'
 import { mockHost, mount, test, type MockRequests, type TestPanel } from 'orca/testing'
 import { createInstructionsPanel } from './panel'
 import { skills, updateWorkflowPreset, orcaWorkflowPreset } from './instructions-preset'
-import type { InstructionsView } from './protocol'
+import { agentSkillIds, type AgentSkillStatus, type InstructionsView } from './protocol'
 
 const common = '# Shared rules'
 const targetPaths = { codex: 'C:/Users/test/.codex/AGENTS.md', claude: 'C:/Users/test/.claude/CLAUDE.md' }
@@ -81,52 +81,96 @@ test('installs and uninstalls the Mantis skill only after saving the Skills tab'
   const calls: unknown[] = []
   await preview({
     'instructions.read': view(),
-    'skills.status': [{ id: 'mantis-update-defect', state: 'missing' }],
+    'skills.status': [{ id: 'mantis-resolve', state: 'missing' }],
     'skills.manage': input => {
       calls.push(input)
       return [{ id: input.id, state: input.action === 'install' ? 'installed' : 'missing' }]
     },
   }, async (panel, html) => {
-    assert.doesNotMatch(html(), /mantis-update-defect/)
+    assert.doesNotMatch(html(), /mantis-resolve/)
     await panel.act('skills')
     assert.match(html(), /Agent Skills/)
     assert.match(html(), /<legend>Codex and Claude Code<\/legend>/)
     assert.match(html(), /automatically updates installed skills/)
-    assert.match(html(), /id="agent-mantis-update-defect"/)
-    await panel.act('toggle-mantis-update-defect')
+    assert.match(html(), /id="agent-mantis-resolve"/)
+    await panel.act('toggle-mantis-resolve')
     await panel.act('cancel-skills')
     await panel.act('save-skills')
     assert.deepEqual(calls, [])
-    await panel.act('toggle-mantis-update-defect')
+    await panel.act('toggle-mantis-resolve')
     await panel.act('pstack')
-    assert.doesNotMatch(html(), /mantis-update-defect/)
+    assert.doesNotMatch(html(), /mantis-resolve/)
     await panel.act('skills')
-    assert.match(html(), /id="agent-mantis-update-defect" checked/)
+    assert.match(html(), /id="agent-mantis-resolve" checked/)
     assert.deepEqual(calls, [])
     await panel.act('save-skills')
     assert.match(html(), /Skill installed for Codex and Claude Code\. Start a new session/)
-    assert.match(html(), /id="agent-mantis-update-defect" checked/)
-    await panel.act('toggle-mantis-update-defect')
+    assert.match(html(), /id="agent-mantis-resolve" checked/)
+    await panel.act('toggle-mantis-resolve')
     assert.match(html(), /Saving will uninstall/)
     assert.equal(calls.length, 1)
     await panel.act('save-skills')
     assert.match(html(), /Skill removed from Codex and Claude Code\. The change takes effect in new sessions/)
-    assert.doesNotMatch(html(), /id="agent-mantis-update-defect" checked/)
+    assert.doesNotMatch(html(), /id="agent-mantis-resolve" checked/)
     assert.deepEqual(calls, [
-      { id: 'mantis-update-defect', action: 'install' },
-      { id: 'mantis-update-defect', action: 'uninstall' },
+      { id: 'mantis-resolve', action: 'install' },
+      { id: 'mantis-resolve', action: 'uninstall' },
     ])
+  })
+})
+
+test('saves skills independently and supports multiple edits at once', async () => {
+  const installed = new Set<string>()
+  const calls: string[] = []
+  const statuses = () => agentSkillIds.map((id): AgentSkillStatus => ({ id, state: installed.has(id) ? 'installed' : 'missing' }))
+  await preview({
+    'instructions.read': view(),
+    'skills.status': statuses,
+    'skills.manage': input => {
+      calls.push(input.action + ' ' + input.id)
+      if (input.action === 'install') installed.add(input.id)
+      else installed.delete(input.id)
+      return statuses()
+    },
+  }, async (panel, html) => {
+    await panel.act('skills')
+    const independentSkills = ['mantis-update', 'mantis-link']
+    const otherSkills = ['mantis-resolve', ...independentSkills]
+    for (const id of otherSkills) assert.match(html(), new RegExp(`id="agent-${id}"`))
+    await panel.act('toggle-mantis-triage')
+    await panel.refresh()
+    assert.match(html(), /id="agent-mantis-triage" checked/)
+    for (const id of otherSkills) assert.doesNotMatch(html(), new RegExp(`id="agent-${id}" checked`))
+    await panel.act('save-skills')
+    assert.deepEqual(calls, ['install mantis-triage'])
+    await panel.act('toggle-mantis-resolve')
+    await panel.act('toggle-mantis-triage')
+    await panel.act('save-skills')
+    assert.deepEqual(calls, ['install mantis-triage', 'install mantis-resolve', 'uninstall mantis-triage'])
+    assert.match(html(), /Skills saved/)
+    for (const id of ['mantis-triage', ...independentSkills]) {
+      calls.length = 0
+      await panel.act(`toggle-${id}`)
+      await panel.act('save-skills')
+      assert.deepEqual(calls, [`install ${id}`])
+      assert.match(html(), new RegExp(`id="agent-${id}" checked`))
+      await panel.act(`toggle-${id}`)
+      await panel.act('save-skills')
+      assert.deepEqual(calls, [`install ${id}`, `uninstall ${id}`])
+      assert.doesNotMatch(html(), new RegExp(`id="agent-${id}" checked`))
+      assert.match(html(), /id="agent-mantis-resolve" checked/)
+    }
   })
 })
 
 test('shows local edits detected during uninstall without claiming success', async () => {
   await preview({
     'instructions.read': view(),
-    'skills.status': [{ id: 'mantis-update-defect', state: 'installed' }],
-    'skills.manage': [{ id: 'mantis-update-defect', state: 'modified' }],
+    'skills.status': [{ id: 'mantis-resolve', state: 'installed' }],
+    'skills.manage': [{ id: 'mantis-resolve', state: 'modified' }],
   }, async (panel, html) => {
     await panel.act('skills')
-    await panel.act('toggle-mantis-update-defect')
+    await panel.act('toggle-mantis-resolve')
     await panel.act('save-skills')
     assert.match(html(), /Modified locally/)
     assert.doesNotMatch(html(), /Skill removed from Codex and Claude Code/)
@@ -138,13 +182,13 @@ test('modified and unavailable skills reject even stale install and uninstall cl
     let changes = 0
     await preview({
       'instructions.read': view(),
-      'skills.status': [{ id: 'mantis-update-defect', state }],
+      'skills.status': [{ id: 'mantis-resolve', state }],
       'skills.manage': () => { changes++; return [] },
     }, async (panel, html) => {
       await panel.act('skills')
       assert.match(html(), state === 'modified' ? /Modified locally/ : /Unavailable/)
-      assert.match(html(), /id="agent-mantis-update-defect"[^>]*disabled/)
-      await panel.act('toggle-mantis-update-defect')
+      assert.match(html(), /id="agent-mantis-resolve"[^>]*disabled/)
+      await panel.act('toggle-mantis-resolve')
       await panel.act('save-skills')
       assert.equal(changes, 0)
     })

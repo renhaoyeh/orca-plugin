@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mantis Fix Resolution"
+  short_description: "Prepare the Resolve form from code changes and test results"
+  default_prompt: "Use $mantis-resolve to prepare the Resolve form from this fix and its test results for my review in Orca."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mantis Issue Triage"
+  short_description: "Find unassigned issues that fit your work and group related fixes"
+  default_prompt: "Use $mantis-triage to pick the first issue to tackle today, explain why and identify missing evidence."

@@ -6,7 +6,9 @@ export type InstructionTarget = {
 }
 export type InstructionsView = { common: string; commonPath: string; commonRevision: string; commonExists: boolean; targets: InstructionTarget[] }
 export type InstructionPreview = { targetId: InstructionTarget['id']; revision: string; path: string; addition: string; removePath?: string }
-export type AgentSkillStatus = { id: 'mantis-update-defect'; state: 'missing' | 'installed' | 'modified' | 'unavailable' }
+export const agentSkillIds = ['mantis-triage', 'mantis-resolve', 'mantis-update', 'mantis-link'] as const
+export type AgentSkillId = typeof agentSkillIds[number]
+export type AgentSkillStatus = { id: AgentSkillId; state: 'missing' | 'installed' | 'modified' | 'unavailable' }
 
 declare module 'orca' {
   interface PluginRequests {

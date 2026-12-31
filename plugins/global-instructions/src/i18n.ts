@@ -1,15 +1,16 @@
 const messages: Record<string, [string, string]> = {
   'General': ['一般', '常规'],
   'Skills': ['技能', '技能'],
-  'Saving will uninstall this skill from both agents.': ['儲存後將從 Codex 與 Claude Code 解除安裝此技能。', '保存后将从 Codex 和 Claude Code 卸载此技能。'],
+  'Saving will uninstall unchecked skills from both agents.': ['儲存後將從 Codex 與 Claude Code 移除取消勾選的技能。', '保存后将从 Codex 和 Claude Code 移除取消勾选的技能。'],
+  'Prioritizes MantisBT issues and summarizes reopened reports without changing them.': ['唯讀整理 MantisBT 工單優先順序與重開原因。', '只读整理 MantisBT 工单优先级和重新打开的原因。'],
+  'Skills saved for Codex and Claude Code. Start a new session to use the changes.': ['已儲存 Codex 與 Claude Code 技能設定。請開啟新對話套用變更。', '已保存 Codex 和 Claude Code 技能设置。请打开新对话应用更改。'],
   'Codex and Claude Code': ['Codex 與 Claude Code', 'Codex 和 Claude Code'],
   'Agent Skills': ['Agent 技能', 'Agent 技能'],
   'Modified locally': ['已在本機修改', '已在本地修改'],
   'Unavailable': ['無法使用', '不可用'],
-  'Fills in the MantisBT Resolve form from your fix and test results for you to review.': [
-    '根據修正內容與測試結果填寫 MantisBT Resolve 表單，供你核對。',
-    '根据修复内容和测试结果填写 MantisBT Resolve 表单，供你核对。',
-  ],
+  'Prepares the MantisBT Resolve form from your fix and test results for review.': ['根據修正內容與測試結果準備 MantisBT Resolve 表單，供你核對。', '根据修复内容和测试结果准备 MantisBT Resolve 表单，供你核对。'],
+  'Prepares changes to an existing MantisBT issue for review.': ['準備現有 MantisBT 工單的變更，供你核對。', '准备现有 MantisBT 工单的更改，供你核对。'],
+  'Checks relationships between MantisBT issues and prepares changes for review.': ['核對 MantisBT 工單之間的關聯，並準備變更供你確認。', '核对 MantisBT 工单之间的关联，并准备更改供你确认。'],
   'Agent Setup automatically updates installed skills unless you edit them locally.': [
     'Agent Setup 會自動更新已安裝的技能，並保留你在本機修改過的版本。',
     'Agent Setup 会自动更新已安装的技能，并保留你在本地修改过的版本。',

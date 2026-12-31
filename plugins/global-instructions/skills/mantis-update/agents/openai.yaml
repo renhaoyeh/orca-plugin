@@ -1,0 +1,4 @@
+interface:
+  display_name: "Update Mantis Issue"
+  short_description: "Change requested fields, assignee, or status, preserve other data, and verify the result"
+  default_prompt: "Use $mantis-update to set only the current issue's fixed-in version to next and preserve its status."

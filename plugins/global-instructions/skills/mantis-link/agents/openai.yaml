@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mantis Issue Relationships"
+  short_description: "Compare reproduction steps, verify direction, and add or remove requested issue relationships"
+  default_prompt: "Use $mantis-link to find potentially related issues for the current issue. Explain why each is a candidate and leave relationships unchanged."
