@@ -10,25 +10,29 @@ MantisConnect at `/api/soap/mantisconnect.php`. The plugin reads the project's
 `handle_bug_threshold` over REST and passes it to the SOAP method
 `mc_project_get_users` to find eligible users. Assignment changes use REST.
 
-Click **MantisBT** in the status bar to open the issue list in the editor. Selecting
-an issue opens Orca's right sidebar with its fields and activity. If the sidebar
-is unavailable, the editor shows the details in its own resizable pane, or in
-place of the list on a narrow editor. You can also
-choose **Open MantisBT in Editor** from the command palette. The launcher uses the
+Open **MantisBT** in Orca's right sidebar to browse issues. Select an issue to
+see its fields and activity in the sidebar. Choose **Back to issues** to return to
+the list with your filters and page still active.
+
+Click **MantisBT** in the status bar to open a wider issue list in the editor.
+Selecting an issue there opens its details in the sidebar. If the sidebar is
+unavailable, the editor shows the details in a resizable pane, or in place of
+the list on a narrow editor. You can also choose **Open MantisBT in Editor**
+from the command palette. The launcher uses the
 `workspace:write` grant to open a reusable
 `.orca/MantisBT` launcher in the current local workspace, so the main tab reads
 **MantisBT**. Existing `.mantisbt-view` launchers still open in the MantisBT
 editor. The main launcher contains no credentials or issue data. The sidebar
-and editor use the same issue detail layout. The sidebar shows the
-**Open MantisBT in editor** button whenever no issue is selected. The editor
-opens connection settings on first use.
+and editor use the same issue detail layout. Open connection settings on first
+use to connect your MantisBT account.
 
 ## Flow
 
 - Enter the server URL and API token, then choose **Save connection** or press Enter.
-  The panel keeps the form open so you can see the save result. Browse projects
-  in the editor. Closing without saving discards the draft. Orca encrypts valid
-  settings locally, and the next server read reports network or permission errors.
+  The panel keeps the form open so you can see the save result. Close the
+  settings to browse projects. Closing without saving discards the draft. Orca
+  encrypts valid settings locally, and the next server read reports network or
+  permission errors.
   A failed save preserves the prior secret.
 - Never reuse an old token when changing servers. Enter a token for the new server.
   Tokens are never returned to the panel, imported from herdr-zed or stored in plaintext.
@@ -42,7 +46,7 @@ opens connection settings on first use.
 - **Mine** starts with open issues assigned to your account. **All** includes resolved
   issues. The project setting `bug_resolved_status_threshold` determines which
   statuses count as resolved. Choose a scope or select specific statuses.
-- **Mine** and **All** remember their filters, search text, grouping and sort
+- In the editor, **Mine** and **All** remember their filters, search text, grouping and sort
   separately for each workspace, server and project in Orca. Reopening the list
   restores the active view on page one. **Reset filters** clears only that view.
   Restoring grouping or custom sorting reads all matching issues in batches.
@@ -113,7 +117,7 @@ opens connection settings on first use.
 - Comments retain their authors, dates, and original chronological order. **Relationships**
   lists all related issues returned by MantisBT, including resolved issues. Select an
   entry to open it. Back returns to the previous issue when there is one. From the
-  first issue in the sidebar, Back opens the editor list and keeps the issue visible in the sidebar.
+  first issue in the sidebar, Back returns to the sidebar list.
   Issue details show the ID, status, and assignee as read-only fields in the sidebar
   and editor. Use **Open original** to open the issue in the browser. MCP tools
   support field edits, status changes and assignment. Use **Field display** to enable hidden fields.
@@ -186,6 +190,20 @@ The plugin contributes **mantisbt** to Orca's MCP server list. It reads the
 sidebar's selected issue and existing encrypted connection through the plugin's
 worker. The worker passes only tool results back to the Agent.
 
+- `browse_issues` opens the MantisBT issue browser in chats that support
+  interactive MCP Apps. Choose a project, search for an issue, or select a row
+  to read its details. In Orca mobile chat, ask the Agent "Show the open
+  MantisBT issues for my project," then "Show the details for issue #42."
+  The tool lists projects without arguments, lists issues with `project_id`,
+  and reads an issue with `issue_id`. It returns readable text in mobile chat.
+- To start work, choose **Start work** in an interactive issue view or ask
+  the Agent to start work on an issue by ID. The `start_issue_work` tool opens
+  a confirmation flow in clients that support MCP forms. Choose an Agent,
+  review the issue context and prompt, then confirm to open a new session in
+  the calling Orca workspace.
+  To skip the forms, ask the Agent to start work directly. With `automatic: true`,
+  the tool uses the workspace's default Agent, or the first available Agent,
+  and includes the available issue context in the prompt.
 - `get_current_issue` uses the latest selection from the sidebar or editor for the Agent's Orca project.
   It reads the selection on every call. Switching issues updates the result, and
   returning to the issue list clears it.

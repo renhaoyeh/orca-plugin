@@ -17,6 +17,11 @@ import { mantisClient } from './client.ts'
 import { connection, normalizeServer } from './transport.ts'
 import { registerEditorSidebar } from './editor-sidebar.ts'
 export type McpCaller = { cwd: string; workspaceId?: string }
+export type PrepareIssueWork = (caller: McpCaller, issueId: string, signal: AbortSignal) => Promise<{
+  issue: IssueDetail
+  agents: Awaited<ReturnType<typeof installedAgents>>
+  launch: (agent: string, prompt: string) => ReturnType<typeof launchAgent>
+}>
 function readChange(raw: unknown): IssueChange {
   const { kind, text, uploadId } = record(raw)
   const comment = typeof text === 'string' ? text.trim() : ''
@@ -131,7 +136,8 @@ export function createWorker(
   makeClient: (config: ReturnType<typeof connection>) => MantisClient = mantisClient,
   readScope?: (orca: OrcaWorkerApi) => Promise<string>,
   runCli: typeof runOrcaCli = runOrcaCli,
-  startBridge?: (api: () => Promise<MantisClient>, currentIssue: (caller: McpCaller) => Promise<IssueDetail | null>) => Promise<() => Promise<void>>,
+  startBridge?: (api: () => Promise<MantisClient>, currentIssue: (caller: McpCaller) => Promise<IssueDetail | null>,
+    options: { prepareIssueWork: PrepareIssueWork }) => Promise<() => Promise<void>>,
 ) {
   return async function activate(orca: OrcaWorkerApi) {
     async function agentWorkspace(expectedWorkspaceId?: string) {
@@ -146,6 +152,37 @@ export function createWorker(
     }
     async function readBindings() {
       return parseBindings((await orca.host.call('storage.get', { key: 'bindings.v1' })).value)
+    }
+    function requireAgentLaunchGrant() {
+      if (!orca.grantedCapabilities.includes('agent:launch')) throw Error('Allow Agent launch in this plugin\'s access review first.')
+    }
+    const prepareIssueWork: PrepareIssueWork = async (caller, issueId, signal) => {
+      async function snapshot() {
+        requireAgentLaunchGrant()
+        const { config, workspaceId, scope } = await connectionContext(caller)
+        if (!workspaceId || !scope) throw Error('Open an Orca workspace before launching an Agent.')
+        if (!config) throw Error('Connect an API token first.')
+        const binding = (await readBindings())[scope]?.id
+        signal.throwIfAborted()
+        return { config, workspaceId, scope, binding }
+      }
+      const target = await snapshot()
+      const agents = await installedAgents(args => runCli(args, signal), target.workspaceId)
+      if (!agents.length) throw Error('No Agents are available in the calling workspace.')
+      const issue = await clientFor(target.config).detail(issueId, { includeResolved: true })
+      return {
+        issue,
+        agents,
+        async launch(agent, prompt) {
+          if (!agents.some(option => option.id === agent)) throw Error('Choose an available Agent.')
+          const now = await snapshot()
+          if (now.workspaceId !== target.workspaceId || now.scope !== target.scope || now.binding !== target.binding ||
+              now.config.token !== target.config.token) {
+            throw Error('The calling workspace binding or MantisBT connection changed. No Agent was launched.')
+          }
+          return launchAgent(runCli, target.workspaceId, agent, prompt)
+        },
+      }
     }
     let saving = false
     const maxAge = 2 * 60_000
@@ -529,12 +566,12 @@ export function createWorker(
     orca.panels.handle('issues.count', ({ project, query }) =>
       issueCounts.load(JSON.stringify([project, query]), async () => (await api()).countIssues(project, query)))
     orca.panels.handle('agent.options', async () => {
-      if (!orca.grantedCapabilities.includes('agent:launch')) throw Error('Allow Agent launch in this plugin\'s access review first.')
+      requireAgentLaunchGrant()
       const workspaceId = await agentWorkspace()
       return { workspaceId, agents: await installedAgents(runCli, workspaceId) }
     })
     orca.panels.handle('agent.launch', async raw => {
-      if (!orca.grantedCapabilities.includes('agent:launch')) throw Error('Allow Agent launch in this plugin\'s access review first.')
+      requireAgentLaunchGrant()
       const { workspaceId, agent, prompt } = record(raw)
       if (typeof workspaceId !== 'string' || typeof agent !== 'string' || typeof prompt !== 'string' || !prompt.trim()) throw Error('Choose an Agent and review its issue prompt.')
       return launchAgent(runCli, await agentWorkspace(workspaceId), agent, prompt)
@@ -595,17 +632,17 @@ export function createWorker(
         const config = await saved()
         if (!config || JSON.parse(scope)[1] !== config.url) throw Error('The MantisBT connection changed. Retry the request.')
         return clientFor(config).detail(id, { includeResolved: true })
-      })
+      }, { prepareIssueWork })
     }
   }
 }
 
 let closeBridge: (() => Promise<void>) | undefined
 export default async function activate(orca: OrcaWorkerApi) {
-  closeBridge = await createWorker(undefined, undefined, undefined, async (api, currentIssue) => {
+  closeBridge = await createWorker(undefined, undefined, undefined, async (api, currentIssue, options) => {
     try {
       const { startMcpBridge } = await import('../mcp/bridge.mjs')
-      return await startMcpBridge(api, currentIssue)
+      return await startMcpBridge(api, currentIssue, options)
     } catch (cause) {
       const failure = record(cause)
       const reason = 'code' in failure ? String(failure.code) : 'bridge startup failed'

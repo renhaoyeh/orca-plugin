@@ -10,7 +10,7 @@ export function bridgeDirectory() {
   return join(homedir(), '.orca-mantisbt-mcp')
 }
 
-export async function startMcpBridge(api, currentIssue, directory = bridgeDirectory()) {
+export async function startMcpBridge(api, currentIssue, { prepareIssueWork, directory = bridgeDirectory() } = {}) {
   const key = randomBytes(32).toString('hex')
   const sockets = new Set()
   const listener = createServer(socket => {
@@ -34,7 +34,7 @@ export async function startMcpBridge(api, currentIssue, directory = bridgeDirect
       socket.off('data', authenticate)
       socket.unshift(pending.subarray(end + 1))
       pending = null
-      const server = createMcpServer(api, () => currentIssue(hello))
+      const server = createMcpServer(api, () => currentIssue(hello), prepareIssueWork && ((id, signal) => prepareIssueWork(hello, id, signal)))
       const transport = new StdioServerTransport(socket, socket, { maxBufferSize: 1024 * 1024 })
       socket.once('close', () => { void server.close().catch(() => {}) })
       void server.connect(transport).then(() => socket.resume(), () => socket.destroy())

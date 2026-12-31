@@ -268,11 +268,19 @@ test('Orca launch command reads sidebar state and edits issues through the MCP b
   const baseUrl = `http://127.0.0.1:${fixture.address().port}/mantisbt`
   const mantis = mantisClient({ url: baseUrl, token })
   let selected = null
+  const launches = []
   const close = await startMcpBridge(() => mantis, async caller => {
     assert.equal(resolve(caller.cwd), process.cwd())
     assert.equal(caller.workspaceId, 'workspace-test')
     return selected
-  }, directory)
+  }, { directory, async prepareIssueWork(caller, id) {
+    assert.equal(caller.workspaceId, 'workspace-test')
+    return {
+      issue: await mantis.detail(id, { includeResolved: true }),
+      agents: [{ id: 'alternate', name: 'Other Agent', default: false }, { id: 'fixture', name: 'Fixture Agent', default: true }],
+      launch: async (agent, prompt) => { launches.push({ agent, prompt }) },
+    }
+  } })
   t.after(close)
   const descriptor = JSON.parse(await readFile(join(directory, 'bridge.json'), 'utf8'))
   const rejected = connect(descriptor.port, '127.0.0.1')
@@ -297,7 +305,11 @@ test('Orca launch command reads sidebar state and edits issues through the MCP b
   let respond = () => ({ action: 'decline' })
   client.setRequestHandler(ElicitRequestSchema, ({ params }) => {
     assert.equal(params.mode, 'form')
-    if (params.message.includes('/3 ·')) {
+    if (params.requestedSchema.properties.agent) {
+      assert.deepEqual(params.requestedSchema.required, ['agent'])
+      prompts.push(params.message)
+      return respond(params)
+    } else if (params.message.includes('/3 ·')) {
       const props = Object.values(params.requestedSchema.properties)
       assert.ok(props.length <= 4 && props.every(p => !p.oneOf || p.oneOf.length <= 64))
     } else if (params.requestedSchema.properties.query) {
@@ -320,17 +332,17 @@ test('Orca launch command reads sidebar state and edits issues through the MCP b
   assert.match(client.getInstructions(), /use the exact url returned for that issue/)
   const { tools } = await client.listTools()
   assert.deepEqual(tools.map(tool => tool.name), [
-    'get_current_issue', 'list_projects', 'list_issues', 'count_issues', 'list_filters', 'list_project_fields',
-    'get_issue', 'add_issue_relationship', 'delete_issue_relationship',
+    'get_current_issue', 'list_projects', 'list_issues', 'browse_issues', 'count_issues', 'list_filters', 'list_project_fields',
+    'get_issue', 'start_issue_work', 'add_issue_relationship', 'delete_issue_relationship',
     'list_issue_attachments', 'read_issue_attachment', 'list_issue_statuses', 'list_issue_assignees',
     'get_issue_transition', 'update_issue', 'add_issue_comment', 'edit_issue_comment', 'delete_issue_comment',
   ])
-  const writes = new Set(['add_issue_relationship', 'delete_issue_relationship', 'update_issue',
+  const writes = new Set(['start_issue_work', 'add_issue_relationship', 'delete_issue_relationship', 'update_issue',
     'add_issue_comment', 'edit_issue_comment', 'delete_issue_comment'])
   for (const tool of tools) {
     assert.equal(tool.annotations.readOnlyHint, !writes.has(tool.name))
     if (writes.has(tool.name)) {
-      assert.equal(tool.annotations.destructiveHint, tool.name !== 'add_issue_comment')
+      assert.equal(tool.annotations.destructiveHint, !['start_issue_work', 'add_issue_comment'].includes(tool.name))
       assert.equal(tool.annotations.idempotentHint, false)
     }
   }
@@ -340,6 +352,61 @@ test('Orca launch command reads sidebar state and edits issues through the MCP b
     assert.ok(!result.isError, result.content[0].text)
     return JSON.parse(result.content[0].text)
   }
+  await t.test('browse_issues advertises and serves an MCP App resource', async () => {
+    const tool = tools.find(tool => tool.name === 'browse_issues')
+    const uri = tool._meta.ui.resourceUri
+    const mimeType = 'text/html;profile=mcp-app'
+    assert.equal(uri, 'ui://mantisbt/browse-issues.html')
+    assert.ok(tool.inputSchema.properties.project_id)
+    assert.ok(tool.inputSchema.properties.issue_id)
+    const { resources } = await client.listResources()
+    assert.ok(resources.some(resource => resource.uri === uri && resource.mimeType === mimeType))
+    const { contents } = await client.readResource({ uri })
+    assert.equal(contents.length, 1)
+    assert.equal(contents[0].uri, uri)
+    assert.equal(contents[0].mimeType, mimeType)
+    assert.match(contents[0].text, /<!doctype html>/i)
+    assert.match(contents[0].text, /ui\/initialize/)
+    const styles = await readFile(new URL('../src/mantis-shared.css', import.meta.url), 'utf8')
+    assert.ok(contents[0].text.includes(styles))
+    assert.doesNotMatch(contents[0].text, /<(?:script|link)\b[^>]*(?:src|href)=/i)
+  })
+  await t.test('Start work launches only the exact confirmed prompt', async () => {
+    const args = { issue_id: 42, instructions: 'Run the fixture checks.' }
+    const call = peer => peer.callTool({ name: 'start_issue_work', arguments: args })
+    assert.equal((await call(unsupported)).isError, true)
+    respond = () => ({ action: 'cancel' })
+    assert.deepEqual(JSON.parse((await call(client)).content[0].text), { status: 'cancelled' })
+    assert.equal(launches.length, 0)
+    let preview
+    let confirm = false
+    respond = ({ message, requestedSchema }) => {
+      if (requestedSchema.properties.agent) return { action: 'accept', content: { agent: 'fixture', context: ['link'] } }
+      preview = message
+      return { action: 'accept', content: { confirm } }
+    }
+    assert.deepEqual(JSON.parse((await call(client)).content[0].text), { status: 'cancelled' })
+    assert.equal(launches.length, 0)
+    confirm = true
+    assert.deepEqual(JSON.parse((await call(client)).content[0].text), { status: 'started' })
+    assert.equal(launches.length, 1)
+    assert.equal(launches[0].agent, 'fixture')
+    assert.match(launches[0].prompt, /Run the fixture checks\./)
+    assert.ok(preview.includes('\n' + launches[0].prompt + '\n'))
+    respond = () => ({ action: 'decline' })
+    prompts.length = 0
+  })
+  await t.test('explicit automatic Start work launches the default Agent without a form', async () => {
+    const before = launches.length
+    const result = await unsupported.callTool({ name: 'start_issue_work', arguments: {
+      issue_id: 42, instructions: 'Run the fixture checks.', automatic: true,
+    } })
+    assert.deepEqual(JSON.parse(result.content[0].text), { status: 'started', agent: 'Fixture Agent' })
+    assert.equal(launches.length, before + 1)
+    assert.equal(launches.at(-1).agent, 'fixture')
+    assert.match(launches.at(-1).prompt, /Run the fixture checks\./)
+    assert.match(launches.at(-1).prompt, /Description \(MantisBT\)/)
+  })
   await t.test('list_projects displays names and supplies IDs to callers', async () => {
     const subproject = await client.callTool({ name: 'list_projects', arguments: { query: 'Demo Product' } })
     assert.deepEqual(subproject.content, [{ type: 'text', text: 'Product' }])
@@ -400,6 +467,34 @@ test('Orca launch command reads sidebar state and edits issues through the MCP b
   assert.equal(full.issues[0].description, undefined)
   assert.match(soapBodies.find(xml => xml.includes('mc_filter_search_issues')), /<status_id\b[^>]*>\s*<item[^>]*>80<\/item>/)
   assert.equal((await client.callTool({ name: 'list_issues', arguments: { project_id: 12, statuses: ['missing'] } })).isError, true)
+  await t.test('browse_issues supports text project, issue page and detail navigation', async () => {
+    const browse = args => client.callTool({ name: 'browse_issues', arguments: args })
+    const projects = await browse({})
+    assert.match(projects.content[0].text, /Project 13 · Demo \/ Product/)
+    assert.equal(projects.structuredContent.view, 'projects')
+    assert.ok(projects.structuredContent.projects.some(project => project.name === literalProjectName))
+    const search = { project_id: 12, search: 'paged search', scope: 'all' }
+    const first = await browse(search)
+    assert.equal(first.structuredContent.view, 'issues')
+    assert.equal(first.structuredContent.next_page, 2)
+    assert.match(first.content[0].text, /browse_issues with page 2/)
+    const next = await browse({ ...search, page: first.structuredContent.next_page })
+    assert.deepEqual(next.structuredContent.criteria, { ...search, project_id: '12', page: 2, assigned_to_me: false })
+    assert.equal(next.structuredContent.next_page, null)
+    assert.match(next.content[0].text, /#42 · Login redirect · resolved · Unassigned/i)
+    assert.match(next.content[0].text, /browse_issues with issue_id/)
+    const detail = await browse({ issue_id: 42 })
+    assert.deepEqual(detail.structuredContent, { view: 'detail', issue: await callTool('get_issue', { issue_id: 42 }) })
+    assert.match(detail.content[0].text, /Login redirect/)
+    assert.match(detail.content[0].text, /Redirect target is wrong\./)
+    assert.match(detail.content[0].text, /Recent comments[\s\S]*Tester[\s\S]*Updated/)
+    const mine = await browse({ project_id: '12', assigned_to_me: true })
+    assert.deepEqual(mine.structuredContent.issues, [])
+    assert.match(mine.content[0].text, /No matching issues/)
+    for (const args of [{ issue_id: 42, project_id: 12 }, { search: 'missing' }, { issue_id: 999 }]) {
+      assert.equal((await browse(args)).isError, true)
+    }
+  })
   soapBodies.length = 0
   const detail = await callTool('get_issue', { issue_id: 42 })
   assert.equal(detail.url, baseUrl + '/view.php?id=42')

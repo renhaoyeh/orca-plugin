@@ -6,7 +6,7 @@ import { localeOf, translateError } from './i18n'
 import { fieldOptions, normalizeLayout } from './fields'
 import { cycleSort, displayChoices, filterGridFields, searchFields, withoutSort } from './search-panel'
 
-function createModel(overrides: MockRequests = {}, options: Parameters<typeof createPanelState>[2] = { editor: true }) {
+function createModel(overrides: MockRequests = {}, options: Parameters<typeof createPanelState>[2] = { surface: 'editor' }) {
   const handlers: MockRequests = { ...requests, ...overrides }
   const recorded: { name: string; input: unknown }[] = []
   const request = (async (name: keyof typeof handlers, input?: unknown) => {
@@ -30,7 +30,7 @@ test('custom sort cycles across pages, keeps missing values last and reuses full
       return cursor ? { items: items.slice(2), next: null } : { items: items.slice(0, 2), next: '2' }
     },
     'issues.count': () => items.length,
-  }, { editor: true, pageSize: 2 })
+  }, { surface: 'editor', pageSize: 2 })
   await model.reload()
   const cycle = () => model.applyFilters(cycleSort(model.state.filters, 'custom:7'))
   const ids = () => model.state.issues.map(item => item.id)
@@ -167,7 +167,7 @@ test('grouping spans pages, preserves PM order inside each group and keeps UI ke
       return cursor ? { items: items.slice(3), next: null } : { items: items.slice(0, 3), next: '2' }
     },
     'issues.count': () => items.length,
-  }, { editor: true, pageSize: 3 })
+  }, { surface: 'editor', pageSize: 3 })
   await model.reload()
   const values = () => model.state.issues.map(issue => issue.customFields?.[0].displayValue)
   await model.applyFilters({ ...model.state.filters, groupBy: 'category', customSortId: '273', direction: 'ASC' })
@@ -206,7 +206,7 @@ test('PM Priority and assignee overrides are independent and reset to their defa
       ? { items: items.slice(2), next: null }
       : { items: items.slice(0, 2), next: '2' },
     'issues.count': () => items.length,
-  }, { editor: true, pageSize: 2 })
+  }, { surface: 'editor', pageSize: 2 })
   const group = (groupBy: Filters['groupBy']) => model.applyFilters({ ...model.state.filters, groupBy })
   const ids = () => model.state.issues.map(issue => issue.id)
   const options = () => model.state.groupOrderOptions
@@ -254,7 +254,7 @@ test('PM Priority sorting across pages reverses only the six active priorities',
       ? { items: items.slice(7), next: null }
       : { items: items.slice(0, 7), next: '2' },
     'issues.count': () => items.length,
-  }, { editor: true, pageSize: 7 })
+  }, { surface: 'editor', pageSize: 7 })
   await model.reload()
   const priorities = () => model.state.issues.map(issue => issue.customFields?.[0].displayValue.slice(0, 2))
   const cycle = async () => {
@@ -279,7 +279,7 @@ test('clearing an in-flight custom sort leaves the original page intact', async 
       await new Promise<void>(resolve => { release = resolve })
       return { items: [{ ...detail, id: '99' }], next: null }
     },
-  }, { editor: true, pageSize: 1 })
+  }, { surface: 'editor', pageSize: 1 })
   await model.reload()
   const pending = model.applyFilters(cycleSort(model.state.filters, 'custom:7'))
   assert.equal(model.state.listLoading, true)
@@ -420,7 +420,7 @@ test('restores the binding and remembers the list while navigating an open issue
   model.dispose()
 })
 
-test('a reopened sidebar restores the current issue and closing it returns to waiting without loading a list', async () => {
+test('a reopened sidebar restores the current issue and Back loads its issue list', async () => {
   let selected: string | null = null
   const overrides: MockRequests = {
     'connection.read': () => bound,
@@ -428,49 +428,84 @@ test('a reopened sidebar restores the current issue and closing it returns to wa
     'issues.selection.save': ({ id }) => { selected = id; return { ok: true } },
     'issues.detail': ({ id }) => ({ ...detail, id, subtasks: 0 }),
   }
-  const first = createModel(overrides, { editor: false })
+  const first = createModel(overrides, { surface: 'sidebar' })
   await first.reload()
-  await first.openTask(detail.id)
+  assert.equal(first.state.filtersOpen, false)
+  assert.ok(first.state.issues.length)
+  await first.openTask(detail.id, { fromList: true })
   await first.openTask('44')
   await first.back()
   assert.equal(selected, detail.id)
   first.dispose()
 
-  const reopened = createModel(overrides, { editor: false })
+  const reopened = createModel(overrides, { surface: 'sidebar' })
   await reopened.reload()
   assert.equal(reopened.state.detail?.id, detail.id)
   assert.equal(reopened.recorded.some(request => request.name === 'issues.search'), false)
-  await reopened.back(true)
+  await reopened.back()
   assert.equal(selected, null)
   assert.equal(reopened.state.detailId, '')
-  assert.equal(reopened.recorded.some(request => request.name === 'issues.search'), false)
+  assert.ok(reopened.state.issues.length)
   reopened.dispose()
-  const waiting = createModel(overrides, { editor: false })
-  await waiting.reload()
-  assert.equal(waiting.state.detailId, '')
-  assert.equal(waiting.recorded.some(request => request.name === 'issues.search'), false)
-  waiting.dispose()
 })
 
-test('the sidebar offers its editor launcher before and after connection setup', async () => {
+test('Back cancels a pending sidebar detail and preserves the filtered page and newer selection', async () => {
+  let selection = { id: '', revision: '' }
+  let finishDetail: ((issue: typeof detail) => void) | undefined
+  const model = createModel({
+    'connection.read': () => bound,
+    'issues.detail': () => new Promise(resolve => { finishDetail = resolve }),
+    'issues.selection.save': ({ id, revision, expectedId, expectedRevision }) => {
+      if (!expectedId || (selection.id === expectedId && selection.revision === expectedRevision)) {
+        selection = { id: id ?? '', revision: revision ?? '' }
+      }
+      return { ok: true }
+    },
+  }, { surface: 'sidebar', pageSize: 1 })
+  await model.reload()
+  await model.setQuery('settings')
+  await model.goToPage(2)
+  assert.equal(model.state.page, 2)
+  const rows = model.state.issues
+  const searchRequests = model.recorded.filter(({ name }) => name === 'issues.search').length
+  const loading = model.openTask(rows[0].id, { fromList: true })
+  assert.ok(finishDetail)
+  const newer = { id: rows[0].id, revision: 'newer-editor-selection' }
+  selection = newer
+  await model.back(true)
+  finishDetail(detail)
+  await loading
+
+  assert.equal(model.state.detail, null)
+  assert.equal(model.state.detailId, '')
+  assert.equal(model.state.detailLoading, false)
+  assert.equal(model.state.query, 'settings')
+  assert.equal(model.state.page, 2)
+  assert.equal(model.state.issues, rows)
+  assert.equal(model.recorded.filter(({ name }) => name === 'issues.search').length, searchRequests)
+  assert.deepEqual(selection, newer)
+  model.dispose()
+})
+
+test('the sidebar opens connection settings and then the project picker on first run', async () => {
   const model = createModel({
     'connection.read': () => ({ configured: false, url: '' }),
     'connection.save': () => connected,
-  }, { editor: false })
+  }, { surface: 'sidebar' })
   await model.reload()
-  assert.equal(model.state.settings, false)
-  model.toggleSettings()
   assert.equal(model.state.settings, true)
   model.toggleSettings()
-  assert.equal(model.state.settings, false)
-  model.toggleSettings()
+  assert.equal(model.state.settings, true)
   model.editServer(connected.url)
   model.editToken('test-only-token')
   await model.saveToken()
   await model.toggleSettings()
   assert.equal(model.state.settings, false)
+  assert.equal(model.state.picker, true)
+  assert.equal(model.recorded.some(request => request.name === 'projects.list'), true)
+  await model.bindProject(project)
   assert.equal(model.state.picker, false)
-  assert.equal(model.recorded.some(request => request.name === 'projects.list'), false)
+  assert.ok(model.state.issues.length)
   model.dispose()
 })
 
@@ -480,7 +515,7 @@ test('initial sidebar load follows the workspace reached while its connection re
   let finishFirstRead: ((connection: typeof oldConnection) => void) | undefined
   const model = createModel({
     'connection.read': () => finishFirstRead ? newConnection : new Promise(resolve => { finishFirstRead = resolve }),
-  }, { editor: false })
+  }, { surface: 'sidebar' })
   const reload = model.reload()
   assert.ok(finishFirstRead)
   model.onWorkspace(newConnection.workspaceId)
@@ -501,7 +536,7 @@ test('a sidebar switch clears the previous issue before a slow detail response a
     'connection.read': () => remote ? { configured: true, url: bound.url, workspaceId: null, binding: null } : { ...bound, workspaceId: 'ws-a' },
     'issues.selection.read': () => ({ id: null }),
     'issues.detail': () => pending,
-  }, { editor: false })
+  }, { surface: 'sidebar' })
   await model.reload()
   const loading = model.openTask(detail.id)
   remote = true
@@ -531,10 +566,10 @@ test('a mounted sidebar follows the latest editor selection and keeps its stored
       if (id === '44') await new Promise<void>(resolve => { release = resolve })
       return { ...detail, id, subtasks: 0 }
     },
-  }, { editor: false })
+  }, { surface: 'sidebar' })
   await model.reload()
   assert.equal(model.state.detailId, '')
-  assert.equal(model.recorded.some(request => request.name === 'fields.read'), false)
+  assert.equal(model.recorded.filter(request => request.name === 'fields.read').length, 1)
   selected = { id: '44', revision: 'editor-next' }
   const first = model.followSidebarIssue({ ...context, id: '44' })
   await new Promise(resolve => setTimeout(resolve, 0))
@@ -559,7 +594,7 @@ test('a confirmed issue change reloads the filtered page and detail without rese
     'connection.read': () => bound,
     'issues.detail': () => ({ ...detail, subtasks: 0, status: updated ? 'Resolved' : 'Assigned' }),
     'issues.search': () => ({ items: rows(1, updated ? 3 : 4), next: null }),
-  }, { editor: true, pageSize: 2 })
+  }, { surface: 'editor', pageSize: 2 })
   await model.reload()
   await model.applyFilters({ statusIds: [50], sort: 'id', direction: 'ASC' })
   await model.goToPage(2)
@@ -599,7 +634,7 @@ test('editor list selections start a new issue history and changing projects cle
     'connection.read': () => bound,
     'issues.detail': ({ id }) => ({ ...detail, id, subtasks: 0 }),
     'project.bind': () => otherProject,
-  }, { editor: true })
+  }, { surface: 'editor' })
   await model.reload()
   await model.openTask(detail.id, { fromList: true })
   await model.openTask('44')
@@ -629,7 +664,7 @@ test('refreshing the split editor reloads its visible list and issue', async () 
     'data.refresh': () => { refreshed = true; return { ok: true } },
     'issues.search': () => ({ items: [{ ...detail, title: refreshed ? 'Updated issue' : detail.title }], next: refreshed ? 'new-cursor' : null }),
     'issues.detail': () => ({ ...detail, title: refreshed ? 'Updated issue' : detail.title, subtasks: 0 }),
-  }, { editor: true, pageSize: 1 })
+  }, { surface: 'editor', pageSize: 1 })
   await model.reload()
   await model.openTask(detail.id, { fromList: true })
   await model.refresh({ includeList: true })
@@ -639,15 +674,16 @@ test('refreshing the split editor reloads its visible list and issue', async () 
   model.dispose()
 })
 
-test('an issue that was resolved while the sidebar was closed returns to waiting', async () => {
+test('an issue resolved while the sidebar was closed returns to the issue list', async () => {
   const model = createModel({
     'connection.read': () => bound,
     'issues.selection.read': () => ({ id: '44' }),
     'issues.detail': () => { throw Error('This issue was resolved or deleted in MantisBT.') },
-  }, { editor: false })
+  }, { surface: 'sidebar' })
   await model.reload()
   assert.equal(model.state.detailId, '')
-  assert.equal(model.recorded.some(({ name }) => name === 'issues.search'), false)
+  assert.ok(model.state.issues.length)
+  assert.match(model.state.problem, /resolved or deleted/)
   assert.deepEqual(model.recorded.find(request => request.name === 'issues.selection.save')?.input,
     { project: project.id, scope: bound.scope, id: null, expectedId: '44' })
   model.dispose()
@@ -873,7 +909,7 @@ test('a large jump reads only the requested batches and ignores a superseded res
       return { items: rows((page - 1) * 50 + 1, 50), next: page < 100 ? String(page + 1) : null }
     },
     'issues.count': () => 5000,
-  }, { editor: true, pageSize: 100 })
+  }, { surface: 'editor', pageSize: 100 })
   await model.reload()
   const previous = model.goToPage(41)
   await model.goToPage(50)
@@ -967,7 +1003,7 @@ test('a changed search discards old pages and late errors', async () => {
       }
       return { items: [{ ...detail, title: query.search || 'Mine' }], next: '2' }
     },
-  }, { editor: true, pageSize: 1 })
+  }, { surface: 'editor', pageSize: 1 })
   await model.reload()
   const pages = model.goToPage(2)
   await model.setQuery('new')
@@ -992,7 +1028,7 @@ test('count uses the current query and ignores a late total after the filter cha
       if (!query.search) await new Promise<void>(resolve => { release = resolve })
       return query.search ? 120 : 350
     },
-  }, { editor: true, pageSize: 1 })
+  }, { surface: 'editor', pageSize: 1 })
   await model.reload()
   assert.equal(model.state.counting, true)
   await model.setQuery('login')
@@ -1028,7 +1064,7 @@ test('saved filters replace search criteria and keep full list fields across pag
     'connection.read': () => bound,
     'fields.read': () => ({ list: [{ id: 'custom:57', visible: true }] }),
     'issues.search': ({ cursor }) => ({ items: [detail], next: cursor ? null : '2' }),
-  }, { editor: true, pageSize: 1 })
+  }, { surface: 'editor', pageSize: 1 })
   await model.reload()
   assert.equal(model.state.filtersOpen, true)
   assert.ok(model.state.catalog)
@@ -1085,7 +1121,7 @@ for (const { key, selected, initial, remaining, cleared } of [
   },
 ] satisfies { key: string; selected: string[]; initial: Filters; remaining: Filters; cleared: Filters }[]) {
   test(`removing one or all ${key} values preserves other filters and returns to page one`, async () => {
-    const model = createModel({ 'connection.read': () => bound }, { editor: true, pageSize: 1 })
+    const model = createModel({ 'connection.read': () => bound }, { surface: 'editor', pageSize: 1 })
     await model.reload()
     const unrelated = { categories: ['Login'] }
     for (const { values, expected } of [

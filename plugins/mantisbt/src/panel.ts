@@ -192,7 +192,7 @@ function fieldContent(issue: Issue, id: string, surface: FieldSurface): (Node | 
 }
 
 const model = createPanelState(frame.plugin.request.bind(frame.plugin), scheduleRender, {
-  editor: Boolean(editorDocument), projectSearchChanged: scheduleProjectSearchRender,
+  surface: editorDocument ? 'editor' : 'sidebar', projectSearchChanged: scheduleProjectSearchRender,
 })
 const { state } = model
 let sidebarIssue: SidebarIssue | undefined
@@ -207,30 +207,20 @@ const openError = element('div', 'error')
 openError.setAttribute('role', 'alert')
 openError.hidden = true
 async function openInEditor(control: HTMLButtonElement, id?: string) {
-  if (control.disabled) return false
+  if (control.disabled) return
   const { project, config } = state
-  if (id && (!project || !config?.scope || !config.workspaceId)) return false
+  if (id && (!project || !config?.scope || !config.workspaceId)) return
   control.disabled = true
   openError.hidden = true
   try {
     const issue = id && project && config?.scope && config.workspaceId ? { id, project: project.id, scope: config.scope, workspaceId: config.workspaceId } : undefined
     await frame.plugin.request('view.openEditor', issue)
-    return true
   } catch (error) {
     openError.textContent = error instanceof Error ? t(error.message) : t('Could not open the editor.')
     openError.hidden = false
-    return false
   } finally {
     control.disabled = false
   }
-}
-const openedSidebarHomes = new Map<string, boolean>()
-async function openSidebarHome(control: HTMLButtonElement) {
-  const workspaceId = state.config?.workspaceId
-  if (!await openInEditor(control) || !workspaceId) return
-  openedSidebarHomes.set(workspaceId, true)
-  void frame.storage.set('sidebar.homeOpened.' + workspaceId, true).catch(() => {})
-  if (state.config?.workspaceId === workspaceId) scheduleRender()
 }
 function navigateIssue(control: HTMLButtonElement, id: string) {
   return linkedIssue?.id === state.detailId ? openInEditor(control, id) : model.openTask(id)
@@ -254,7 +244,8 @@ async function selectSidebarIssue(id: string) {
   }
   if (sameView()) return model.openTask(id, { fromList: true })
 }
-const bar = element('header', 'panel-bar', brand, element('div', 'actions', refresh, settings))
+const openEditor = iconButton('editor', t('Open MantisBT in editor'), () => openInEditor(openEditor, state.detailId || undefined))
+const bar = element('header', 'panel-bar', brand, element('div', 'actions', openEditor, refresh, settings))
 const error = element('div', 'error')
 error.setAttribute('role', 'alert')
 const main = element('main', 'panel-main')
@@ -280,7 +271,7 @@ if (!editorDocument) {
       || transfer?.getData('text/plain') || ''
     const id = droppedIssueId({ text, server: state.config?.url ?? '' })
     const problem = !id ? 'Drop an issue link from the connected MantisBT server.'
-      : !state.project ? 'Choose a MantisBT project in the editor first.' : ''
+      : !state.project ? 'Choose a MantisBT project first.' : ''
     openError.textContent = problem ? t(problem) : ''
     openError.hidden = !problem
     if (!problem && id) void model.openTask(id, { fromLink: true })
@@ -393,8 +384,12 @@ document.querySelector('#app')!.append(bar, openError, error, editorWorkspace ??
 
 function taskRow(issue: Issue, fromList = false) {
   const row = button('task-row', () => {
-    if (fromList) listTask = issue.id
-    if (fromList && editorDocument && !linkedIssue) return selectSidebarIssue(issue.id)
+    if (fromList) {
+      listTask = issue.id
+      listFocus = `task-${issue.id}`
+      if (editorDocument && !linkedIssue) return selectSidebarIssue(issue.id)
+      return model.openTask(issue.id, { fromList: true })
+    }
     return navigateIssue(row, issue.id)
   })
   row.dataset.focus = `task-${issue.id}`
@@ -861,6 +856,7 @@ function issueDisplay() {
 
 function issueFilters() {
   const scope = dropdown('Status scope')
+  scope.dataset.focus = 'status-scope'
   const scopes = { open: 'Open', all: 'All statuses', resolved: 'Resolved and closed' }
   const exact = new Option(t('Selected statuses'), 'exact')
   exact.disabled = true
@@ -1162,16 +1158,18 @@ function issuePager() {
   const range = element('span', 'page-range')
   range.setAttribute('role', 'status')
   const size = dropdown('Per page')
+  size.dataset.focus = 'page-size'
   for (const value of pageSizes) size.add(new Option(String(value), String(value)))
   size.onchange = () => {
     const value = Number(size.value)
-    void frame.storage.set(pageSizeKey, value).catch(error => console.warn('Could not save issue page size', error))
+    if (editorDocument) void frame.storage.set(pageSizeKey, value).catch(error => console.warn('Could not save issue page size', error))
     void model.setPageSize(value)
   }
   const perPage = element('label', 'page-size', t('Per page'), size)
   const pages = element('div', 'page-links')
   const jump = element('input')
   jump.type = 'number'
+  jump.dataset.focus = 'page-jump'
   jump.min = '1'
   jump.setAttribute('aria-label', t('Go to page'))
   const form = element('form', 'page-jump', jump)
@@ -1249,6 +1247,7 @@ function groupColor(issue: Issue, key: GroupKey) {
 function taskTable() {
   const rows = element('div', 'task-groups')
   const filter = searchField(t('Search issues'), value => model.setQuery(value, true), model.setQuery)
+  filter.input.dataset.focus = 'issue-search'
   const filters = issueFilters()
   const toggleFilters = button('view-button', model.toggleFilters)
   toggleFilters.dataset.focus = 'filter-toggle'
@@ -1261,11 +1260,13 @@ function taskTable() {
   const projectLabel = element('span', 'project-name')
   const chooser = iconButton('down', t('Choose MantisBT project'), () => state.picker ? model.closeProjectPicker() : model.chooseProject())
   chooser.classList.add('project-button')
+  chooser.dataset.focus = 'project-picker'
   const picker = projectPicker()
   updateProjectResults = picker.update
   chooser.setAttribute('aria-controls', picker.panel.id)
   const heading = element('div', 'project-heading', element('span', 'project-mark', icon('folder')), projectLabel, chooser)
   const projectHeader = element('div', 'project-header', heading, picker.panel)
+  const unavailable = element('p', 'empty', t('Open a local workspace to choose a MantisBT project.'))
   projectHeader.addEventListener('keydown', event => {
     if (state.picker && event.key === 'Tab') setTimeout(() => {
       if (projectHeader.isConnected && !projectHeader.contains(document.activeElement)) model.closeProjectPicker()
@@ -1284,16 +1285,11 @@ function taskTable() {
   const actions = element('div', 'filter-actions', toggleFilters, fields, filters.reset)
   const toolbar = element('div', 'filter-top', viewBar, element('div', 'filter-toolbar', filter.form, actions))
   const filterBar = element('div', 'filters', toolbar, filters.chips, filters.body)
-  main.append(projectHeader, filterBar, list, pager.bar)
-  let displayedProject = state.project?.id
+  main.append(projectHeader, unavailable, filterBar, list, pager.bar)
   return () => {
-    if (displayedProject !== state.project?.id) {
-      displayedProject = state.project?.id
-      listTask = ''
-      main.scrollTop = 0
-    }
     projectLabel.title = projectLabel.textContent = state.project?.name || t('Choose MantisBT project')
-    chooser.disabled = state.busy && !state.picker
+    unavailable.hidden = !!state.config?.scope
+    chooser.disabled = !state.config?.scope || (state.busy && !state.picker)
     chooser.setAttribute('aria-expanded', String(state.picker))
     const wasOpen = !picker.panel.hidden
     const restoreFocus = wasOpen && !state.picker && picker.panel.contains(document.activeElement)
@@ -1855,13 +1851,12 @@ function agentHandoff() {
 function taskDetail(pane = main) {
   const inInspector = pane === inspector
   const back = button('detail-back', () => {
-    if (!editorDocument && !state.history.length) return openSidebarHome(back)
     return linkedIssue?.id === state.detailId ? openInEditor(back) : model.back()
   }, icon('back'))
   const toolbarTitle = element('h1', 'detail-toolbar-title task-title')
   toolbarTitle.tabIndex = -1
-  const listLabel = t(editorDocument ? 'Issue list' : 'Close issue details')
-  const list = button('detail-list', () => editorDocument ? model.back(true) : openSidebarHome(list), icon('list'), element('span', 'detail-list-label', listLabel))
+  const listLabel = t('Issue list')
+  const list = button('detail-list', () => model.back(true), icon('list'), element('span', 'detail-list-label', listLabel))
   list.title = listLabel
   list.setAttribute('aria-label', listLabel)
   const external = iconButton('external', t('Open original'), () => {
@@ -1884,7 +1879,7 @@ function taskDetail(pane = main) {
     loading: boolean
   } | undefined
   return () => {
-    const currentBackLabel = t(state.history.length ? 'Previous issue' : editorDocument ? 'Back to issues' : 'Open MantisBT in editor')
+    const currentBackLabel = t(state.history.length ? 'Previous issue' : 'Back to issues')
     back.setAttribute('aria-label', currentBackLabel)
     back.title = currentBackLabel
     back.disabled = list.disabled = inInspector && state.busy
@@ -2171,26 +2166,7 @@ function connectionSettings() {
   }
 }
 
-function waitingForIssue() {
-  const open = button('view-button sidebar-open-editor', () => openSidebarHome(open), icon('editor'), t('Open MantisBT in editor'))
-  const hint = element('span', '', t('Open a local workspace before opening this in the editor.'))
-  main.append(element('div', 'sidebar-waiting', open, hint))
-  let reading: string | undefined
-  return () => {
-    const id = state.config?.workspaceId ?? undefined
-    if (id && !openedSidebarHomes.has(id) && reading !== id) {
-      reading = id
-      void frame.storage.get('sidebar.homeOpened.' + id).then(value => {
-        if (!openedSidebarHomes.has(id)) openedSidebarHomes.set(id, value === true)
-      }).catch(() => { if (!openedSidebarHomes.has(id)) openedSidebarHomes.set(id, false) }).finally(scheduleRender)
-    }
-    const unavailable = state.config?.workspaceId === null
-    open.hidden = unavailable || (!!id && openedSidebarHomes.get(id) !== false)
-    hint.hidden = !unavailable
-  }
-}
-
-const screens = { tasks: taskTable, detail: taskDetail, settings: connectionSettings, fields: fieldEditor, waiting: waitingForIssue }
+const screens = { tasks: taskTable, detail: taskDetail, settings: connectionSettings, fields: fieldEditor }
 let screen: keyof typeof screens | 'loading' | undefined
 let updating = false
 let update = () => {}
@@ -2200,6 +2176,8 @@ let fieldSurface: FieldSurface = 'list'
 let detailTitle = ''
 let listTask = ''
 let listScroll = 0
+let listFocus = ''
+let listContext = ''
 function scheduleRender() {
   if (updating) return
   updating = true
@@ -2219,12 +2197,14 @@ function scheduleProjectSearchRender() {
 function render() {
   const splitEditor = Boolean(editorWorkspace && !linkedIssue)
   const next = state.settings ? 'settings' : state.fieldEditor ? 'fields' : state.detailId && !splitEditor ? 'detail'
-    : !state.config ? 'loading' : editorDocument ? 'tasks' : 'waiting'
+    : !state.config ? 'loading' : 'tasks'
   const showInspector = splitEditor && next === 'tasks' && Boolean(state.detailId)
   const hadInspector = !inspectorPane.hidden
-  refresh.hidden = !state.config?.configured || state.settings || state.fieldEditor || next === 'waiting'
+  refresh.hidden = !state.config?.configured || state.settings || state.fieldEditor
   refresh.disabled = state.busy
-  settings.disabled = state.busy || state.fieldEditor || (Boolean(editorDocument) && state.settings && !state.config?.configured)
+  openEditor.hidden = Boolean(editorDocument) || !state.config?.workspaceId || !state.config.configured || state.settings || state.fieldEditor
+  openEditor.disabled = state.busy
+  settings.disabled = state.busy || state.fieldEditor || (state.settings && !state.config?.configured)
   settings.setAttribute('aria-pressed', String(state.settings))
   error.hidden = !state.problem || state.settings
   error.textContent = error.hidden ? '' : translateError(state.problem, locale)
@@ -2232,8 +2212,17 @@ function render() {
   const active = document.activeElement
   const focus = active instanceof HTMLElement ? active.dataset.focus : undefined
   const focusPane = inspector.contains(active) ? inspector : main
+  const context = JSON.stringify([state.config?.workspaceId, state.config?.scope, state.project?.id])
+  const sameList = context === listContext
+  if (!sameList) {
+    listContext = context
+    listScroll = 0
+    listFocus = ''
+    listTask = ''
+    main.scrollTop = 0
+  }
   if (next !== screen) {
-    if (screen === 'tasks') listScroll = main.scrollTop
+    if (screen === 'tasks' && sameList) listScroll = main.scrollTop
     main.replaceChildren()
     updateProjectResults = undefined
     main.dataset.screen = next
@@ -2257,10 +2246,10 @@ function render() {
     } else if (previous === 'fields' && (next === 'tasks' || next === 'detail')) {
       const fieldsPane = showInspector && (fieldSurface === 'detail' || !main.offsetWidth) ? inspector : main
       fieldsPane.querySelector<HTMLElement>('[data-focus="open-fields"]')?.focus({ preventScroll: true })
-    } else if (next === 'tasks' && listTask) {
-      main.querySelector<HTMLElement>(`[data-focus="task-${CSS.escape(listTask)}"]`)?.focus({ preventScroll: true })
-    } else if (next === 'waiting' && previous === 'detail') {
-      main.querySelector<HTMLButtonElement>('.sidebar-open-editor')?.focus({ preventScroll: true })
+    } else if (next === 'tasks' && (previous === 'detail' || listFocus)) {
+      const target = main.querySelector<HTMLElement>(`[data-focus="${CSS.escape(listFocus)}"]`)
+        ?? main.querySelector<HTMLElement>(state.filters.savedFilterId ? '[data-focus="filter-toggle"]' : '[data-focus="issue-search"]')
+      if (!target?.closest('[hidden]')) target?.focus({ preventScroll: true })
     }
   } else if (hadInspector && !showInspector && listTask) {
     const target = main.querySelector<HTMLElement>(`[data-focus="task-${CSS.escape(listTask)}"]`) ??
@@ -2299,6 +2288,9 @@ const issueSelection = frame.plugin.on('sidebar.issueSelected', issue => {
     sidebarIssue = issue
     scheduleRender()
   }
+})
+main.addEventListener('focusin', event => {
+  if (screen === 'tasks' && event.target instanceof HTMLElement) listFocus = event.target.dataset.focus ?? ''
 })
 document.addEventListener('click', event => {
   if (screen === 'tasks' && state.picker && event.target instanceof Element && !event.target.closest('.project-header')) {

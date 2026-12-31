@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { createWorker } from './worker'
 import { mantisClient } from './client.ts'
-import type { MantisClient } from './worker'
+import type { MantisClient, PrepareIssueWork } from './worker'
 import type { TransitionInput } from './transition'
 import { catalog, detail } from './fixtures'
 import { normalizeLayout, pmPriorityOptions, priorityColor, priorityLabel } from './fields'
@@ -228,8 +228,8 @@ test('opens an exact issue in the editor and leaves the sidebar selection intact
   } })
   const worker = await mountWorker({ default: createWorker(() => fake, async () => 'repo-a') }, { host })
   const requestBridge: Parameters<typeof createPanelState>[0] = (name, ...[input]) => worker.request(name, input)
-  const editor = createPanelState(requestBridge, () => {}, { editor: true })
-  const home = createPanelState(requestBridge, () => {}, { editor: true })
+  const editor = createPanelState(requestBridge, () => {}, { surface: 'editor' })
+  const home = createPanelState(requestBridge, () => {}, { surface: 'editor' })
   try {
     const { scope } = await worker.request('connection.read')
     assert.ok(scope)
@@ -298,6 +298,41 @@ test('legacy IDs resolve uniquely and switching to an unlisted host never inheri
   host.respond('workspace.readContext', context('repo::/Users/test/Repo'))
   assert.equal((await worker.request('connection.read')).workspaceId, null)
   await worker.deactivate()
+})
+
+test('MCP Start work launches in the caller workspace and checks the connection again', async () => {
+  const host = mockHost({ capabilities: [...capabilities, 'agent:launch'], secrets: { 'connection.v1': JSON.stringify(input) }, results: {
+    'workspace.readContext': { workspaceId: 'focused', branch: 'main', displayName: 'Focused', terminals: [] },
+    'workspace.list': { workspaces: [
+      { id: 'focused', path: 'C:/focused', hostId: 'local', kind: 'worktree', name: 'Focused', branch: 'main' },
+      { id: 'caller', path: 'C:/caller', hostId: 'local', kind: 'worktree', name: 'Caller', branch: 'main' },
+    ], truncated: false },
+    'project.list': { projects: [], truncated: false },
+  } })
+  const calls: string[][] = []
+  let prepare: PrepareIssueWork = async () => { throw Error('Bridge not started') }
+  const worker = await mountWorker({ default: createWorker(() => fake, undefined, async args => {
+    calls.push(args)
+    return { agents: [{ id: 'fixture', name: 'Fixture Agent', default: true }] }
+  }, async (_api, _current, options) => {
+    prepare = options.prepareIssueWork
+    return async () => {}
+  }) }, { host })
+  try {
+    const caller = { cwd: 'C:/caller', workspaceId: 'caller' }
+    const signal = new AbortController().signal
+    await assert.rejects(prepare({ ...caller, workspaceId: 'focused' }, '42', signal), /Open this Agent/)
+    const handoff = await prepare(caller, '42', signal)
+    assert.equal(calls.length, 1)
+    assert.deepEqual(calls[0], ['agent', 'installed', '--worktree', 'id:caller', '--json'])
+    await handoff.launch('fixture', 'Reviewed prompt')
+    assert.deepEqual(calls[1], ['agent', 'launch', '--agent', 'fixture', '--worktree', 'id:caller', '--prompt', 'Reviewed prompt', '--focus', '--json'])
+    await worker.request('connection.save', { ...input, token: 'replacement-token' })
+    await assert.rejects(handoff.launch('fixture', 'Reviewed prompt'), /connection changed/)
+    assert.equal(calls.length, 2)
+  } finally {
+    await worker.deactivate()
+  }
 })
 
 test('MCP uses the calling workspace selection and refreshes cached issue data after writes', async () => {

@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MantisBT issues</title>
+<!-- mantis-shared.css -->
+<style>
+  main { container: issue-view / inline-size; max-width: 48rem; margin: auto; overflow-wrap: anywhere; }
+  h1 { margin: 0; }
+  h2 { margin: 0; }
+  h3 { font-size: 1rem; margin: 12px 0 6px; }
+  p { margin: 6px 0; }
+  body { margin: 0; }
+  button { font: inherit; color: inherit; background: transparent; border: 0; padding: 0; }
+  .filters .row { margin-block: 5px; }
+  .row { display: flex; align-items: center; gap: 7px; }
+  .grow { flex: 1; min-width: 0; }
+  .filters { margin: 8px 0; flex-wrap: wrap; }
+  .control { min-height: 32px; font: inherit; color: inherit; border: 1px solid var(--rule); border-radius: 6px; background: var(--background); padding: 5px 8px; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; opacity: .55; }
+  :focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { border-block-start: 1px solid var(--rule); }
+  .issue { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; height: 40px; border: 0; padding: 2px 8px; text-align: start; font: inherit; background: transparent; color: inherit; }
+  button:enabled:hover { background: var(--hover); }
+  .issue strong, .issue small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .results { max-height: 328px; overflow-y: auto; }
+  .pager { justify-content: space-between; margin-top: 8px; }
+  .prose { white-space: pre-wrap; }
+  dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 10px; margin: 8px 0; }
+  dd { margin: 0; }
+  article { border-block-start: 1px solid var(--rule); padding: 6px 0; }
+  [role="status"]:empty { display: none; }
+  #detailBody, #workStatus, #detailStatus { padding-inline: 8px; }
+  .detail-toolbar-title { display: block; }
+  .detail-toolbar-title .icon-button { display: inline-grid; vertical-align: middle; color: var(--accent); }
+</style>
+<main id="app">
+  <h1 class="panel-bar">MantisBT issues</h1>
+  <p id="startup" role="status">Opening issue browser…</p>
+  <section id="list" hidden>
+    <form id="filters" class="filters">
+      <label for="project">Project</label>
+      <div class="row">
+        <select class="control grow" id="project"></select>
+        <button type="button" class="control" id="previousProjects" aria-label="Previous projects">‹</button>
+        <button type="button" class="control" id="nextProjects" aria-label="Next projects">›</button>
+      </div>
+      <p id="projectStatus" class="muted" role="status"></p>
+      <div class="row">
+        <input class="control grow" id="search" type="search" maxlength="256" placeholder="Search issues" aria-label="Search issues">
+        <button class="control">Search</button>
+      </div>
+      <div class="row filter-toolbar">
+        <select class="control" id="scope" aria-label="Issue status">
+          <option value="open">Open</option>
+          <option value="all">All statuses</option>
+        </select>
+        <label class="row control"><input id="mine" type="checkbox"> Assigned to me</label>
+      </div>
+    </form>
+    <p id="listStatus" role="status"></p>
+    <ul id="issues" class="results" aria-label="Issues"></ul>
+    <nav id="pager" class="view-bar pager" aria-label="Issue pages" hidden>
+      <button type="button" class="control" id="previous">Previous</button>
+      <span id="pageLabel"></span>
+      <button type="button" class="control" id="next">Next</button>
+    </nav>
+  </section>
+  <section id="detail" hidden>
+    <header class="detail-toolbar">
+      <button type="button" class="detail-back" id="back" aria-label="Back to issues" title="Back to issues">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 4-6 6 6 6"/></svg>
+      </button>
+      <h2 class="detail-toolbar-title" id="issueTitle"></h2>
+      <div class="actions"><button type="button" id="startWork" class="handoff-trigger" hidden>Start work</button></div>
+    </header>
+    <p id="workStatus" role="status"></p>
+    <p id="detailStatus" role="status"></p>
+    <div id="detailBody"></div>
+  </section>
+</main>
+<script>
+  const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id, node]))
+  const readTools = new Set(['list_projects', 'list_issues', 'get_issue'])
+  const pending = new Map()
+  let requestId = 0
+  let listRequest = 0
+  let detailRequest = 0
+  let filterPage
+  let projectsPage = 1
+  let projectsNext = null
+  let selectedProject = ''
+  let selectedProjectLabel = ''
+  let returnFocus
+  let listScroll
+  let initialResult = false
+  let hostCapabilities
+
+  function post(message) {
+    window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*')
+  }
+
+  function notify(method, params = {}) {
+    post({ method, params })
+  }
+
+  function request(method, params) {
+    const id = ++requestId
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        pending.delete(id)
+        notify('notifications/cancelled', { requestId: id })
+        reject(new Error('The request timed out. Try again.'))
+      }, 30_000)
+      pending.set(id, message => {
+        clearTimeout(timeout)
+        if (message.error) reject(new Error(message.error.message || 'Request failed.'))
+        else resolve(message.result)
+      })
+      post({ id, method, params })
+    })
+  }
+
+  function readResult(result) {
+    if (result?.isError) throw new Error(result.content?.[0]?.text || 'MantisBT request failed.')
+    if (result?.structuredContent) return result.structuredContent
+    return JSON.parse(result?.content?.find(block => block.type === 'text')?.text ?? 'null')
+  }
+
+  async function readTool(name, args) {
+    if (!readTools.has(name)) throw new Error('This tool is unavailable in the issue browser.')
+    return readResult(await request('tools/call', { name, arguments: args }))
+  }
+
+  function text(tag, value, className) {
+    const node = document.createElement(tag)
+    node.textContent = value
+    if (className) node.className = className
+    return node
+  }
+
+  function setProjects({ projects, next_page }, page) {
+    projectsPage = page
+    projectsNext = next_page
+    const options = [new Option('Choose a project', '')]
+    for (const project of projects) {
+      const label = [project.parent, project.name].filter(Boolean).join(' / ')
+      options.push(new Option(label, project.id))
+      if (project.id === selectedProject) selectedProjectLabel = label
+    }
+    if (selectedProject && !projects.some(project => project.id === selectedProject)) {
+      options.push(new Option(selectedProjectLabel || 'Project ' + selectedProject, selectedProject))
+    }
+    ui.project.replaceChildren(...options)
+    ui.project.value = selectedProject
+    ui.projectStatus.textContent = projects.length ? '' : 'No projects on this page.'
+  }
+
+  async function loadProjects(page) {
+    ui.previousProjects.disabled = ui.nextProjects.disabled = true
+    ui.projectStatus.textContent = 'Loading projects…'
+    try {
+      setProjects(await readTool('list_projects', { page }), page)
+    } catch (error) {
+      ui.projectStatus.replaceChildren(text('span', error.message + ' '))
+      const retry = text('button', 'Retry', 'control')
+      retry.type = 'button'
+      retry.addEventListener('click', () => loadProjects(page))
+      ui.projectStatus.append(retry)
+    } finally {
+      ui.previousProjects.disabled = projectsPage <= 1
+      ui.nextProjects.disabled = projectsNext === null
+    }
+  }
+
+  function showIssues(data, criteria) {
+    filterPage = { criteria, next: data.next_page }
+    const rows = data.issues.map(issue => {
+      const button = text('button', '', 'issue')
+      button.type = 'button'
+      const content = text('span', '')
+      content.append(text('strong', issue.title || 'Untitled issue'),
+        text('small', ['#' + issue.id, issue.status, issue.assignee || 'Unassigned'].filter(Boolean).join(' · '), 'muted'))
+      const chevron = text('span', '›', 'muted')
+      chevron.setAttribute('aria-hidden', 'true')
+      button.append(content, chevron)
+      button.addEventListener('click', () => openIssue(issue.id, button))
+      const row = document.createElement('li')
+      row.append(button)
+      return row
+    })
+    ui.issues.replaceChildren(...rows)
+    ui.issues.scrollTop = 0
+    ui.listStatus.textContent = rows.length ? '' : 'No matching issues on this page.'
+    ui.pager.hidden = criteria.page === 1 && data.next_page === null
+    ui.pageLabel.textContent = 'Page ' + criteria.page
+    ui.previous.disabled = criteria.page <= 1
+    ui.next.disabled = data.next_page === null
+  }
+
+  async function loadIssues(criteria) {
+    const current = ++listRequest
+    ui.pager.hidden = true
+    ui.issues.replaceChildren()
+    if (!criteria.project_id) {
+      filterPage = undefined
+      ui.listStatus.textContent = 'Choose a project to browse its issues.'
+      return
+    }
+    ui.listStatus.textContent = 'Loading issues…'
+    try {
+      const data = await readTool('list_issues', criteria)
+      if (current === listRequest) showIssues(data, criteria)
+    } catch (error) {
+      if (current !== listRequest) return
+      ui.listStatus.replaceChildren(text('span', error.message + ' '))
+      const retry = text('button', 'Retry', 'control')
+      retry.addEventListener('click', () => loadIssues(criteria))
+      ui.listStatus.append(retry)
+    }
+  }
+
+  function criteriaFromControls() {
+    return {
+      project_id: ui.project.value, search: ui.search.value.trim() || undefined,
+      scope: ui.scope.value, assigned_to_me: ui.mine.checked, page: 1,
+    }
+  }
+
+  function showIssue(issue) {
+    const metadata = document.createElement('dl')
+    for (const [label, value] of [
+      ['Project', issue.projectName], ['Status', issue.status], ['Assignee', issue.assignee || 'Unassigned'],
+      ['Reporter', issue.reporter], ['Priority', issue.priority], ['Severity', issue.severity],
+      ['Category', issue.category], ['Resolution', issue.resolution], ['Updated', issue.updatedAt],
+    ]) {
+      if (value) metadata.append(text('dt', label, 'muted'), text('dd', value))
+    }
+    ui.issueTitle.textContent = '#' + issue.id + ' · ' + (issue.title || 'Untitled issue')
+    const id = String(issue.id)
+    if (/^[1-9][0-9]{0,15}$/.test(id)) {
+      const message = 'Start work on MantisBT issue #' + id + '.'
+      ui.startWork.hidden = false
+      ui.startWork.onclick = async () => {
+        ui.workStatus.textContent = 'Ask in chat: “' + message + '”'
+        if (!hostCapabilities?.message?.text) return
+        ui.startWork.disabled = true
+        try {
+          await request('ui/message', { role: 'user', content: [{ type: 'text', text: message }] })
+          if (ui.startWork.onclick === startWork) ui.workStatus.textContent = 'Review the Agent and prompt in chat.'
+        } catch {
+          // The chat instruction remains available if the host declines the message.
+        } finally {
+          ui.startWork.disabled = false
+        }
+      }
+      const startWork = ui.startWork.onclick
+    }
+    if (hostCapabilities?.openLinks && /^https?:\/\//i.test(issue.url || '')) {
+      const link = text('button', '', 'icon-button')
+      link.type = 'button'
+      link.title = 'Open original'
+      link.setAttribute('aria-label', link.title)
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+      const path = document.createElementNS(svg.namespaceURI, 'path')
+      svg.setAttribute('viewBox', '0 0 20 20')
+      svg.setAttribute('aria-hidden', 'true')
+      path.setAttribute('d', 'M11 3h6v6m0-6-7 7m6 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5')
+      svg.append(path)
+      link.append(svg)
+      link.onclick = () => request('ui/open-link', { url: issue.url }).catch(error => { ui.detailStatus.textContent = error.message })
+      ui.issueTitle.append(' ', link)
+    }
+    const nodes = [
+      metadata,
+      text('h3', 'Description'), text('p', issue.description || 'No description.', 'prose'),
+    ]
+    if (issue.reproductionSteps) nodes.push(text('h3', 'Steps to reproduce'), text('p', issue.reproductionSteps, 'prose'))
+    nodes.push(text('h3', 'Recent comments'))
+    for (const comment of issue.comments) {
+      const article = document.createElement('article')
+      article.append(text('strong', comment.author || 'Unknown author'))
+      if (comment.at) article.append(text('p', comment.at, 'muted'))
+      article.append(text('p', comment.text, 'prose'))
+      nodes.push(article)
+    }
+    if (issue.commentsError) nodes.push(text('p', issue.commentsError))
+    else if (!issue.comments.length) nodes.push(text('p', 'No comments.', 'muted'))
+    if (issue.truncated) nodes.push(text('p', 'Some issue content is abbreviated.', 'muted'))
+    ui.detailBody.replaceChildren(...nodes)
+    ui.detailStatus.textContent = ''
+  }
+
+  async function openIssue(issueId, button) {
+    const current = ++detailRequest
+    returnFocus = button
+    listScroll = ui.issues.scrollTop
+    ui.list.hidden = true
+    ui.detail.hidden = false
+    ui.back.focus()
+    ui.detailBody.replaceChildren()
+    ui.issueTitle.textContent = ''
+    ui.workStatus.textContent = ''
+    ui.startWork.hidden = true
+    ui.startWork.onclick = null
+    ui.detailStatus.textContent = 'Loading issue…'
+    try {
+      const issue = await readTool('get_issue', { issue_id: issueId })
+      if (current === detailRequest) showIssue(issue)
+    } catch (error) {
+      if (current === detailRequest) ui.detailStatus.textContent = error.message
+    }
+  }
+
+  function startBrowse(result) {
+    if (initialResult) return
+    initialResult = true
+    try {
+      const data = readResult(result)
+      ui.startup.hidden = true
+      if (data.view === 'detail') {
+        showIssue(data.issue)
+        ui.detail.hidden = false
+        ui.back.setAttribute('aria-label', 'Browse issues')
+        selectedProject = data.issue.projectId || ''
+        selectedProjectLabel = data.issue.projectName || ''
+      } else if (data.view === 'issues') {
+        const { criteria } = data
+        selectedProject = criteria.project_id
+        ui.search.value = criteria.search || ''
+        ui.scope.value = criteria.scope
+        ui.mine.checked = criteria.assigned_to_me
+        showIssues(data, criteria)
+        ui.list.hidden = false
+      } else {
+        setProjects(data, data.page)
+        ui.previousProjects.disabled = data.page <= 1
+        ui.nextProjects.disabled = data.next_page === null
+        ui.list.hidden = false
+        ui.listStatus.textContent = 'Choose a project to browse its issues.'
+        return
+      }
+      setProjects({ projects: [], next_page: null }, 1)
+      void loadProjects(1)
+    } catch (error) {
+      ui.startup.hidden = false
+      ui.startup.textContent = error.message
+    }
+  }
+
+  function setTheme(context) {
+    if (context?.theme === 'light' || context?.theme === 'dark') document.documentElement.dataset.theme = context.theme
+  }
+
+  window.addEventListener('message', ({ source, data }) => {
+    if (source !== window.parent || data?.jsonrpc !== '2.0') return
+    if (data.method === 'ui/notifications/tool-result') startBrowse(data.params)
+    else if (data.method === 'ui/notifications/host-context-changed') setTheme(data.params)
+    else if (data.method === 'ui/resource-teardown' || data.method === 'ping') {
+      if (data.id !== undefined) post({ id: data.id, result: {} })
+    } else if (!data.method && pending.has(data.id)) {
+      const settle = pending.get(data.id)
+      pending.delete(data.id)
+      settle(data)
+    }
+  })
+
+  ui.filters.addEventListener('submit', event => {
+    event.preventDefault()
+    void loadIssues(criteriaFromControls())
+  })
+  ui.project.addEventListener('change', () => {
+    selectedProject = ui.project.value
+    selectedProjectLabel = ui.project.selectedOptions[0].textContent
+    void loadIssues(criteriaFromControls())
+  })
+  for (const control of [ui.scope, ui.mine]) control.addEventListener('change', () => loadIssues(criteriaFromControls()))
+  ui.previousProjects.addEventListener('click', () => loadProjects(projectsPage - 1))
+  ui.nextProjects.addEventListener('click', () => loadProjects(projectsNext))
+  ui.previous.addEventListener('click', () => loadIssues({ ...filterPage.criteria, page: filterPage.criteria.page - 1 }))
+  ui.next.addEventListener('click', () => loadIssues({ ...filterPage.criteria, page: filterPage.next }))
+  ui.back.addEventListener('click', () => {
+    detailRequest++
+    ui.detail.hidden = true
+    ui.list.hidden = false
+    if (returnFocus) {
+      ui.issues.scrollTop = listScroll
+      returnFocus.focus({ preventScroll: true })
+    } else {
+      ui.back.setAttribute('aria-label', 'Back to issues')
+      ui.project.focus()
+      void loadIssues(criteriaFromControls())
+    }
+  })
+
+  request('ui/initialize', {
+    appInfo: { name: 'MantisBT issues', version: '0.1.0' },
+    appCapabilities: {},
+    protocolVersion: '2026-01-26',
+  }).then(result => {
+    hostCapabilities = result.hostCapabilities
+    setTheme(result.hostContext)
+    notify('ui/notifications/initialized')
+    new ResizeObserver(() => notify('ui/notifications/size-changed', {
+      height: Math.ceil(ui.app.getBoundingClientRect().height),
+      width: Math.ceil(document.documentElement.clientWidth),
+    })).observe(ui.app)
+    setTimeout(() => {
+      if (!initialResult) ui.startup.textContent = 'Waiting for MantisBT. The chat can also show the tool result as text.'
+    }, 30_000)
+  }).catch(error => { ui.startup.textContent = error.message })
+</script>
+</html>
