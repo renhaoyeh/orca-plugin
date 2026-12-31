@@ -408,33 +408,88 @@ export function createMcpServer(api, currentIssue) {
     comment_limit: commentLimit,
   }, async ({ issue_id, comment_limit }) =>
     issueResult(await (await api()).detail(String(issue_id), { includeResolved: true }), comment_limit))
-  register('add_issue_relationship', 'Add a relationship from issue_id to target_issue_id after user confirmation. The type is read from the source issue perspective. Use get_issue to check existing relationships first. Never retry automatically.', z.strictObject({
-    issue_id: safeId, target_issue_id: safeId,
+  register('add_issue_relationship', 'Add relationships of one type from issue_id. Pass target_issue_ids together for a batch, or target_issue_id for one target. The type is from the source issue perspective. For related-to, proceed directly when the user clearly asked to add the specified links. Set review:true if the user wants to confirm first or needs to review proposed links. Other types always require one confirmation for the whole request. Preserve existing relationships, report each batch outcome, and read the issue before retrying any failed write.', z.strictObject({
+    issue_id: safeId,
+    target_issue_id: safeId.optional(),
+    target_issue_ids: z.array(safeId).min(1).max(20).optional(),
     type: z.enum(['related-to', 'parent-of', 'child-of', 'duplicate-of', 'has-duplicate']),
-  }), async ({ issue_id, target_issue_id, type }, extra) => {
-    const issueId = String(issue_id), targetIssueId = String(target_issue_id)
-    if (issueId === targetIssueId) throw Error('Choose two different issues.')
+    review: z.boolean().optional().describe('Show one native confirmation before adding the specified links. Other types besides related-to always require confirmation.'),
+  }), async ({ issue_id, target_issue_id, target_issue_ids, type, review }, extra) => {
+    if ((target_issue_id === undefined) === (target_issue_ids === undefined)) {
+      throw Error('Provide either target_issue_id or target_issue_ids.')
+    }
+    const issueId = String(issue_id)
+    const batch = target_issue_ids !== undefined
+    const targetIds = [...new Set((target_issue_ids ?? [target_issue_id]).map(String))]
+    if (targetIds.includes(issueId)) throw Error('Choose targets different from the source issue.')
     const { signal } = extra
-    requireForm(signal)
     const mantis = await api()
+    const requiresReview = review || type !== 'related-to'
+    const readIssue = issue => mantis.detail(issue, { includeResolved: true })
     async function readIssues() {
       signal.throwIfAborted()
-      const [source, target] = await Promise.all([
-        mantis.detail(issueId, { includeResolved: true }),
-        mantis.detail(targetIssueId, { includeResolved: true }),
-      ])
+      const source = await readIssue(issueId)
+      if (source?.id !== issueId || !source.relationships) throw Error('Could not verify the source issue and its relationships.')
+      const targets = []
+      for (const targetId of targetIds) {
+        signal.throwIfAborted()
+        const target = await readIssue(targetId)
+        if (target?.id !== targetId) throw Error(`Could not verify target issue #${targetId}. Nothing was changed.`)
+        targets.push(target)
+      }
       signal.throwIfAborted()
-      if (source?.id !== issueId || target?.id !== targetIssueId || !source.relationships) throw Error('Could not verify both issues and their relationships.')
-      if (source.relationships.some(relation => relation.target.id === targetIssueId)) throw Error('These issues already have a relationship. Nothing was changed.')
-      return [source, target]
+      return { source, targets }
     }
-    const [source, target] = await readIssues()
-    const reply = await confirmChange(extra,
-      `新增 MantisBT 問題關聯？\n#${issueId}「${formText(source.title)}」 → ${type} → #${targetIssueId}「${formText(target.title)}」`, '確認新增關聯')
-    if (!reply) return { issue_id: issueId, target_issue_id: targetIssueId, added: false }
-    await readIssues()
-    const result = await mantis.addIssueRelationship({ issueId, targetIssueId, type, signal })
-    return { issue_id: issueId, added: true, ...result }
+
+    const { source, targets } = await readIssues()
+    const existing = new Map(source.relationships.map(relation => [relation.target.id, relation]))
+    const pending = targets.filter(target => !existing.has(target.id))
+    if (!batch && !pending.length) throw Error('These issues already have a relationship. Nothing was changed.')
+    if (requiresReview && pending.length) {
+      requireForm(signal)
+      const message = [
+        `新增 ${pending.length} 筆 MantisBT 問題關聯？`,
+        `#${issueId}「${formText(source.title)}」 → ${type}`,
+        ...pending.map(target => `#${target.id}「${formText(target.title, 100)}」`),
+      ].join('\n')
+      const reply = await confirmChange(extra, message, '確認新增關聯')
+      if (!reply) {
+        if (!batch) return { issue_id: issueId, target_issue_id: targetIds[0], added: false }
+        const results = targetIds.map(target_issue_id => existing.has(target_issue_id)
+          ? { target_issue_id, status: 'existing', relationship: existing.get(target_issue_id) }
+          : { target_issue_id, status: 'cancelled' })
+        return { issue_id: issueId, type, results }
+      }
+      const current = await readIssues()
+      for (const relation of current.source.relationships) existing.set(relation.target.id, relation)
+    }
+
+    if (!batch) {
+      const [targetIssueId] = targetIds
+      if (existing.has(targetIssueId)) throw Error('These issues already have a relationship. Nothing was changed.')
+      const result = await mantis.addIssueRelationship({ issueId, targetIssueId, type, signal })
+      return { issue_id: issueId, added: true, ...result }
+    }
+    const results = []
+    let stopped = false
+    for (const targetIssueId of targetIds) {
+      const target = { target_issue_id: targetIssueId }
+      const relationship = existing.get(targetIssueId)
+      if (relationship) {
+        results.push({ ...target, status: 'existing', relationship })
+      } else if (stopped || signal.aborted) {
+        results.push({ ...target, status: 'not_attempted' })
+      } else {
+        try {
+          const result = await mantis.addIssueRelationship({ issueId, targetIssueId, type, signal })
+          results.push({ ...target, status: 'added', ...result })
+        } catch (error) {
+          results.push({ ...target, status: 'failed', error: error instanceof Error ? error.message : 'MantisBT request failed.' })
+          stopped = true
+        }
+      }
+    }
+    return { issue_id: issueId, type, results }
   }, destructiveWrite)
   register('delete_issue_relationship', 'Remove an issue relationship after user confirmation. Read the exact relationship_id from get_issue for issue_id. This removes the relationship only. Never retry automatically.', z.strictObject({
     issue_id: safeId, relationship_id: safeId,

@@ -205,11 +205,21 @@ worker. The worker passes only tool results back to the Agent.
 - `get_issue` reads an issue by ID, including a resolved issue, with its description,
   reproduction steps, recent comments, attachment names, and visible relationships.
   `get_current_issue` returns the same relationship information for the selected issue.
-- `add_issue_relationship` takes `issue_id`, `target_issue_id`, and `type`. Use
-  `related-to`, `parent-of`, `child-of`, `duplicate-of`, or `has-duplicate` from the
-  perspective of `issue_id`. An existing relationship to that issue is preserved.
+- `add_issue_relationship` takes `issue_id`, `type`, and either `target_issue_id`
+  or up to 20 `target_issue_ids`. Send targets with the same source and type in
+  one call. Read `related-to`, `parent-of`, `child-of`, `duplicate-of`, and
+  `has-duplicate` from the source issue's perspective.
+  - When the user explicitly asks to add specific `related-to` links, call the
+    tool directly. Set `review: true` when the user asks to confirm or the links
+    are proposals that need review.
+  - Parent, child, and duplicate relationships require one Orca confirmation
+    for all pending targets in the call.
+  - The tool verifies the issues before writing and preserves existing
+    relationships. Batch results report which links were added, already
+    existed, were cancelled, failed, or were skipped after a failure. Read the
+    source issue before retrying a failed write.
 - `delete_issue_relationship` takes `issue_id` and the `relationship_id` returned
-  by `get_issue`. Both relationship write tools require confirmation in Orca.
+  by `get_issue` and requires confirmation in Orca.
 - `list_issue_attachments` takes `issue_id` and returns visible files from the issue
   and its comments, with `note_id` for comment files. Follow `next_page` for more
   than 30 files. This list is independent of the recent comment limit.

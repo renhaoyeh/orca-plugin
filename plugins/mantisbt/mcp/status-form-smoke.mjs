@@ -5,54 +5,150 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { createMcpServer } from './server.mjs'
 
-test('issue relationships are readable and writes require confirmation', async t => {
-  const relation = { id: '9', type: 'related-to', typeId: 1, target: { id: '43', title: 'Target', url: 'https://mantis.example.test/view.php?id=43' } }
+const relationship = (targetId, type = 'related-to') => ({
+  id: String(Number(targetId) - 34),
+  type,
+  typeId: type === 'parent-of' ? 2 : 1,
+  target: { id: targetId, title: `Target ${targetId}`, url: `https://mantis.example.test/view.php?id=${targetId}` },
+})
+
+async function relationshipFixture(t, { failTarget } = {}) {
   const issue = (id, title, relationships = []) => ({ id, title, relationships, comments: [] })
-  let relationships = []
-  let confirm = false
-  let writes = 0
-  const detail = id => id === '42' ? issue(id, 'Source', relationships) : issue(id, 'Target')
+  const relationships = []
+  const answers = []
+  const prompts = []
+  const writes = []
+  const detail = id => {
+    if (id === '99') throw Error('Issue is unreadable')
+    return id === '42' ? issue(id, 'Source', [...relationships]) : issue(id, `Target ${id}`)
+  }
   const server = createMcpServer(async () => ({
     detail,
     addIssueRelationship: async ({ issueId, targetIssueId, type }) => {
-      assert.deepEqual([issueId, targetIssueId, type], ['42', '43', 'related-to'])
-      writes++
-      relationships = [relation]
+      writes.push([issueId, targetIssueId, type])
+      if (targetIssueId === failTarget) throw Error('Fixture write failed')
+      const relation = relationship(targetIssueId, type)
+      relationships.push(relation)
       return { relationship: relation }
     },
     deleteIssueRelationship: async ({ issueId, relationshipId }) => {
-      assert.deepEqual([issueId, relationshipId], ['42', '9'])
-      writes++
-      relationships = []
+      writes.push([issueId, relationshipId])
+      relationships.splice(relationships.findIndex(relation => relation.id === relationshipId), 1)
       return { deleted: true }
     },
   }), async () => detail('42'))
   const [local, remote] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 'test', version: '1' }, { capabilities: { elicitation: { form: {} } } })
   t.after(() => client.close())
-  client.setRequestHandler(ElicitRequestSchema, () => ({ action: 'accept', content: { confirm } }))
+  client.setRequestHandler(ElicitRequestSchema, ({ params }) => {
+    prompts.push({ message: params.message, writes: [...writes] })
+    return answers.shift() ?? { action: 'cancel' }
+  })
   await server.connect(remote)
   await client.connect(local)
-  const add = { issue_id: 42, target_issue_id: 43, type: 'related-to' }
-  const remove = { issue_id: 42, relationship_id: 9 }
+  const invoke = (name, args) => client.callTool({ name, arguments: args })
   async function call(name, args = {}) {
-    const result = await client.callTool({ name, arguments: args })
+    const result = await invoke(name, args)
     assert.ok(!result.isError, result.content[0].text)
     return JSON.parse(result.content[0].text)
   }
-  assert.equal((await call('add_issue_relationship', add)).added, false)
-  assert.equal(writes, 0)
-  confirm = true
-  assert.deepEqual((await call('add_issue_relationship', add)).relationship, relation)
+  const add = args => call('add_issue_relationship', { issue_id: 42, type: 'related-to', ...args })
+  return { add, answers, call, invoke, prompts, writes }
+}
+
+const consent = { action: 'accept', content: { confirm: true } }
+
+test('single relationship additions retain their response and deletion requires confirmation', async t => {
+  const { add, answers, call, prompts, writes } = await relationshipFixture(t)
+  const relation = relationship('43')
+  const target = { target_issue_id: 43 }
+  const remove = { issue_id: 42, relationship_id: 9 }
+  assert.deepEqual(await add({ ...target, review: true }), {
+    issue_id: '42', target_issue_id: '43', added: false,
+  })
+  assert.deepEqual(writes, [])
+  assert.equal(prompts.length, 1)
+  assert.deepEqual(await add(target), { issue_id: '42', added: true, relationship: relation })
+  assert.equal(prompts.length, 1)
+  assert.deepEqual(writes, [['42', '43', 'related-to']])
   assert.deepEqual((await call('get_issue', { issue_id: 42 })).relationships, [relation])
   assert.deepEqual((await call('get_current_issue')).issue.relationships, [relation])
-  confirm = false
+  answers.push({ action: 'accept', content: { confirm: false } })
   assert.equal((await call('delete_issue_relationship', remove)).deleted, false)
-  assert.equal(writes, 1)
-  confirm = true
+  assert.equal(writes.length, 1)
+  answers.push(consent)
   assert.equal((await call('delete_issue_relationship', remove)).deleted, true)
   assert.deepEqual((await call('get_issue', { issue_id: 42 })).relationships, [])
-  assert.equal(writes, 2)
+  assert.deepEqual(writes, [['42', '43', 'related-to'], ['42', '9']])
+})
+
+test('an opted-in related-to batch previews all targets once per request', async t => {
+  const { add, answers, prompts, writes } = await relationshipFixture(t)
+  const batch = { target_issue_ids: [43, 44], review: true }
+  const result = await add(batch)
+  assert.deepEqual(result, {
+    issue_id: '42', type: 'related-to',
+    results: [
+      { target_issue_id: '43', status: 'cancelled' },
+      { target_issue_id: '44', status: 'cancelled' },
+    ],
+  })
+  assert.equal(prompts.length, 1)
+  assert.match(prompts[0].message, /Target 43/)
+  assert.match(prompts[0].message, /Target 44/)
+  assert.deepEqual(prompts[0].writes, [])
+  assert.deepEqual(writes, [])
+
+  answers.push(consent)
+  assert.deepEqual((await add(batch)).results.map(result => result.status), ['added', 'added'])
+  assert.equal(prompts.length, 2)
+  assert.deepEqual(prompts[1].writes, [])
+  assert.deepEqual(writes, [['42', '43', 'related-to'], ['42', '44', 'related-to']])
+})
+
+test('a structural batch previews once before writing and stops after a write failure', async t => {
+  const { add, answers, prompts, writes } = await relationshipFixture(t, { failTarget: '44' })
+  answers.push(consent)
+  const result = await add({ target_issue_ids: [43, 44, 45], type: 'parent-of', review: false })
+  assert.equal(prompts.length, 1)
+  for (const title of ['Target 43', 'Target 44', 'Target 45']) assert.ok(prompts[0].message.includes(title))
+  assert.deepEqual(prompts[0].writes, [])
+  assert.deepEqual(writes, [['42', '43', 'parent-of'], ['42', '44', 'parent-of']])
+  assert.deepEqual(result, {
+    issue_id: '42', type: 'parent-of',
+    results: [
+      { target_issue_id: '43', status: 'added', relationship: relationship('43', 'parent-of') },
+      { target_issue_id: '44', status: 'failed', error: 'Fixture write failed' },
+      { target_issue_id: '45', status: 'not_attempted' },
+    ],
+  })
+})
+
+test('default related-to batches skip review and collapse duplicate targets', async t => {
+  const { add, prompts, writes } = await relationshipFixture(t)
+  await add({ target_issue_id: 43 })
+  const result = await add({ target_issue_ids: [43, 44, 44] })
+  assert.deepEqual(result, {
+    issue_id: '42', type: 'related-to',
+    results: [
+      { target_issue_id: '43', status: 'existing', relationship: relationship('43') },
+      { target_issue_id: '44', status: 'added', relationship: relationship('44') },
+    ],
+  })
+  assert.deepEqual(prompts, [])
+  assert.deepEqual(writes, [['42', '43', 'related-to'], ['42', '44', 'related-to']])
+})
+
+test('a batch containing the source or an unreadable target makes no writes', async t => {
+  const { invoke, prompts, writes } = await relationshipFixture(t)
+  for (const invalidTarget of [42, 99]) {
+    const result = await invoke('add_issue_relationship', {
+      issue_id: 42, type: 'related-to', target_issue_ids: [43, invalidTarget],
+    })
+    assert.equal(result.isError, true)
+  }
+  assert.deepEqual(prompts, [])
+  assert.deepEqual(writes, [])
 })
 
 test('Back preserves drafts across required pages and edits return to review without writing', async t => {
